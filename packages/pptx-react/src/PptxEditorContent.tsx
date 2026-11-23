@@ -380,6 +380,7 @@ export function PptxEditorContent({
   toolbar,
   showToolbar = true,
   hiddenToolbarCommands,
+  presentationControls,
   shortcuts,
   onShortcutIssue,
   i18n,
@@ -3252,6 +3253,7 @@ export function PptxEditorContent({
           exitLabel={t('presentation.exit')}
           previousLabel={t('presentation.previousSlide')}
           nextLabel={t('presentation.nextSlide')}
+          controls={presentationControls}
           onExit={(focusStage) => {
             setPresenting(false);
             if (focusStage) stageRef.current?.focus();
