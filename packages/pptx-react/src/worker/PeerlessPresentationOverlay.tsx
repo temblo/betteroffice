@@ -1,7 +1,10 @@
 import { paintSlide, sizeCanvasForSlide } from '@betteroffice/pptx';
-import type { CanvasImageResolver, PaintFontCoverage, SlideDisplayList } from '@betteroffice/pptx';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import type { CanvasImageResolver, PaintFontCoverage, SlideDisplayList, TextLinkTarget } from '@betteroffice/pptx';
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { sanitizeHref } from '../../../../shared/safeHref';
 import { PresentationShell, type PresentationShellProps } from '../components/PresentationShell';
+import { slideLinkOptions } from './slideMirror';
+import { slideLinkHotspots, type SlideLinkHotspot } from './slideLinkHotspots';
 
 type FrameSource = (index: number) => Promise<{ frame: SlideDisplayList; resolveImage: CanvasImageResolver; release(): void }>;
 
@@ -10,6 +13,7 @@ export function PeerlessPresentationOverlay({
   fontCoverage,
   subscribeRevision = idle,
   revision = none,
+  slideIndex = noSlide,
   onError,
   ...shell
 }: PresentationShellProps & {
@@ -17,12 +21,16 @@ export function PeerlessPresentationOverlay({
   fontCoverage?: PaintFontCoverage;
   subscribeRevision?: (listener: () => void) => () => void;
   revision?: (index: number) => string | null;
+  /** The deck position of a slide id, for links an edit made. */
+  slideIndex?: (slideId: string) => number | null;
   onError: (error: unknown) => void;
 }) {
   return (
     <PresentationShell {...shell}>
-      {(index, viewport, exit) => (
+      {(index, viewport, exit, go) => (
         <PeerlessSlide
+          go={go}
+          slideIndex={slideIndex}
           frameSource={frameSource}
           fontCoverage={fontCoverage}
           subscribeRevision={subscribeRevision}
@@ -39,6 +47,8 @@ export function PeerlessPresentationOverlay({
 }
 
 function PeerlessSlide({
+  go,
+  slideIndex,
   frameSource,
   fontCoverage,
   subscribeRevision,
@@ -49,6 +59,8 @@ function PeerlessSlide({
   onExit,
   onError,
 }: {
+  go: (index: number) => void;
+  slideIndex: (slideId: string) => number | null;
   frameSource: FrameSource;
   fontCoverage?: PaintFontCoverage;
   subscribeRevision: (listener: () => void) => () => void;
@@ -60,6 +72,7 @@ function PeerlessSlide({
   onError: (error: unknown) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [links, setLinks] = useState<{ scale: number; hotspots: SlideLinkHotspot[] }>({ scale: 1, hotspots: [] });
   const callbacks = useRef({ onExit, onError });
   callbacks.current = { onExit, onError };
   const slideRevision = useSyncExternalStore(subscribeRevision, () => revision(index), () => revision(index));
@@ -87,6 +100,7 @@ function PeerlessSlide({
         if (cancelled) return;
         sizeCanvasForSlide(canvas, frame, dpr, scale);
         canvas.getContext('2d')?.drawImage(buffer, 0, 0);
+        setLinks({ scale, hotspots: slideLinkHotspots(frame) });
       } finally { supplied.release(); }
     };
     void paint().catch((error: unknown) => {
@@ -100,8 +114,38 @@ function PeerlessSlide({
     };
   }, [frameSource, fontCoverage, index, slideCount, viewport, slideRevision]);
 
-  return <canvas ref={canvasRef} style={{ display: 'block', pointerEvents: 'none' }} />;
+  const jump = (target: TextLinkTarget): number | null => {
+    switch (target.kind) {
+      case 'slide': return target.index;
+      case 'slideId': return slideIndex(target.slideId);
+      case 'jump': return target.jump === 'next' ? index + 1 : target.jump === 'previous' ? index - 1
+        : target.jump === 'first' ? 0 : slideCount - 1;
+      default: return null;
+    }
+  };
+  const follow = (event: MouseEvent<HTMLAnchorElement>, target: TextLinkTarget) => {
+    event.stopPropagation();
+    if (target.kind === 'url') return;
+    event.preventDefault();
+    const next = jump(target);
+    if (next !== null && next >= 0 && next < slideCount) go(next);
+  };
+  return <div style={{ position: 'relative' }}>
+    <canvas ref={canvasRef} style={{ display: 'block', pointerEvents: 'none' }} />
+    {links.hotspots.map((hotspot, position) => {
+      const href = hotspot.target.kind === 'url' ? sanitizeHref(hotspot.target.href, slideLinkOptions) : '#';
+      if (!href) return null;
+      return <a key={position} href={href} tabIndex={-1} data-testid="pptx-slideshow-link"
+        {...hotspot.target.kind === 'url' ? { target: '_blank', rel: 'noopener noreferrer' } : {}}
+        onPointerDown={(event) => event.stopPropagation()} onPointerUp={(event) => event.stopPropagation()}
+        onClick={(event) => follow(event, hotspot.target)}
+        style={{ position: 'absolute', left: hotspot.x * links.scale, top: hotspot.y * links.scale,
+          width: hotspot.width * links.scale, height: hotspot.height * links.scale, cursor: 'pointer' }} />;
+    })}
+  </div>;
 }
+
+const noSlide = () => null;
 
 const idle = () => () => {};
 const none = () => null;

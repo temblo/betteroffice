@@ -34,6 +34,10 @@ function paragraphText(paragraph: SlideMirrorParagraph, run: PeerlessPresentatio
     let link = segment.link;
     if (link?.kind === 'url' && !sanitizeHref(link.href, slideLinkOptions)) link = undefined;
     if (link?.kind === 'slide' && (!Number.isInteger(link.index) || link.index < 0 || !run.client.state.slides[link.index])) link = undefined;
+    if (link?.kind === 'slideId') {
+      const slideId = link.slideId;
+      if (!run.client.state.slides.some((slide) => slide.id === slideId)) link = undefined;
+    }
     const previous = groups[groups.length - 1];
     if (previous && sameSlideLink(previous.link, link)) previous.segments.push(segment);
     else groups.push({ link, segments: [segment] });
@@ -44,7 +48,8 @@ function paragraphText(paragraph: SlideMirrorParagraph, run: PeerlessPresentatio
     if (!link) return text;
     return link.kind === 'url'
       ? <a key={index} href={sanitizeHref(link.href, slideLinkOptions)} target="_blank" rel="noopener noreferrer">{text}</a>
-      : <a key={index} href="#" data-slide-link={link.kind === 'slide' ? `slide:${link.index}` : `jump:${link.jump}`}>{text}</a>;
+      : <a key={index} href="#" data-slide-link={link.kind === 'slide' ? `slide:${link.index}`
+        : link.kind === 'slideId' ? `slideId:${link.slideId}` : `jump:${link.jump}`}>{text}</a>;
   });
 }
 
@@ -56,7 +61,10 @@ function followLink(event: MouseEvent<HTMLDivElement>, run: PeerlessPresentation
   const target = anchor.getAttribute('data-slide-link');
   if (target !== null) {
     if (href !== '#') return;
-    if (target.startsWith('slide:')) {
+    if (target.startsWith('slideId:')) {
+      const slide = run.client.state.slides.find((slide) => slide.id === target.slice(8));
+      if (slide) void activatePeerlessSlide(run, slide.id).catch(() => {});
+    } else if (target.startsWith('slide:')) {
       const index = Number(target.slice(6));
       const slide = Number.isInteger(index) && index >= 0 ? run.client.state.slides[index] : undefined;
       if (slide) void activatePeerlessSlide(run, slide.id).catch(() => {});

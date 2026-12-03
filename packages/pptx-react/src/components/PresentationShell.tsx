@@ -40,7 +40,8 @@ export function PresentationShell({
   onExit,
   children,
 }: PresentationShellProps & {
-  children: (index: number, viewport: { width: number; height: number }, exit: () => void) => ReactNode;
+  children: (index: number, viewport: { width: number; height: number }, exit: () => void,
+    go: (index: number) => void) => ReactNode;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -203,7 +204,7 @@ export function PresentationShell({
           event.stopPropagation();
         }}
       >
-        {children(index, viewport, exit)}
+        {children(index, viewport, exit, (target) => setIndex(Math.max(0, Math.min(target, slideCount - 1))))}
         <div
           ref={layerRef}
           style={{

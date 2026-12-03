@@ -58,6 +58,7 @@ export function sameSlideLink(a: TextLinkTarget | undefined, b: TextLinkTarget |
   if (!a || !b) return false;
   return a.kind === 'url' && b.kind === 'url' ? a.href === b.href
     : a.kind === 'slide' && b.kind === 'slide' ? a.index === b.index
+    : a.kind === 'slideId' && b.kind === 'slideId' ? a.slideId === b.slideId
     : a.kind === 'jump' && b.kind === 'jump' && a.jump === b.jump;
 }
 
