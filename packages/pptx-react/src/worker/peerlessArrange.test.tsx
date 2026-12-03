@@ -147,4 +147,16 @@ test('the line tool draws a line that Shift keeps level', async () => {
     expect(await value.api.commands.execute('shapeStrokeDash', { dash: 'sysDot' })).toMatchObject({ ok: true });
   });
   expect((await shapes(value))[1]!.outline).toMatchObject({ style: 'sysDot', tailEnd: { type: 'triangle' } });
+  const start = { x: line.x / EMU_PER_PIXEL, y: line.y / EMU_PER_PIXEL };
+  const end = { x: (line.x + line.width) / EMU_PER_PIXEL, y: start.y };
+  await act(async () => {
+    fireEvent.pointerDown(value.view.getByTestId('pptx-line-end'), value.point(end.x, end.y));
+    fireEvent.pointerMove(value.stage, value.point(start.x - 50, start.y + 100));
+    fireEvent.pointerUp(value.stage, value.point(start.x - 50, start.y + 100));
+    await value.api.flushPendingInput();
+  });
+  await waitFor(async () => expect((await shapes(value))[1]!.flipH).toBe(true));
+  const moved = (await shapes(value))[1]!;
+  expect(moved).toMatchObject({ x: line.x - 50 * EMU_PER_PIXEL, y: line.y, width: 50 * EMU_PER_PIXEL,
+    height: 100 * EMU_PER_PIXEL, flipV: false, rotationDeg: 0 });
 });
