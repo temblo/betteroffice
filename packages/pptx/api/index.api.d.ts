@@ -3646,7 +3646,7 @@ export interface PresentationHandle extends CollaborationReplica {
     moveSlides(slideIds: readonly string[], toIndex: number): SlideReceipt[];
     /** Copies the slides, in deck order, right after the last of them. One undo step. */
     duplicateSlides(slideIds: readonly string[]): SlideReceipt[];
-    /** Deletes the slides. One undo step. */
+    /** Deletes the slides. One undo step. Refuses to delete every slide. */
     deleteSlides(slideIds: readonly string[]): SlideReceipt[];
     /** Sets a slide's speaker notes; empty text clears them. */
     setSlideNotes(slideId: string, text: string): void;

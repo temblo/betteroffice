@@ -220,7 +220,8 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
         (index as number) <= live.size - ids.length ? () => handle.moveSlides(ids, index as number) : null;
     }
     if (args.length !== 1) return null;
-    return method === 'deleteSlides' ? () => handle.deleteSlides(ids) : () => handle.duplicateSlides(ids);
+    if (method === 'deleteSlides') return ids.length < live.size ? () => handle.deleteSlides(ids) : null;
+    return () => handle.duplicateSlides(ids);
   }
   const slide = snapshot.slides.find((slide) => slide.id === args[0]);
   if (!slide) return null;

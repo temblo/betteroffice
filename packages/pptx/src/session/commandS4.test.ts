@@ -477,7 +477,8 @@ test('slide_groups_move_duplicate_and_delete_as_one_change_and_one_undo_step', a
 
     for (const [method, args] of [['moveSlides', [[fourth, second.slideId], 3]], ['moveSlides', [[fourth], -1]],
       ['moveSlides', [[fourth, fourth], 0]], ['moveSlides', [[], 0]], ['moveSlides', [['missing'], 0]],
-      ['moveSlides', [[fourth]]], ['deleteSlides', [[second.slideId], 1]], ['duplicateSlides', [second.slideId]]] as const) {
+      ['moveSlides', [[fourth]]], ['deleteSlides', [[second.slideId], 1]], ['duplicateSlides', [second.slideId]],
+      ['deleteSlides', [[fourth, third, second.slideId, first.slideId]]]] as const) {
       const version = state.version;
       expect((await invoke(method, [...args])).outcomes[0]).toMatchObject({ status: 'refused', reason: 'invalid-payload' });
       expect(state.version).toBe(version);
@@ -513,9 +514,18 @@ test('slide_groups_on_an_automatic_handle_are_one_undo_step', async () => {
   try {
     expect(handle.undoCaptureMode()).toBe('auto');
     const ids = handle.snapshot().slides.map((slide) => slide.id);
-    expect(handle.deleteSlides([...ids].reverse()).map((receipt) => receipt.slideId)).toEqual(ids);
-    expect(handle.snapshot().slides).toHaveLength(0);
+    expect(() => handle.deleteSlides(ids)).toThrow(RangeError);
+    const copies = handle.duplicateSlides([...ids].reverse()).map((receipt) => receipt.slideId);
+    expect(handle.snapshot().slides.map((slide) => slide.id)).toEqual([...ids, ...copies]);
     expect(handle.undoCaptureMode()).toBe('auto');
+    expect(handle.undo().applied).toBe(true);
+    expect(handle.snapshot().slides.map((slide) => slide.id)).toEqual(ids);
+    expect(handle.redo().applied).toBe(true);
+    expect(handle.deleteSlides([copies[1]!, ids[0]!, copies[0]!]).map((receipt) => receipt.slideId))
+      .toEqual([ids[0], copies[0], copies[1]]);
+    expect(handle.snapshot().slides.map((slide) => slide.id)).toEqual([ids[1]]);
+    expect(handle.undo().applied).toBe(true);
+    expect(handle.snapshot().slides.map((slide) => slide.id)).toEqual([...ids, ...copies]);
     expect(handle.undo().applied).toBe(true);
     expect(handle.snapshot().slides.map((slide) => slide.id)).toEqual(ids);
     expect(handle.moveSlides([ids[1]!], 0)).toHaveLength(1);

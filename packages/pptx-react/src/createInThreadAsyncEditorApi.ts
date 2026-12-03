@@ -3,6 +3,7 @@ import type { PptxFontFace } from '@betteroffice/pptx';
 import type { PptxAsyncCollaborationOptions, PptxContentCollaborationOptions, PptxEditorApi } from './PptxEditor';
 import { PptxCommandAdmissionError } from './commands/createPptxCommandStore';
 import type { PptxAsyncEditorApi, PptxAsyncEditorAccess } from './worker/createPeerlessEditorApi';
+import { slideGroupRefusal } from './slideGroups';
 
 /** Without a clientId, each opened handle generates its own. */
 export function asyncCollaboration(options?: PptxAsyncCollaborationOptions): PptxContentCollaborationOptions | undefined {
@@ -50,15 +51,22 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
     registerFallbackFont: (face: PptxFontFace) => register(face, true),
   }) as PptxAsyncEditorAccess;
   const navigate = (slide: number) => read(() => api.goToSlide(slide));
+  const slideGroup = <T,>(action: 'move' | 'duplicate' | 'delete', slideIds: readonly string[], operation: () => T,
+    toIndex?: number) => mutate(() => {
+    const code = slideGroupRefusal(handle.snapshot().slides.map((slide) => slide.id), slideIds, action, toIndex);
+    if (code) throw new PptxCommandAdmissionError(code);
+    return operation();
+  });
   const workerOnly = (operation: string) => new Error(`${operation} needs the worker presentation editor, which this browser cannot run`);
   const save = () => read(() => { const bytes = api.save(); saved?.(bytes); return bytes; });
   return {
     get view(): never { throw workerOnly('view'); },
     paintThumbnail: () => Promise.reject(workerOnly('paintThumbnail')),
     selectShapes: () => Promise.reject(workerOnly('selectShapes')),
-    moveSlides: (slideIds, toIndex) => mutate(() => { handle.moveSlides(slideIds, toIndex); }),
-    duplicateSlides: (slideIds) => mutate(() => handle.duplicateSlides(slideIds).map((receipt) => receipt.slideId)),
-    deleteSlides: (slideIds) => mutate(() => { handle.deleteSlides(slideIds); }),
+    moveSlides: (slideIds, toIndex) => slideGroup('move', slideIds, () => { handle.moveSlides(slideIds, toIndex); }, toIndex),
+    duplicateSlides: (slideIds) => slideGroup('duplicate', slideIds,
+      () => handle.duplicateSlides(slideIds).map((receipt) => receipt.slideId)),
+    deleteSlides: (slideIds) => slideGroup('delete', slideIds, () => { handle.deleteSlides(slideIds); }),
     setSlideNotes: (slideId, text) => mutate(() => handle.setSlideNotes(slideId, text)),
     commands: api.commands,
     get hydrated() { return true; },

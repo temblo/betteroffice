@@ -1,7 +1,13 @@
-import { open } from './peerlessTestHarness';
+import { deck, open } from './peerlessTestHarness';
 import { expect, mock, test } from 'bun:test';
+import { readFile } from 'node:fs/promises';
+import * as wasm from '../../../pptx/src/wasm/loader';
+import { createInThreadAsyncEditorApi } from '../createInThreadAsyncEditorApi';
+import type { PptxEditorApi } from '../PptxEditor';
 import type { PptxPresenceCursor, PptxPresencePeer } from '@betteroffice/pptx';
 import type { PptxContextMenuEvent } from '../PptxEditor';
+import type { PptxAsyncEditorApi } from './createPeerlessEditorApi';
+import type { PptxViewSelection } from './peerlessHostView';
 import { PptxCommandAdmissionError } from '../commands/createPptxCommandStore';
 const { act, fireEvent, waitFor } = await import('@testing-library/react');
 
@@ -63,50 +69,61 @@ test('without onContextMenu a right click still opens the built-in menu', async 
   await waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
 });
 
-test('onContextMenu replaces the menus after selecting the target the way they do', async () => {
+test('onContextMenu replaces the menus and runs once the view shows the selected target', async () => {
   const events: PptxContextMenuEvent[] = [];
-  const value = await open({ onContextMenu: (event) => { events.push(event); } });
+  const selections: PptxViewSelection[] = [];
+  let api: PptxAsyncEditorApi | undefined;
+  const value = await open({ onContextMenu: (event) => {
+    events.push(event);
+    selections.push(api!.view.getSnapshot().selection);
+  } });
+  api = value.api;
   const slideId = value.client.state.activeSlideId!;
   const shapeId = value.box.shapeId!;
-  const rightClick = (target: Element, x: number, y: number) => {
+  const rightClick = async (target: Element, x: number, y: number) => {
     const point = { ...value.point(x, y), button: 2, buttons: 2 };
+    const count = events.length;
     let shown = true;
     act(() => {
       fireEvent.pointerDown(target, point);
       shown = fireEvent.contextMenu(target, point);
       fireEvent.pointerUp(value.stage, { ...point, buttons: 0 });
     });
+    await waitFor(() => expect(events).toHaveLength(count + 1));
     return shown;
   };
+  const last = () => ({ event: events[events.length - 1]!, selection: selections[selections.length - 1]! });
 
-  expect(rightClick(value.canvas, value.box.x + 1, value.box.y + value.box.h / 2)).toBe(false);
-  expect(events[events.length - 1]).toEqual({ clientX: value.box.x + 1, clientY: value.box.y + value.box.h / 2, pointerType: 'mouse',
+  expect(await rightClick(value.canvas, value.box.x + 1, value.box.y + value.box.h / 2)).toBe(false);
+  expect(last().event).toEqual({ clientX: value.box.x + 1, clientY: value.box.y + value.box.h / 2, pointerType: 'mouse',
     target: { kind: 'shape', slideId, shapeIds: [shapeId] } });
-  await waitFor(() => expect(value.client.state.selection).toMatchObject({ kind: 'object', shapeId }));
+  expect(last().selection).toEqual({ kind: 'shapes', slideId, shapeIds: [shapeId] });
 
   const line = value.box.lines[0]!;
-  expect(rightClick(value.canvas, line.caretStops[2]!.x, line.y + line.height / 2)).toBe(false);
-  expect(events[events.length - 1]?.target).toEqual({ kind: 'text', slideId, shapeId });
-  await waitFor(() => expect(value.client.state.selection).toMatchObject({ shapeId, anchor: 2, focus: 2 }));
+  expect(await rightClick(value.canvas, line.caretStops[2]!.x, line.y + line.height / 2)).toBe(false);
+  expect(last().event.target).toEqual({ kind: 'text', slideId, shapeId });
+  expect(last().selection).toEqual({ kind: 'text', slideId, shapeId });
+  expect(value.client.state.selection).toMatchObject({ shapeId, anchor: 2, focus: 2 });
 
-  expect(rightClick(value.canvas, value.list.width - 2, value.list.height - 2)).toBe(false);
-  expect(events[events.length - 1]?.target).toEqual({ kind: 'empty', slideId });
-  await waitFor(() => expect(value.client.state.selection).toBeNull());
+  expect(await rightClick(value.canvas, value.list.width - 2, value.list.height - 2)).toBe(false);
+  expect(last().event.target).toEqual({ kind: 'empty', slideId });
+  expect(last().selection).toEqual({ kind: 'none' });
 
-  expect(rightClick(value.stage, value.list.width + 20, 10)).toBe(false);
-  expect(events[events.length - 1]?.target).toEqual({ kind: 'empty', slideId });
+  expect(await rightClick(value.stage, value.list.width + 20, 10)).toBe(false);
+  expect(last().event.target).toEqual({ kind: 'empty', slideId });
 
   act(() => { fireEvent.keyDown(value.stage, { key: 'F10', shiftKey: true }); });
-  expect(events[events.length - 1]).toMatchObject({ pointerType: 'keyboard', target: { kind: 'empty', slideId } });
+  expect(last().event).toMatchObject({ pointerType: 'keyboard', target: { kind: 'empty', slideId } });
   await value.select();
   act(() => { fireEvent.keyDown(value.stage, { key: 'ContextMenu' }); });
-  expect(events[events.length - 1]).toMatchObject({ pointerType: 'keyboard', target: { kind: 'shape', slideId, shapeIds: [shapeId] } });
+  expect(last().event).toMatchObject({ pointerType: 'keyboard', target: { kind: 'shape', slideId, shapeIds: [shapeId] } });
+  expect(last().selection).toEqual({ kind: 'shapes', slideId, shapeIds: [shapeId] });
 
   const thumbnail = value.view.container.querySelector('[data-pptx-slide-strip] button[data-slide-id]')!;
   const count = events.length;
   act(() => { fireEvent.contextMenu(thumbnail, { button: 2, clientX: 5, clientY: 5 }); });
-  expect(events).toHaveLength(count);
   await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(events).toHaveLength(count);
   expect(document.querySelector('[role="menu"]')).toBeNull();
 });
 
@@ -148,11 +165,36 @@ test('a browser long press during a held touch reports a touch menu at the press
     shown = fireEvent.contextMenu(value.canvas, { clientX: at.clientX + 3, clientY: at.clientY, button: 0 });
   });
   expect(shown).toBe(false);
-  expect(onContextMenu).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(onContextMenu).toHaveBeenCalledTimes(1));
   expect(onContextMenu.mock.calls[0]![0]).toMatchObject({ pointerType: 'touch', clientX: at.clientX });
   await new Promise((resolve) => setTimeout(resolve, 650));
   act(() => { fireEvent.pointerUp(value.stage, { ...at, buttons: 0 }); });
   expect(onContextMenu).toHaveBeenCalledTimes(1);
+});
+
+test('a long press while no menu can open keeps the gesture and leaves the browser menu alone', async () => {
+  const onContextMenu = mock((_event: PptxContextMenuEvent) => {});
+  const value = await open({ onContextMenu });
+  const line = value.box.lines[0]!;
+  const caret = value.point(line.caretStops[2]!.x, line.y + line.height / 2);
+  act(() => { fireEvent.pointerDown(value.canvas, caret); fireEvent.pointerUp(value.stage, caret); });
+  await waitFor(() => expect(value.client.state.selection).toMatchObject({ focus: 2 }));
+  const input = value.view.getByRole('textbox', { name: 'Slide text' });
+  act(() => {
+    fireEvent.compositionStart(input);
+    fireEvent(input, Object.assign(new Event('compositionupdate', { bubbles: true }), { data: '漢' }));
+  });
+  await waitFor(() => expect(value.view.queryAllByTestId(/pptx-resize-/)).toHaveLength(0));
+  const touch = { ...value.point(value.box.x + 1, value.box.y + value.box.h / 2), pointerId: 23, pointerType: 'touch', buttons: 1 };
+  act(() => { fireEvent.pointerDown(value.canvas, touch); });
+  await new Promise((resolve) => setTimeout(resolve, 650));
+  let shown = false;
+  act(() => {
+    shown = fireEvent.contextMenu(value.canvas, { ...touch, button: 0 });
+    fireEvent.pointerUp(value.stage, { ...touch, buttons: 0 });
+  });
+  expect(shown).toBe(true);
+  expect(onContextMenu).not.toHaveBeenCalled();
 });
 
 test('the view snapshot keeps its identity until the deck, the selection or the notes change', async () => {
@@ -263,9 +305,53 @@ test('slide groups change the deck in one command and leave in one undo', async 
   await undo();
   await waitFor(() => expect(ids()).toEqual([first, second, ...copies]));
 
-  await expect(value.api.moveSlides([first], 9)).rejects.toBeInstanceOf(PptxCommandAdmissionError);
-  await expect(value.api.deleteSlides([first, first])).rejects.toBeInstanceOf(PptxCommandAdmissionError);
-  await expect(value.api.selectShapes(first, [value.box.shapeId!, 'other'])).rejects.toBeInstanceOf(PptxCommandAdmissionError);
+  const code = (promise: Promise<unknown>) => promise.then(() => null, (error: unknown) =>
+    error instanceof PptxCommandAdmissionError ? error.code : error);
+  expect(await code(value.api.moveSlides([first], 9))).toBe('invalid-arguments');
+  expect(await code(value.api.deleteSlides([first, first]))).toBe('invalid-arguments');
+  expect(await code(value.api.selectShapes(first, [value.box.shapeId!, 'other']))).toBe('invalid-arguments');
+  expect(await code(value.api.duplicateSlides(['gone']))).toBe('target-changed');
+  expect(await code(value.api.deleteSlides(ids()))).toBe('last-slide');
+  expect(ids()).toEqual([first, second, ...copies]);
+
+  const access = await value.api.handleAsync();
+  let raced: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    const deletion = access.deleteSlide(copies[0]!);
+    raced = code(value.api.moveSlides([copies[0]!], 0));
+    await deletion;
+  });
+  expect(await raced).toBe('target-changed');
+  await waitFor(() => expect(ids()).toEqual([first, second, copies[1]]));
+  await act(async () => {
+    const deletion = access.deleteSlides([first, second]);
+    raced = code(value.api.deleteSlides([copies[1]!]));
+    await deletion;
+  });
+  expect(await raced).toBe('last-slide');
+  await waitFor(() => expect(ids()).toEqual([copies[1]]));
+});
+
+test('the in-thread fallback refuses slide groups with the same codes', async () => {
+  await wasm.initWasm(await readFile(new URL('../../../pptx/src/wasm/generated/pptx_wasm_bg.wasm', import.meta.url)));
+  const handle = wasm.openPresentation(await deck());
+  try {
+    const refresh = mock(() => {});
+    const api = createInThreadAsyncEditorApi({ handle, refresh, flushPendingInput: async () => {} } as unknown as PptxEditorApi,
+      () => false);
+    const [first, second] = handle.snapshot().slides.map((slide) => slide.id) as [string, string];
+    const code = (promise: Promise<unknown>) => promise.then(() => null, (error: unknown) =>
+      error instanceof PptxCommandAdmissionError ? error.code : error);
+    expect(await code(api.deleteSlides([first, second]))).toBe('last-slide');
+    expect(await code(api.moveSlides(['gone'], 0))).toBe('target-changed');
+    expect(await code(api.moveSlides([first], 2))).toBe('invalid-arguments');
+    expect(await code(api.duplicateSlides([]))).toBe('invalid-arguments');
+    const copies = await api.duplicateSlides([second, first]);
+    expect(handle.snapshot().slides.map((slide) => slide.id)).toEqual([first, second, ...copies]);
+    await api.deleteSlides(copies);
+    expect(handle.snapshot().slides.map((slide) => slide.id)).toEqual([first, second]);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  } finally { handle.dispose(); }
 });
 
 test('a read-only editor keeps the view, thumbnails and selection while its mutations reject', async () => {

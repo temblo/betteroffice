@@ -77,6 +77,7 @@ export function usePeerlessContextMenu(run: PeerlessPresentation | null, command
       let shapeId = '';
       let target: PptxContextMenuTarget;
       let ready = () => true;
+      let selecting: Promise<unknown> | null = null;
       if (request.modality === 'pointer') {
         const point = { x: (request.x - bounds.left) * frame.displayList.width / bounds.width,
           y: (request.y - bounds.top) * frame.displayList.height / bounds.height };
@@ -88,8 +89,8 @@ export function usePeerlessContextMenu(run: PeerlessPresentation | null, command
         if (!hit) {
           target = 'empty';
           if (inside && selected) {
-            void run.store.dispatch({ kind: 'setSelection', payload: { selection: null,
-              inputTime: performance.now(), undoGroup: 'selection' } }).catch(() => {});
+            selecting = run.store.dispatch({ kind: 'setSelection', payload: { selection: null,
+              inputTime: performance.now(), undoGroup: 'selection' } });
           }
         } else if (hit.kind === 'text') {
           shapeId = hit.shapeId;
@@ -105,8 +106,8 @@ export function usePeerlessContextMenu(run: PeerlessPresentation | null, command
               return Boolean(next && next.kind !== 'object' && next.slideId === frame.frame.slideId &&
                 next.shapeId === hit.shapeId && next.storyId === hit.storyId && next.anchor === hit.position && next.focus === hit.position);
             };
-            void run.store.dispatch({ kind: 'selectAtPoint', payload: { frame: frame.frame, ...point, extend: false,
-              inputTime: performance.now(), undoGroup: 'selection' } }).catch(() => {});
+            selecting = run.store.dispatch({ kind: 'selectAtPoint', payload: { frame: frame.frame, ...point, extend: false,
+              inputTime: performance.now(), undoGroup: 'selection' } });
           }
         } else {
           shapeId = hit.shapeId;
@@ -115,8 +116,8 @@ export function usePeerlessContextMenu(run: PeerlessPresentation | null, command
             const next = run.store.getSnapshot().selection;
             return next?.kind === 'object' && next.slideId === frame.frame.slideId && next.shapeId === hit.shapeId;
           };
-          if (!ready()) void run.store.dispatch({ kind: 'selectObject', payload: { frame: frame.frame, shapeId: hit.shapeId,
-            inputTime: performance.now(), undoGroup: 'selection' } }).catch(() => {});
+          if (!ready()) selecting = run.store.dispatch({ kind: 'selectObject', payload: { frame: frame.frame, shapeId: hit.shapeId,
+            inputTime: performance.now(), undoGroup: 'selection' } });
         }
       } else if (!view.selection) {
         if (!notify) return null;
@@ -126,12 +127,18 @@ export function usePeerlessContextMenu(run: PeerlessPresentation | null, command
         target = view.selection.kind === 'object' || view.selection.kind === 'shape' ? 'shape'
           : view.editState.toolbar.table ? 'table' : 'text';
       }
+      const settled = selecting?.catch(() => {});
       if (notify) {
-        notify({ clientX: request.x, clientY: request.y,
+        const event: PptxContextMenuEvent = { clientX: request.x, clientY: request.y,
           pointerType: request.modality === 'keyboard' ? 'keyboard' : pointerType.current,
           target: target === 'empty' ? { kind: 'empty', slideId }
             : target === 'shape' ? { kind: 'shape', slideId, shapeIds: [shapeId] }
-              : { kind: target === 'table' ? 'table' : 'text', slideId, shapeId } });
+              : { kind: target === 'table' ? 'table' : 'text', slideId, shapeId } };
+        if (!settled) notify(event);
+        else void settled.then(() => {
+          const latest = hostRef.current?.onContextMenu();
+          if (run.current && latest) latest(event);
+        });
         return true;
       }
       return { label: t(target === 'table' ? 'contextMenu.table' : target === 'shape' ? 'contextMenu.shape' : 'contextMenu.text'),
@@ -149,22 +156,24 @@ export function usePeerlessContextMenu(run: PeerlessPresentation | null, command
     clearTimeout(current.timer);
     press.current = null;
   }, []);
-  const firePress = useCallback(() => {
+  const firePress = useCallback((): boolean => {
     const current = press.current;
-    if (!current) return;
+    if (!current) return false;
     endPress();
+    pointerType.current = 'touch';
+    if (!open({ x: current.x, y: current.y, modality: 'pointer', target: current.target })) return false;
     longPressed.current = performance.now();
     hostRef.current?.cancelPress(current.pointerId);
-    pointerType.current = 'touch';
-    open({ x: current.x, y: current.y, modality: 'pointer', target: current.target });
+    return true;
   }, [endPress, open]);
   const startPress = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     endPress();
-    if (event.pointerType !== 'touch' || !event.isPrimary || !hostRef.current?.onContextMenu()) return;
+    if (event.pointerType !== 'touch' || !event.isPrimary || !hostRef.current?.onContextMenu() || reviewing ||
+      !run?.current || !run.selectionEnabled || run.store.getSnapshot().composition) return;
     const current: TouchPress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, target: event.target };
     current.timer = setTimeout(() => { if (press.current === current) firePress(); }, LONG_PRESS_MS);
     press.current = current;
-  }, [endPress, firePress]);
+  }, [endPress, firePress, reviewing, run]);
   const movePress = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const current = press.current;
     if (current?.pointerId === event.pointerId &&
@@ -181,8 +190,7 @@ export function usePeerlessContextMenu(run: PeerlessPresentation | null, command
     const contextMenu = (event: MouseEvent) => {
       if (!hostRef.current?.onContextMenu()) return;
       if (press.current) {
-        event.preventDefault();
-        firePress();
+        if (firePress()) event.preventDefault();
       } else if (performance.now() - longPressed.current < LONG_PRESS_MENU_WINDOW_MS) event.preventDefault();
     };
     element.addEventListener('pointerdown', pointerDown, true);

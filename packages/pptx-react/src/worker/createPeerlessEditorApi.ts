@@ -13,6 +13,7 @@ import type { PptxWorkerEditorApi } from './createWorkerEditorApi';
 import type { PeerlessPresentation } from './usePeerlessPresentation';
 import type { PeerlessHostView, PptxView } from './peerlessHostView';
 import { LEGACY_SYNC_API } from '../runtimeOptions';
+import { slideGroupRefusal } from '../slideGroups';
 
 type AsyncOperations = Pick<PptxWorkerEditorApi,
   'getPositionAtPoint' | 'clearSelection' | 'selectText' | 'goToSlide' | 'refresh' | 'refreshProposals'>;
@@ -59,7 +60,7 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
   selectShapes(slideId: string, shapeIds: readonly string[]): Promise<void>;
   /**
    * Moves the slides as one block, in deck order, so the first lands at `toIndex` of the resulting
-   * deck. One change and one undo step.
+   * deck. One change and one undo step. Slides that no longer exist reject with `target-changed`.
    * @experimental
    */
   moveSlides(slideIds: readonly string[], toIndex: number): Promise<void>;
@@ -70,7 +71,7 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
    */
   duplicateSlides(slideIds: readonly string[]): Promise<string[]>;
   /**
-   * Deletes the slides. One change and one undo step.
+   * Deletes the slides. One change and one undo step. Refuses to delete every slide with `last-slide`.
    * @experimental
    */
   deleteSlides(slideIds: readonly string[]): Promise<void>;
@@ -179,14 +180,29 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
     }
     await installed();
   };
+  const slideGroup = async <T>(action: 'move' | 'duplicate' | 'delete', slideIds: readonly string[],
+    operation: () => Promise<T>, toIndex?: number): Promise<T> => {
+    run.require();
+    const refusal = () => slideGroupRefusal(run.client.state.slides.map((slide) => slide.id), slideIds, action, toIndex);
+    const code = refusal();
+    if (code) throw new PptxCommandAdmissionError(code);
+    try { return await operation(); }
+    catch (error) {
+      const late = error instanceof PptxCommandAdmissionError && error.code === 'invalid-arguments' ? refusal() : null;
+      throw late ? new PptxCommandAdmissionError(late) : error;
+    }
+  };
   const api: PptxAsyncEditorApi = {
     get view() { run.require(); return host ?? unsupported('view'); },
     paintThumbnail: (slideId, target, cssWidth) => host ? host.paintThumbnail(slideId, target, cssWidth)
       : Promise.reject(new PptxWorkerUnsupportedError('paintThumbnail')),
     selectShapes,
-    moveSlides: async (slideIds, toIndex) => { await mutations.moveSlides(slideIds, toIndex); },
-    duplicateSlides: async (slideIds) => (await mutations.duplicateSlides(slideIds)).map((receipt) => receipt.slideId),
-    deleteSlides: async (slideIds) => { await mutations.deleteSlides(slideIds); },
+    moveSlides: (slideIds, toIndex) => slideGroup('move', slideIds, async () => {
+      await mutations.moveSlides(slideIds, toIndex);
+    }, toIndex),
+    duplicateSlides: (slideIds) => slideGroup('duplicate', slideIds, async () =>
+      (await mutations.duplicateSlides(slideIds)).map((receipt) => receipt.slideId)),
+    deleteSlides: (slideIds) => slideGroup('delete', slideIds, async () => { await mutations.deleteSlides(slideIds); }),
     setSlideNotes: (slideId, text) => mutations.setSlideNotes(slideId, text),
     get commands() { run.require(); return commands ?? unsupported('commands'); },
     get hydrated() { run.require(); return run.hydrated; },

@@ -101,6 +101,7 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
   const painters = new WeakMap<HTMLCanvasElement, { dispose(): void }>();
   const fetches = new Map<string, Promise<boolean>>();
   let snapshot: PptxViewSnapshot | null = null;
+  let seen: { view: PeerlessViewSnapshot; slides: unknown } | null = null;
   let stale = true;
   let queued = false;
   let disposed = false;
@@ -246,8 +247,11 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
       return () => { listeners.delete(listener); };
     },
     getSnapshot() {
-      if (stale || !snapshot) {
+      const view = run.store.getSnapshot();
+      const slides = run.client.state.slides;
+      if (stale || !snapshot || seen?.view !== view || seen.slides !== slides) {
         snapshot = compute();
+        seen = { view, slides };
         stale = false;
       }
       return snapshot;
