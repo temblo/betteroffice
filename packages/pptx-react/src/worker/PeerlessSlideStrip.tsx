@@ -10,7 +10,8 @@ import type { SlideFit } from '../fitSlideScale';
 import { useTranslation } from '../i18n';
 import { useMenuTranslation } from '../i18n/useMenuTranslation';
 import { slideActionStyles } from '../components/editorChromeStyles';
-import type { PeerlessConfirmedFrame, PeerlessViewSnapshot } from './peerlessViewStore';
+import type { PeerlessConfirmedFrame } from './peerlessViewStore';
+import { peerlessThumbnailView } from './peerlessHostView';
 import { peerlessDeleteSlide, peerlessInsertSlide, peerlessMoveSlide } from './peerlessSlideCommands';
 import { activatePeerlessSlide, jumpPeerlessSlide, peerlessSlideKeyJump } from './peerlessNavigation';
 import { slideTitle } from './slideMirror';
@@ -83,14 +84,7 @@ const Preview = memo(function Preview({ frame, run, fit, previewFit, current }: 
     };
     if (!canvas.current) return;
     const painter = peerlessPainterFactories.frame(canvas.current, { ...fit, images: run.thumbnailImages ?? run.images, current: valid, fontCoverage: run.fontCoverage?.thumbnails });
-    const view: PeerlessViewSnapshot = { confirmed: frame, selection: null, focused: false, caret: null,
-      selectionRects: [], composition: null, echo: null, activeLine: null, activeContextBytes: 0,
-      pending: [], waitingInputCount: 0, appliedThroughSeq: frame.frame.coversThroughSeq,
-      presentedThroughSeq: frame.frame.coversThroughSeq,
-      editState: { readOnly: true, canUndo: false, canRedo: false,
-        toolbar: { target: null, storedMarks: {}, formatting: null, alignment: null,
-          hyperlink: null, table: null, canEditText: false } },
-      thumbnails: new Map(), dirtyThumbnailIds: new Set<string>() };
+    const view = peerlessThumbnailView(frame);
     let alive = true;
     const paint = () => {
       painter.paintFrame(frame, view);
@@ -184,7 +178,7 @@ function SlideActions({ run, active, disabled }: { run: PeerlessPresentation; ac
   </div>;
 }
 
-export const PeerlessSlideStrip = memo(function PeerlessSlideStrip({ run, commands, previewFit, current, onNavigate, proposalId, previewSlideId, onPreviewSlide, orientation = 'vertical' }: {
+export const PeerlessSlideStrip = memo(function PeerlessSlideStrip({ run, commands, previewFit, current, onNavigate, proposalId, previewSlideId, onPreviewSlide, orientation = 'vertical', hostMenus = false }: {
   run: PeerlessPresentation; commands: PptxCommandStore; previewFit(frame: PeerlessConfirmedFrame, run: PeerlessPresentation): SlideFit | null;
   current(token: SlideFit, run: PeerlessPresentation): boolean;
   onNavigate(): void;
@@ -192,6 +186,8 @@ export const PeerlessSlideStrip = memo(function PeerlessSlideStrip({ run, comman
   previewSlideId?: string | null;
   onPreviewSlide?(slideId: string): void;
   orientation?: StripOrientation;
+  /** The host replaced the context menus, so the strip opens none. */
+  hostMenus?: boolean;
 }) {
   const { store, client } = run;
   const { t } = useMenuTranslation();
@@ -209,7 +205,7 @@ export const PeerlessSlideStrip = memo(function PeerlessSlideStrip({ run, comman
       return bounds ? { x: bounds.left, y: bounds.bottom } : null;
     },
     resolve(request) {
-      if (proposalId || !run.current || request.target instanceof Element && request.target.closest('[role="menu"]')) return null;
+      if (hostMenus || proposalId || !run.current || request.target instanceof Element && request.target.closest('[role="menu"]')) return null;
       const button = request.target instanceof Element ? request.target.closest<HTMLButtonElement>('button[data-slide-id]') : null;
       const slideId = button?.dataset.slideId;
       if (!button || button.disabled || !slideId) return null;

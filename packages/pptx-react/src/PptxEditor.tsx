@@ -251,6 +251,22 @@ export interface PptxDocumentChange {
   version: string;
 }
 
+/**
+ * A context menu asked for on the slide, after the editor selected its target as the
+ * built-in menus do. Points are in viewport coordinates.
+ * @experimental
+ */
+export interface PptxContextMenuEvent {
+  clientX: number;
+  clientY: number;
+  pointerType: 'mouse' | 'touch' | 'pen' | 'keyboard';
+  target:
+    | { kind: 'empty'; slideId: string }
+    | { kind: 'shape'; slideId: string; shapeIds: readonly string[] }
+    | { kind: 'text'; slideId: string; shapeId: string }
+    | { kind: 'table'; slideId: string; shapeId: string };
+}
+
 export interface PptxAsyncPresentationProps {
   /** Receives the version after a committed edit changes the presentation. */
   onDocumentChange?: (change: PptxDocumentChange) => void;
@@ -280,6 +296,30 @@ export interface PptxAsyncPresentationProps {
    * @experimental
    */
   experimentalSlicedFonts?: boolean;
+  /**
+   * Draws the slide strip; defaults to true. A host drawing its own reads `api.view` and
+   * paints thumbnails with `api.paintThumbnail`.
+   * @experimental
+   */
+  slideStrip?: boolean;
+  /**
+   * Draws the speaker notes under the slide; defaults to true.
+   * @experimental
+   */
+  notes?: boolean;
+  /**
+   * Lists collaborators' names over the slide; defaults to true. The outlines of the shapes
+   * they selected stay either way.
+   * @experimental
+   */
+  presenceList?: boolean;
+  /**
+   * Replaces the built-in context menus, which then never open. A right click, a long press on
+   * touch, or Shift+F10 and the menu key on the slide select the target as the built-in menus
+   * do, then call this instead.
+   * @experimental
+   */
+  onContextMenu?: (event: PptxContextMenuEvent) => void;
 }
 
 export type PptxAsyncEditorProps = Omit<PptxInThreadEditorProps,

@@ -4,11 +4,13 @@ export type { FontFaceRequest } from '../../../shared/fontFaceRequest';
 export { PptxEditor, PptxWorkerEditorChunkLoadError } from './PptxEditor';
 export type { PresentationControls, RenderPresentationControls } from './components/PresentationShell';
 export type { PptxAsyncEditorApi, PptxAsyncEditorAccess } from './worker/createPeerlessEditorApi';
+export type { PptxView, PptxViewPeer, PptxViewSelection, PptxViewSlide, PptxViewSnapshot } from './worker/peerlessHostView';
 export type { PptxWorkerEditorApi } from './worker/createWorkerEditorApi';
 export type { PptxWorkerEditorProps } from './worker/PptxWorkerEditor';
 export type {
   PptxEditorApi,
   PptxAsyncEditorProps,
+  PptxContextMenuEvent,
   PptxDocumentChange,
   PptxAsyncCollaborationOptions,
   PptxEditorCollaborationOptions,

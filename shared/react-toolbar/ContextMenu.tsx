@@ -161,8 +161,11 @@ export interface ContextMenuSpec {
 export interface UseContextMenuOptions {
   /** Element whose context menu events open the menu. */
   surface: RefObject<HTMLElement | null>;
-  /** The menu for a request, or null to leave the event to the browser. */
-  resolve(request: ContextMenuRequest): ContextMenuSpec | null;
+  /**
+   * The menu for a request, null to leave the event to the browser, or true when the host
+   * handled the request itself: the event's default is prevented and no menu opens.
+   */
+  resolve(request: ContextMenuRequest): ContextMenuSpec | true | null;
   /** Where a keyboard-opened menu appears, such as the selection's corner. */
   keyboardPoint?(): { x: number; y: number } | null;
   /** Re-reads the open menu's entries when the host's state changes. */
@@ -173,7 +176,7 @@ export interface UseContextMenuOptions {
 export interface ContextMenuController {
   element: ReactNode;
   isOpen: boolean;
-  /** Opens the menu for a request; false when the host has no menu for it. */
+  /** Opens the menu for a request; false when the host has no menu for it, true when it opened or the host handled it. */
   open(request: ContextMenuRequest): boolean;
   close(): void;
 }
@@ -214,6 +217,7 @@ export function useContextMenu(options: UseContextMenuOptions): ContextMenuContr
   const open = useCallback((request: ContextMenuRequest) => {
     const spec = optionsRef.current.resolve(request);
     if (!spec) return false;
+    if (spec === true) return true;
     setState({ spec, x: request.x, y: request.y, modality: request.modality, key: ++sequence.current });
     return true;
   }, []);

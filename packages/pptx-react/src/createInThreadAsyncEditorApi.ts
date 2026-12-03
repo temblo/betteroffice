@@ -50,8 +50,16 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
     registerFallbackFont: (face: PptxFontFace) => register(face, true),
   }) as PptxAsyncEditorAccess;
   const navigate = (slide: number) => read(() => api.goToSlide(slide));
+  const workerOnly = (operation: string) => new Error(`${operation} needs the worker presentation editor, which this browser cannot run`);
   const save = () => read(() => { const bytes = api.save(); saved?.(bytes); return bytes; });
   return {
+    get view(): never { throw workerOnly('view'); },
+    paintThumbnail: () => Promise.reject(workerOnly('paintThumbnail')),
+    selectShapes: () => Promise.reject(workerOnly('selectShapes')),
+    moveSlides: (slideIds, toIndex) => mutate(() => { handle.moveSlides(slideIds, toIndex); }),
+    duplicateSlides: (slideIds) => mutate(() => handle.duplicateSlides(slideIds).map((receipt) => receipt.slideId)),
+    deleteSlides: (slideIds) => mutate(() => { handle.deleteSlides(slideIds); }),
+    setSlideNotes: (slideId, text) => mutate(() => handle.setSlideNotes(slideId, text)),
     commands: api.commands,
     get hydrated() { return true; },
     failure: undefined,

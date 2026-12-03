@@ -11,6 +11,7 @@ import type { PptxCommandStore } from '../commands/types';
 import type { PptxPointPosition } from '../PptxEditor';
 import type { PptxWorkerEditorApi } from './createWorkerEditorApi';
 import type { PeerlessPresentation } from './usePeerlessPresentation';
+import type { PeerlessHostView, PptxView } from './peerlessHostView';
 import { LEGACY_SYNC_API } from '../runtimeOptions';
 
 type AsyncOperations = Pick<PptxWorkerEditorApi,
@@ -36,6 +37,48 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
   /** `unrecoveredIntents` lists edits made just before the failure that recovery left out because their outcome is unknown. */
   recoverySave(): Promise<{ bytes: Uint8Array; recovery: true; throughSeq: number; version: string;
     unrecoveredIntents?: { seq: number; kind: string; reason: 'unknown-outcome' }[] }>;
+  /**
+   * The slides, the active slide, the selection, the notes and who is where, for chrome a host
+   * draws itself. Works while `readOnly`.
+   * @experimental
+   */
+  readonly view: PptxView;
+  /**
+   * Paints a slide into `canvas` at `cssWidth` CSS pixels wide and the device pixel ratio, from the
+   * thumbnails the editor keeps, fetching one the editor does not have yet. Slides off the stage
+   * paint too. Resolves without painting when the slide was deleted, or when a later paint on the
+   * same canvas replaced this one.
+   * @experimental
+   */
+  paintThumbnail(slideId: string, canvas: HTMLCanvasElement, cssWidth: number): Promise<void>;
+  /**
+   * Goes to the slide and selects the shapes; an empty list clears the selection. The editor
+   * selects one shape at a time, so more than one id rejects with `invalid-arguments`.
+   * @experimental
+   */
+  selectShapes(slideId: string, shapeIds: readonly string[]): Promise<void>;
+  /**
+   * Moves the slides as one block, in deck order, so the first lands at `toIndex` of the resulting
+   * deck. One change and one undo step.
+   * @experimental
+   */
+  moveSlides(slideIds: readonly string[], toIndex: number): Promise<void>;
+  /**
+   * Copies the slides, in deck order, right after the last of them, and shows the first copy.
+   * One change and one undo step. Resolves the copies' ids.
+   * @experimental
+   */
+  duplicateSlides(slideIds: readonly string[]): Promise<string[]>;
+  /**
+   * Deletes the slides. One change and one undo step.
+   * @experimental
+   */
+  deleteSlides(slideIds: readonly string[]): Promise<void>;
+  /**
+   * Sets a slide's speaker notes; empty text clears them.
+   * @experimental
+   */
+  setSlideNotes(slideId: string, text: string): Promise<void>;
 };
 
 const caller = { reportRefusal: false } as const;
@@ -69,7 +112,7 @@ export function notifyingSaveApi(api: PptxAsyncEditorApi, saved: (bytes: Uint8Ar
 }
 
 export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLCanvasElement,
-  focus: () => void, allowsSelection: () => boolean, commands?: PptxCommandStore): PptxAsyncEditorApi {
+  focus: () => void, allowsSelection: () => boolean, commands?: PptxCommandStore, host?: PeerlessHostView): PptxAsyncEditorApi {
   function admit(): void {
     run.require();
     if (peerlessGestureActive(run.store)) throw new PptxCommandAdmissionError('gesture-active');
@@ -106,7 +149,45 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
     return !ack.outcomes.some((outcome) => outcome.status === 'refused' || outcome.status === 'cancelled') &&
       run.store.getSnapshot().confirmed?.frame.slideId === slideId;
   };
+  const selectShapes = async (slideId: string, shapeIds: readonly string[]): Promise<void> => {
+    run.require();
+    if (typeof slideId !== 'string' || !Array.isArray(shapeIds) || shapeIds.length > 1 ||
+      shapeIds.some((id) => typeof id !== 'string')) throw new PptxCommandAdmissionError('invalid-arguments');
+    if (!allowsSelection()) throw new PptxCommandAdmissionError('read-only');
+    admit();
+    if (!run.client.state.slides.some((slide) => slide.id === slideId)) throw new PptxCommandAdmissionError('target-changed');
+    if (run.store.getSnapshot().confirmed?.frame.slideId !== slideId) {
+      const ack = await run.store.dispatch({ kind: 'activateSlide', payload: { slideId } }, caller);
+      if (ack.outcomes.some((outcome) => outcome.status === 'refused' || outcome.status === 'cancelled')) {
+        throw new PptxCommandAdmissionError('target-changed');
+      }
+    }
+    await run.client.flush();
+    await installed();
+    const confirmed = run.store.getSnapshot().confirmed;
+    if (confirmed?.frame.slideId !== slideId) throw new PptxCommandAdmissionError('target-changed');
+    const shapeId = shapeIds[0];
+    const { slideRevision, coversThroughSeq, documentEpoch, incarnation } = confirmed.frame;
+    const ack = await run.store.dispatch(shapeId === undefined
+      ? { kind: 'setSelection', payload: { selection: null, inputTime: performance.now(), undoGroup: 'selection' } }
+      : { kind: 'selectObject', payload: { frame: { slideId, slideRevision, coversThroughSeq, documentEpoch, incarnation },
+        shapeId, inputTime: performance.now(), undoGroup: 'selection' } }, caller);
+    run.require();
+    if (ack.outcomes.some((outcome) => outcome.status === 'refused' || outcome.status === 'cancelled') ||
+      shapeId !== undefined && (ack.selection?.kind !== 'object' || ack.selection.shapeId !== shapeId)) {
+      throw new PptxCommandAdmissionError('target-changed');
+    }
+    await installed();
+  };
   const api: PptxAsyncEditorApi = {
+    get view() { run.require(); return host ?? unsupported('view'); },
+    paintThumbnail: (slideId, target, cssWidth) => host ? host.paintThumbnail(slideId, target, cssWidth)
+      : Promise.reject(new PptxWorkerUnsupportedError('paintThumbnail')),
+    selectShapes,
+    moveSlides: async (slideIds, toIndex) => { await mutations.moveSlides(slideIds, toIndex); },
+    duplicateSlides: async (slideIds) => (await mutations.duplicateSlides(slideIds)).map((receipt) => receipt.slideId),
+    deleteSlides: async (slideIds) => { await mutations.deleteSlides(slideIds); },
+    setSlideNotes: (slideId, text) => mutations.setSlideNotes(slideId, text),
     get commands() { run.require(); return commands ?? unsupported('commands'); },
     get hydrated() { run.require(); return run.hydrated; },
     get failure() { return run.failure; },

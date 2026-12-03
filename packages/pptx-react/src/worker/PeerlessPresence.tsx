@@ -5,7 +5,7 @@ import { groupShapePresence, limitPresence } from '../presence-rendering';
 import type { PeerlessPresentation } from './usePeerlessPresentation';
 import { useTranslation } from '../i18n';
 
-export function PeerlessPresence({ run, presence }: { run: PeerlessPresentation; presence: PptxPresence }) {
+export function PeerlessPresence({ run, presence, list = true }: { run: PeerlessPresentation; presence: PptxPresence; list?: boolean }) {
   const { t } = useTranslation();
   const [peers, setPeers] = useState<readonly PptxPresencePeer[]>([]);
   const visual = useSyncExternalStore(run.subscribeVisual, run.getVisualSnapshot, run.getVisualSnapshot);
@@ -29,12 +29,12 @@ export function PeerlessPresence({ run, presence }: { run: PeerlessPresentation;
     new Set(geometry.hits.flatMap((hit) => hit.primitive.shapeId ? [hit.primitive.shapeId] : []))) : null;
   const bounded = limitPresence(peers);
   return <>
-    <div role="list" aria-label={t('presence.label')} style={{ position: 'absolute', right: 8, top: 8, zIndex: 2 }}>
+    {list && <div role="list" aria-label={t('presence.label')} style={{ position: 'absolute', right: 8, top: 8, zIndex: 2 }}>
       {bounded.visible.map((peer) => <span key={peer.state.clientId} role="listitem" style={{ color: peer.state.user.color }}>
         {peer.state.user.name}
       </span>)}
       {bounded.overflow > 0 && <span>+{bounded.overflow}</span>}
-    </div>
+    </div>}
     {groups?.visible.map((group) => {
       const hit = geometry!.hits.find((hit) => hit.primitive.shapeId === group.shapeId);
       if (!hit) return null;
