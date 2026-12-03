@@ -5,6 +5,8 @@ import { createSessionClient } from '../../../../shared/office-session/client';
 import { createSessionHost } from '../../../../shared/office-session/host';
 import { createInProcessPair } from '../../../../shared/office-session/testing/inProcessTransport';
 import type { PptxStoryText } from '../edits';
+import type { ParagraphSnapshot, StorySnapshot } from '../types';
+import { paragraphState, validHyperlink } from './commandParagraphs';
 import * as wasm from '../wasm/loader';
 import { registerPresentationCommandHandlers } from './commandHost';
 import { PRESENTATION_COMMAND_METHODS, type PresentationCommandAck, type PresentationCommandEnvelope,
@@ -172,4 +174,25 @@ test('links_set_report_and_remove_at_a_caret', async () => {
     expect(slide).toContain('action="ppaction://hlinksldjump"');
     expect(slide.match(/hlinkClick/g)?.length).toBe(1);
   } finally { await session.dispose(); }
+});
+
+test('links_take_only_web_mail_and_phone_addresses', () => {
+  for (const href of ['https://example.com', 'HTTP://example.com', 'mailto:a@example.com', 'tel:+1555']) {
+    expect(validHyperlink({ kind: 'url', href })).toBe(true);
+  }
+  for (const href of ['ms-msdt:/id', 'search-ms:query=x', 'smb://host/share', 'javascript:alert(1)', 'file:///x', 'ftp://x']) {
+    expect(validHyperlink({ kind: 'url', href })).toBe(false);
+  }
+});
+
+test('percentage_spacing_from_the_file_reports_points', () => {
+  const paragraph = (spaceBefore: ParagraphSnapshot['spaceBefore'], size = 20): ParagraphSnapshot => ({
+    id: 'p', alignment: null, level: 0, bulletJson: null, spaceBefore,
+    runs: [{ text: 'Text', style: { bold: null, italic: null, color: null, fontFamily: null, underline: null, fontSizePt: size } }] });
+  const story = (...paragraphs: ParagraphSnapshot[]): StorySnapshot => ({ id: 's', length: 10, paragraphs });
+  expect(paragraphState(story(paragraph({ type: 'percent', value: 0.5 })), 0, 0)?.spaceBefore).toBe(12);
+  expect(paragraphState(story(paragraph({ type: 'percent', value: 0.5 }), paragraph({ type: 'points', value: 12 })), 0, 6)
+    ?.spaceBefore).toBe(12);
+  expect(paragraphState(story(paragraph({ type: 'percent', value: 0.5 }), paragraph({ type: 'points', value: 6 })), 0, 6)
+    ?.spaceBefore).toBeNull();
 });

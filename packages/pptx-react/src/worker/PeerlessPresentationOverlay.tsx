@@ -72,7 +72,8 @@ function PeerlessSlide({
   onError: (error: unknown) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [links, setLinks] = useState<{ scale: number; hotspots: SlideLinkHotspot[] }>({ scale: 1, hotspots: [] });
+  const [links, setLinks] = useState<{ index: number; scale: number; hotspots: SlideLinkHotspot[] }>(
+    { index: -1, scale: 1, hotspots: [] });
   const callbacks = useRef({ onExit, onError });
   callbacks.current = { onExit, onError };
   const slideRevision = useSyncExternalStore(subscribeRevision, () => revision(index), () => revision(index));
@@ -100,7 +101,7 @@ function PeerlessSlide({
         if (cancelled) return;
         sizeCanvasForSlide(canvas, frame, dpr, scale);
         canvas.getContext('2d')?.drawImage(buffer, 0, 0);
-        setLinks({ scale, hotspots: slideLinkHotspots(frame) });
+        setLinks({ index, scale, hotspots: slideLinkHotspots(frame) });
       } finally { supplied.release(); }
     };
     void paint().catch((error: unknown) => {
@@ -132,7 +133,7 @@ function PeerlessSlide({
   };
   return <div style={{ position: 'relative' }}>
     <canvas ref={canvasRef} style={{ display: 'block', pointerEvents: 'none' }} />
-    {links.hotspots.map((hotspot, position) => {
+    {links.index === index && links.hotspots.map((hotspot, position) => {
       const href = hotspot.target.kind === 'url' ? sanitizeHref(hotspot.target.href, slideLinkOptions) : '#';
       if (!href) return null;
       return <a key={position} href={href} tabIndex={-1} data-testid="pptx-slideshow-link"

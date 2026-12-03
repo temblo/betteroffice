@@ -19,6 +19,9 @@ export const MAX_LIST_LEVEL = 8;
 const MAX_POINTS = 1584;
 const MAX_MULTIPLE = 132;
 const MAX_HREF_UNITS = 2048;
+const LINK_SCHEMES = new Set(['http', 'https', 'mailto', 'tel']);
+/** The height of one line as a multiple of the font size, as the renderer spaces percentages. */
+const SINGLE_LINE_PITCH = 1.2;
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -62,7 +65,7 @@ export function validParagraphProperties(value: unknown): value is ParagraphProp
   return (spaceBeforePt === undefined || points(spaceBeforePt)) && (spaceAfterPt === undefined || points(spaceAfterPt));
 }
 
-/** An address with a scheme a slide may open, or a slide id; `null` removes links. */
+/** A web, mail or phone address, the schemes the slideshow opens, or a slide id; `null` removes links. */
 export function validHyperlink(value: unknown): value is HyperlinkTarget | null {
   if (value === null) return true;
   if (!record(value)) return false;
@@ -70,7 +73,7 @@ export function validHyperlink(value: unknown): value is HyperlinkTarget | null 
   if (value.kind !== 'url' || !only(value, ['kind', 'href']) || !validText(value.href, MAX_HREF_UNITS) ||
     /\s/u.test(value.href as string)) return false;
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(value.href as string)?.[1]?.toLowerCase();
-  return scheme !== undefined && !['javascript', 'vbscript', 'data', 'file'].includes(scheme);
+  return scheme !== undefined && LINK_SCHEMES.has(scheme);
 }
 
 function listOf(paragraph: ParagraphSnapshot): PresentationCommandListState {
@@ -86,9 +89,12 @@ function listOf(paragraph: ParagraphSnapshot): PresentationCommandListState {
   return { kind: 'none' };
 }
 
-function spacingPoints(spacing: ParagraphSpacing | undefined): number | null {
+/** Space in points; a percentage counts lines of the paragraph's largest text, as it is drawn. */
+function spacingPoints(spacing: ParagraphSpacing | undefined, paragraph: ParagraphSnapshot): number | null {
   if (!spacing) return 0;
-  return spacing.type === 'points' ? spacing.value : null;
+  if (spacing.type === 'points') return spacing.value;
+  const size = Math.max(0, ...paragraph.runs.map((run) => run.style.fontSizePt ?? 0));
+  return size > 0 ? Math.round(spacing.value * SINGLE_LINE_PITCH * size * 10) / 10 : null;
 }
 
 function lineSpacingOf(spacing: ParagraphSpacing | undefined): PresentationCommandParagraphState['lineSpacing'] {
@@ -117,8 +123,8 @@ export function paragraphState(story: StorySnapshot, start: number, end: number)
     list: same(touched.map(listOf)),
     levels: { min: Math.min(...levels), max: Math.max(...levels) },
     lineSpacing: same(touched.map((paragraph) => lineSpacingOf(paragraph.lineSpacing))),
-    spaceBefore: same(touched.map((paragraph) => spacingPoints(paragraph.spaceBefore))),
-    spaceAfter: same(touched.map((paragraph) => spacingPoints(paragraph.spaceAfter))),
+    spaceBefore: same(touched.map((paragraph) => spacingPoints(paragraph.spaceBefore, paragraph))),
+    spaceAfter: same(touched.map((paragraph) => spacingPoints(paragraph.spaceAfter, paragraph))),
   };
 }
 

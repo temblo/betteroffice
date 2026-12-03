@@ -184,3 +184,32 @@ it('follows slide links in the slideshow and leaves addresses to a new tab', asy
     context.mockRestore();
   }
 });
+
+it('drops the links of the slide it leaves before the next one paints', async () => {
+  const context = spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    (() => new Proxy({}, { get: () => () => {} })) as unknown as typeof HTMLCanvasElement.prototype.getContext);
+  try {
+    const view = render(
+      <PeerlessPresentationOverlay
+        frameSource={(index) => index === 0 ? Promise.resolve({ frame: linked(), resolveImage: () => null, release: () => {} })
+          : new Promise(() => {})}
+        slideIndex={(slideId) => ['slide:a', 'slide:b', 'slide:c'].indexOf(slideId)}
+        slideCount={3}
+        startIndex={0}
+        label="Presentation"
+        counterLabel={(current, total) => `${current} / ${total}`}
+        exitLabel="Exit"
+        previousLabel="Previous"
+        nextLabel="Next"
+        onExit={() => {}}
+        onError={() => {}}
+      />
+    );
+    await waitFor(() => expect(view.getAllByTestId('pptx-slideshow-link').length).toBe(2));
+    fireEvent.click(view.getAllByTestId('pptx-slideshow-link')[1]!);
+    await waitFor(() => expect(view.getByText('3 / 3')).toBeTruthy());
+    expect(view.queryAllByTestId('pptx-slideshow-link')).toHaveLength(0);
+  } finally {
+    context.mockRestore();
+  }
+});
