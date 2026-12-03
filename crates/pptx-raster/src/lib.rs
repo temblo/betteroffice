@@ -611,6 +611,71 @@ impl Painter<'_, '_> {
         }
         if let Some(stroke) = stroke {
             self.stroke_path(&path, stroke, [x, y, w, h], transform, clip)?;
+            self.paint_line_ends(commands, [x, y, w, h], stroke, transform, clip)?;
+        }
+        Ok(())
+    }
+
+    /// Arrow heads at the open ends of a stroked path, as the canvas draws them.
+    fn paint_line_ends(
+        &mut self,
+        commands: &[GeometryPathCommand],
+        frame: [f32; 4],
+        stroke: &SlideStroke,
+        transform: Transform,
+        clip: Option<&Mask>,
+    ) -> Result<(), String> {
+        if stroke.head_end.is_none() && stroke.tail_end.is_none() {
+            return Ok(());
+        }
+        let points = path_points(commands, frame);
+        let count = points.len();
+        if count < 2 {
+            return Ok(());
+        }
+        self.paint_ends(
+            stroke,
+            [
+                (points[1], points[0]),
+                (points[count - 2], points[count - 1]),
+            ],
+            frame,
+            transform,
+            clip,
+        )
+    }
+
+    fn paint_ends(
+        &mut self,
+        stroke: &SlideStroke,
+        [head, tail]: [((f32, f32), (f32, f32)); 2],
+        frame: [f32; 4],
+        transform: Transform,
+        clip: Option<&Mask>,
+    ) -> Result<(), String> {
+        let Some((paint, mut line)) = stroke_paint(stroke, frame)? else {
+            return Ok(());
+        };
+        line.dash = None;
+        line.line_join = tiny_skia::LineJoin::Miter;
+        for (end, (from, tip)) in [(&stroke.head_end, head), (&stroke.tail_end, tail)] {
+            let Some(end) = end else {
+                continue;
+            };
+            let (dx, dy) = (tip.0 - from.0, tip.1 - from.1);
+            let distance = dx.hypot(dy);
+            if !distance.is_finite() || distance < 1e-6 {
+                continue;
+            }
+            let Some((path, filled)) = line_end_path(end, tip, dx / distance, dy / distance) else {
+                continue;
+            };
+            if filled {
+                self.pixmap
+                    .fill_path(&path, &paint, FillRule::Winding, transform, clip);
+            } else {
+                stroke_visible_path(self.pixmap, &path, &paint, &line, transform, clip)?;
+            }
         }
         Ok(())
     }
@@ -1309,6 +1374,96 @@ fn stroke_visible_path(
 
 /// The dash pattern mirrors `strokeCurrentPath` in the canvas backend, so a
 /// dashed outline breaks at the same places in both.
+/// The points a path visits, control points included, without repeats.
+fn path_points(commands: &[GeometryPathCommand], [x, y, w, h]: [f32; 4]) -> Vec<(f32, f32)> {
+    let at = |px: f64, py: f64| (x + px as f32 * w, y + py as f32 * h);
+    let mut points: Vec<(f32, f32)> = Vec::new();
+    for command in commands {
+        let visited: &[(f64, f64)] = match command {
+            GeometryPathCommand::Move { x, y } | GeometryPathCommand::Line { x, y } => &[(*x, *y)],
+            GeometryPathCommand::Quad { cpx, cpy, x, y } => &[(*cpx, *cpy), (*x, *y)],
+            GeometryPathCommand::Cubic {
+                cp1x,
+                cp1y,
+                cp2x,
+                cp2y,
+                x,
+                y,
+            } => &[(*cp1x, *cp1y), (*cp2x, *cp2y), (*x, *y)],
+            GeometryPathCommand::Close => &[],
+        };
+        for (px, py) in visited {
+            let point = at(*px, *py);
+            if points.last() != Some(&point) {
+                points.push(point);
+            }
+        }
+    }
+    points
+}
+
+/// The outline of one line end at `tip` pointing along `(ux, uy)`, and whether it is filled.
+fn line_end_path(
+    end: &pptx_render::StrokeEnd,
+    (tx, ty): (f32, f32),
+    ux: f32,
+    uy: f32,
+) -> Option<(Path, bool)> {
+    let half = end.width / 2.0;
+    let (nx, ny) = (-uy * half, ux * half);
+    let (bx, by) = (tx - ux * end.length, ty - uy * end.length);
+    let mut builder = PathBuilder::new();
+    let filled = match end.kind.as_str() {
+        "triangle" => {
+            builder.move_to(tx, ty);
+            builder.line_to(bx + nx, by + ny);
+            builder.line_to(bx - nx, by - ny);
+            builder.close();
+            true
+        }
+        "stealth" => {
+            builder.move_to(tx, ty);
+            builder.line_to(bx + nx, by + ny);
+            builder.line_to(tx - ux * end.length * 0.6, ty - uy * end.length * 0.6);
+            builder.line_to(bx - nx, by - ny);
+            builder.close();
+            true
+        }
+        "arrow" => {
+            builder.move_to(bx + nx, by + ny);
+            builder.line_to(tx, ty);
+            builder.line_to(bx - nx, by - ny);
+            false
+        }
+        "diamond" => {
+            let (ax, ay) = (ux * end.length / 2.0, uy * end.length / 2.0);
+            builder.move_to(tx + ax, ty + ay);
+            builder.line_to(tx + nx, ty + ny);
+            builder.line_to(tx - ax, ty - ay);
+            builder.line_to(tx - nx, ty - ny);
+            builder.close();
+            true
+        }
+        "oval" => {
+            let (rx, ry) = (end.length / 2.0, half);
+            for step in 0..=32 {
+                let angle = step as f32 / 32.0 * std::f32::consts::TAU;
+                let (ex, ey) = (rx * angle.cos(), ry * angle.sin());
+                let point = (tx + ex * ux - ey * uy, ty + ex * uy + ey * ux);
+                if step == 0 {
+                    builder.move_to(point.0, point.1);
+                } else {
+                    builder.line_to(point.0, point.1);
+                }
+            }
+            builder.close();
+            true
+        }
+        _ => return None,
+    };
+    builder.finish().map(|path| (path, filled))
+}
+
 fn stroke_paint(
     stroke: &SlideStroke,
     [x, y, w, h]: [f32; 4],
@@ -2197,6 +2352,67 @@ mod tests {
             rendered.bytes[..8],
             [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]
         );
+    }
+
+    #[test]
+    fn line_ends_draw_at_both_ends_of_a_stroked_line() {
+        let fonts = FontStore::new();
+        let images = AssetMap::default();
+        let mut list = empty_list(120.0, 40.0);
+        let end = |kind: &str| {
+            Some(pptx_render::StrokeEnd {
+                kind: kind.into(),
+                width: 12.0,
+                length: 12.0,
+            })
+        };
+        list.primitives.push(Primitive::Shape {
+            clip: None,
+            even_odd: false,
+            object_id: 1,
+            shape_id: None,
+            name: "line".into(),
+            x: 10.0,
+            y: 20.0,
+            w: 100.0,
+            h: 0.0,
+            geometry: "line".into(),
+            path: vec![
+                GeometryPathCommand::Move { x: 0.0, y: 0.0 },
+                GeometryPathCommand::Line { x: 1.0, y: 0.0 },
+            ],
+            geometry_fallback: false,
+            adjust_values: Default::default(),
+            fill: None,
+            stroke: Some(SlideStroke {
+                color: "#000000".into(),
+                width: 1.0,
+                dashed: true,
+                paint: None,
+                join: None,
+                head_end: end("oval"),
+                tail_end: end("triangle"),
+            }),
+            shadow: None,
+            transform: SlideTransform::default(),
+        });
+        let rendered = render_slide(
+            &list,
+            &resources(&fonts, &images),
+            &RenderOptions::default(),
+        )
+        .unwrap();
+        let pixels = Pixmap::decode_png(&rendered.bytes).unwrap();
+        let ink = |x: u32, y: u32| pixels.pixel(x, y).unwrap().demultiply().red() < 128;
+        assert!(
+            ink(10, 24),
+            "the oval reaches past the line's width at its head"
+        );
+        assert!(
+            ink(102, 22),
+            "the triangle widens toward its base at the tail"
+        );
+        assert!(!ink(60, 26), "the line itself stays thin");
     }
 
     #[test]
