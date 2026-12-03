@@ -354,6 +354,17 @@ const rows: Row<Pptx>[] = [
     call: ({ doc }) => doc.formatTextJson(json({ storyId: story(doc), start: 0, end: 5, patch: { bold: true, color: '#C00000', fontSizePt: 24 } })),
   },
   { method: 'PptxDocument.setParagraphAlignmentJson', mutates: true, call: ({ doc }) => doc.setParagraphAlignmentJson(json({ storyId: story(doc), start: 0, end: 5, alignment: 'ctr' })) },
+  {
+    method: 'PptxDocument.setParagraphPropertiesJson',
+    mutates: true,
+    call: ({ doc }) => doc.setParagraphPropertiesJson(json({ storyId: story(doc), start: 0, end: 5,
+      properties: { bullet: { char: '•', font: 'Arial' }, lineSpacing: { multiple: 1.5 }, spaceAfterPt: 6 } })),
+  },
+  {
+    method: 'PptxDocument.setTextLinkJson',
+    mutates: true,
+    call: ({ doc }) => doc.setTextLinkJson(json({ storyId: story(doc), start: 0, end: 5, link: { kind: 'url', href: 'https://example.com/' } })),
+  },
   { method: 'PptxDocument.insertParagraphBreakJson', mutates: true, call: ({ doc }) => doc.insertParagraphBreakJson(json({ storyId: story(doc), index: 5 })) },
   {
     method: 'PptxDocument.setStoryParagraphsJson',
