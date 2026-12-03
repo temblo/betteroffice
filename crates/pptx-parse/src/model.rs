@@ -1055,6 +1055,9 @@ pub struct RunProperties {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub east_asian_font_family: Option<String>,
     pub color: Option<ColorValue>,
+    /// `a:highlight`: the colour drawn behind the run's text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highlight: Option<ColorValue>,
     pub language: Option<String>,
     pub hyperlink_relationship_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -7,8 +7,9 @@ use serde_json::{Value, json};
 
 use crate::peer::{PeerError, PeerOpening};
 use crate::{
-    CommentFlavor, DeckSession, EditCtx, EditRequest, PictureDraft, PresetShapeDraft, ProposalEdit,
-    ProposalRequest, ShapeDraft, ShapeRect, ShapeStroke, TextStyle, TextStylePatch,
+    CommentFlavor, DeckSession, EditCtx, EditRequest, HyperlinkTarget, ParagraphPropertiesPatch,
+    PictureDraft, PresetShapeDraft, ProposalEdit, ProposalRequest, ShapeDraft, ShapeRect,
+    ShapeStroke, TextStyle, TextStylePatch,
 };
 
 const MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
@@ -63,6 +64,8 @@ enum Op {
     FormatText(String, u32, u32, TextStylePatch),
     InsertParagraphBreak(String, u32),
     SetParagraphAlignment(String, u32, u32, Option<String>),
+    SetParagraphProperties(String, u32, u32, ParagraphPropertiesPatch),
+    SetTextLink(String, u32, u32, Option<HyperlinkTarget>),
     SetStoryParagraphs(String, Vec<crate::TextParagraphDraft>),
     InsertTableRow(String, String, u32, crate::TableInsertPosition, Vec<String>),
     DeleteTableRow(String, String, u32),
@@ -258,6 +261,7 @@ fn validate_nested(value: &Value) -> Result<(), PeerError> {
                                 "spacingPt",
                                 "baselinePct",
                                 "caps",
+                                "highlight",
                             ],
                         )?,
                         "patch" => fields(
@@ -272,6 +276,7 @@ fn validate_nested(value: &Value) -> Result<(), PeerError> {
                                 "strike",
                                 "spacingPt",
                                 "baselinePct",
+                                "highlight",
                             ],
                         )?,
                         "rect" => fields(value, &["x", "y", "width", "height"])?,
@@ -306,6 +311,7 @@ impl WireOp {
                     "spacingPt",
                     "baselinePct",
                     "caps",
+                    "highlight",
                 ],
             )?,
             "formatText" if self.args.len() >= 4 => fields(
@@ -320,6 +326,7 @@ impl WireOp {
                     "strike",
                     "spacingPt",
                     "baselinePct",
+                    "highlight",
                 ],
             )?,
             "addTextBox" if self.args.len() >= 2 => fields(
@@ -362,6 +369,14 @@ impl WireOp {
             "setParagraphAlignment" => {
                 let (id, start, end, align) = tuple(a, 4, 4)?;
                 Op::SetParagraphAlignment(id, start, end, align)
+            }
+            "setParagraphProperties" => {
+                let (id, start, end, patch) = tuple(a, 4, 4)?;
+                Op::SetParagraphProperties(id, start, end, patch)
+            }
+            "setTextLink" => {
+                let (id, start, end, link) = tuple(a, 4, 4)?;
+                Op::SetTextLink(id, start, end, link)
             }
             "setStoryParagraphs" => {
                 let (id, paragraphs) = tuple(a, 2, 2)?;
@@ -599,6 +614,12 @@ impl Op {
             }
             Self::SetParagraphAlignment(id, start, end, align) => {
                 value(session.set_paragraph_alignment(&ctx, id, *start, *end, align.as_deref())?)
+            }
+            Self::SetParagraphProperties(id, start, end, patch) => {
+                value(session.set_paragraph_properties(&ctx, id, *start, *end, patch)?)
+            }
+            Self::SetTextLink(id, start, end, link) => {
+                value(session.set_text_link(&ctx, id, *start, *end, link.as_ref())?)
             }
             Self::SetStoryParagraphs(id, paragraphs) => {
                 value(session.set_story_paragraphs(&ctx, id, paragraphs)?)
@@ -1050,6 +1071,13 @@ mod tests {
             json!({"method":"formatText","args":[story,0,3,{"bold":false,"italic":true,"fontSizePt":20,"color":"#FF0000","strike":"noStrike","spacingPt":1,"baselinePct":0}]}),
             json!({"method":"insertParagraphBreak","args":[story,2]}),
             json!({"method":"setParagraphAlignment","args":[story,0,3,"ctr"]}),
+            json!({"method":"setParagraphProperties","args":[story,0,3,{"bullet":{"char":"•","font":"Arial"},"lineSpacing":{"multiple":1.5},"spaceBeforePt":6,"spaceAfterPt":3}]}),
+            json!({"method":"setParagraphProperties","args":[story,0,3,{"levelDelta":1}]}),
+            json!({"method":"setParagraphProperties","args":[story,0,0,{"numbering":{"scheme":"romanUcPeriod","startAt":3},"lineSpacing":{"points":20}}]}),
+            json!({"method":"formatText","args":[story,0,3,{"highlight":"#FFFF00"}]}),
+            json!({"method":"setTextLink","args":[story,0,2,{"kind":"url","href":"https://example.com/a"}]}),
+            json!({"method":"setTextLink","args":[story,1,3,{"kind":"slide","slideId":slide}]}),
+            json!({"method":"setTextLink","args":[story,0,1,null]}),
             json!({"method":"moveShape","args":[slide,shape,500,600]}),
             json!({"method":"resizeShape","args":[slide,shape,500000,600000]}),
             json!({"method":"setShapeRect","args":[slide,shape,rect]}),

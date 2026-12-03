@@ -1395,6 +1395,7 @@ mod tests {
             length: 4,
             paragraphs: vec![pptx_edit::ParagraphSnapshot {
                 runs: vec![pptx_edit::TextRunSnapshot {
+                    link: None,
                     text: "Text".to_owned(),
                     style: TextStyle::default(),
                 }],

@@ -7,9 +7,9 @@ use base64::Engine as _;
 use ooxml_drawingml::{ColorValue, ShapeFill};
 use pptx_parse::{
     BackgroundWrite, Bullet, CommentAuthorWrite, CommentFlavor, CommentSlide, CommentWrite,
-    CommentsWrite, DeckWrite, InheritedTransform, NotesWrite, ParagraphWrite, PictureAdd,
-    PptxPackage, RunProperties, RunWrite, ShapeAdd, ShapeNode, ShapePatch, ShapeWrite, SlideWrite,
-    TextAutofit, TextTarget, TextWrite,
+    CommentsWrite, DeckWrite, InheritedTransform, LinkWrite, NotesWrite, ParagraphWrite,
+    PictureAdd, PptxPackage, RunProperties, RunWrite, ShapeAdd, ShapeNode, ShapePatch, ShapeWrite,
+    SlideWrite, TextAutofit, TextTarget, TextWrite,
 };
 use yrs::Transact;
 
@@ -18,7 +18,7 @@ use crate::deck::baseline_snapshot;
 use crate::inherit::{SlideContext, layout_geometry, layout_transform};
 use crate::paragraph::find_placeholder;
 use crate::{
-    CommentSnapshot, DeckSession, DeckSnapshot, EditError, EditResult, ParagraphSnapshot,
+    CommentSnapshot, DeckSession, DeckSnapshot, EditError, EditResult, ParagraphSnapshot, RunLink,
     ShapeKind, ShapeSnapshot, SlideSnapshot, StorySnapshot, TextRunSnapshot,
 };
 
@@ -142,13 +142,20 @@ fn deck_write(
         .iter()
         .map(|slide| (slide.id.as_str(), slide))
         .collect();
+    let slide_indices: HashMap<String, usize> = current
+        .slides
+        .iter()
+        .enumerate()
+        .map(|(index, slide)| (slide.id.clone(), index))
+        .collect();
     let mut slides = Vec::with_capacity(current.slides.len());
     for slide in &current.slides {
-        let context = SlideContext::new(
+        let mut context = SlideContext::new(
             package,
             slide.source_part_path.as_deref(),
             slide.layout_part_path.as_deref(),
         );
+        context.slide_indices = Some(&slide_indices);
         let write = match baseline_slides.get(slide.id.as_str()) {
             Some(base)
                 if *base == slide && !slide_has_east_asian_fonts(slide, east_asian_fonts) =>
@@ -753,7 +760,7 @@ fn shape_patch(
         patch.texts.push(TextWrite {
             target,
             autofit,
-            paragraphs: paragraph_writes(story, base_story, story_ea_fonts)?,
+            paragraphs: paragraph_writes(story, base_story, story_ea_fonts, context.slide_indices)?,
         });
     }
     if shape.children != base.children
@@ -831,6 +838,7 @@ fn paragraph_writes(
     story: &StorySnapshot,
     baseline: Option<&StorySnapshot>,
     east_asian_fonts: Option<&[Vec<Option<String>>]>,
+    slide_indices: Option<&HashMap<String, usize>>,
 ) -> EditResult<Vec<ParagraphWrite>> {
     let baseline_paragraphs: HashMap<&str, &ParagraphSnapshot> = baseline
         .into_iter()
@@ -860,6 +868,12 @@ fn paragraph_writes(
                 alignment: None,
                 level: 0,
                 bullet: None,
+                bullet_font: None,
+                margin_left: None,
+                indent: None,
+                line_spacing: None,
+                space_before: None,
+                space_after: None,
                 runs: Vec::new(),
             });
             continue;
@@ -869,6 +883,7 @@ fn paragraph_writes(
                 base.alignment != paragraph.alignment
                     || base.level != paragraph.level
                     || base.bullet_json != paragraph.bullet_json
+                    || base.overrides() != paragraph.overrides()
             }
             None => true,
         };
@@ -891,6 +906,12 @@ fn paragraph_writes(
             alignment: paragraph.alignment.clone(),
             level: paragraph.level,
             bullet,
+            bullet_font: paragraph.bullet_font.clone(),
+            margin_left: paragraph.margin_left,
+            indent: paragraph.indent,
+            line_spacing: paragraph.line_spacing,
+            space_before: paragraph.space_before,
+            space_after: paragraph.space_after,
             runs: paragraph
                 .runs
                 .iter()
@@ -899,7 +920,7 @@ fn paragraph_writes(
                     let ea = paragraph_ea_fonts
                         .and_then(|runs| runs.get(run_index))
                         .and_then(Clone::clone);
-                    run_write(run, ea)
+                    run_write(run, ea, slide_indices)
                 })
                 .collect(),
         });
@@ -907,8 +928,19 @@ fn paragraph_writes(
     Ok(writes)
 }
 
-fn run_write(run: &TextRunSnapshot, east_asian_font_family: Option<String>) -> RunWrite {
+fn run_write(
+    run: &TextRunSnapshot,
+    east_asian_font_family: Option<String>,
+    slide_indices: Option<&HashMap<String, usize>>,
+) -> RunWrite {
     RunWrite {
+        link: run.link.as_ref().map(|link| match link {
+            RunLink::Url { href } => LinkWrite::Url(href.clone()),
+            RunLink::Slide { slide_id } => slide_indices
+                .and_then(|indices| indices.get(slide_id))
+                .map_or(LinkWrite::Remove, |index| LinkWrite::Slide(*index)),
+            RunLink::None => LinkWrite::Remove,
+        }),
         text: run.text.clone(),
         properties: RunProperties {
             font_size_pt: run.style.font_size_pt,
@@ -923,6 +955,7 @@ fn run_write(run: &TextRunSnapshot, east_asian_font_family: Option<String>) -> R
             font_family: run.style.font_family.clone(),
             east_asian_font_family,
             color: run.style.color.as_deref().map(color_from_hex),
+            highlight: run.style.highlight.as_deref().map(color_from_hex),
             language: None,
             hyperlink_relationship_id: None,
             hyperlink_action: None,
@@ -987,6 +1020,7 @@ fn shape_add(
                 story,
                 None,
                 east_asian_fonts.get(&story.id).map(Vec::as_slice),
+                context.slide_indices,
             )
         })
         .transpose()?;

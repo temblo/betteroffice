@@ -26,8 +26,9 @@ use crate::target::{
     Deck, ParagraphView, Selection, ShapeTarget, StoryTarget, TextRange, TextTarget, keeps_fields,
 };
 use crate::{
-    DeckSession, DeckSnapshot, EditCtx, EditError, EditResult, MAX_UPDATE_BYTES, ShapeKind,
-    ShapeRect, ShapeSnapshot, ShapeStroke, StorySnapshot, TextStyle, TextStylePatch,
+    DeckSession, DeckSnapshot, EditCtx, EditError, EditResult, HyperlinkTarget, MAX_UPDATE_BYTES,
+    ParagraphPropertiesPatch, RunLink, ShapeKind, ShapeRect, ShapeSnapshot, ShapeStroke,
+    StorySnapshot, TextStyle, TextStylePatch,
 };
 
 const MAX_STEPS: usize = 128;
@@ -216,8 +217,9 @@ pub struct SlideTarget {
     pub slide_id: String,
 }
 
-/// One batch step. Text steps stay inside one paragraph, except `formatText` and
-/// `setParagraphAlignment`, which may span paragraphs of one story.
+/// One batch step. Text steps stay inside one paragraph, except `formatText`,
+/// `setParagraphAlignment`, `setParagraphProperties` and `setTextLink`, which may span
+/// paragraphs of one story.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(
     tag = "op",
@@ -256,6 +258,21 @@ pub enum EditStep {
         target: TextTarget,
         #[serde(deserialize_with = "nullable")]
         alignment: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expect: Option<TextGuard>,
+    },
+    /// Sets list markers, list levels and spacing on every paragraph the target touches.
+    SetParagraphProperties {
+        target: TextTarget,
+        properties: ParagraphPropertiesPatch,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expect: Option<TextGuard>,
+    },
+    /// Links the target's text to an address or a slide; `None` removes its links.
+    SetTextLink {
+        target: TextTarget,
+        #[serde(deserialize_with = "nullable")]
+        link: Option<HyperlinkTarget>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expect: Option<TextGuard>,
     },
@@ -561,6 +578,16 @@ enum Effect {
         start: u32,
         end: u32,
         alignment: Option<String>,
+    },
+    Paragraphs {
+        start: u32,
+        end: u32,
+        patch: ParagraphPropertiesPatch,
+    },
+    Link {
+        start: u32,
+        end: u32,
+        link: Option<HyperlinkTarget>,
     },
     Notes(String),
     Background(Option<ShapeFill>),
@@ -925,7 +952,11 @@ fn patch_changes(
                     || differs(&style.underline, &patch.underline)
                     || strike_changed
                     || differs(&style.spacing_pt, &patch.spacing_pt)
-                    || differs(&style.baseline_pct, &patch.baseline_pct))
+                    || differs(&style.baseline_pct, &patch.baseline_pct)
+                    || patch
+                        .highlight
+                        .as_ref()
+                        .is_some_and(|highlight| *highlight != style.highlight))
             {
                 return true;
             }
@@ -1061,6 +1092,8 @@ fn plan_format(
         None,
     )
     .map_err(|error| invalid(error, &requested))?;
+    crate::story::validate_hex_color(patch.highlight.as_ref().and_then(Option::as_deref))
+        .map_err(|error| invalid(error, &requested))?;
     let (start, end) = (selection.start, selection.end);
     let selected = selection.selected();
     for paragraph in &selected {
@@ -1136,6 +1169,101 @@ fn plan_alignment(
         Vec::new(),
         paragraphs,
         true,
+        effect,
+        Location::Kept,
+    ))
+}
+
+fn plan_paragraph_properties(
+    session: &DeckSession,
+    deck: &Deck<'_>,
+    index: u32,
+    target: &TextTarget,
+    patch: &ParagraphPropertiesPatch,
+    expect: Option<&TextGuard>,
+) -> Result<Planned, EditFailure> {
+    let requested = EditTarget::from(target.clone());
+    let selection = deck.text(target)?;
+    check_text(expect, &selection.text(), &requested)?;
+    let writes = session
+        .paragraph_property_writes(
+            &selection.view.story.id,
+            selection.start,
+            selection.end,
+            patch,
+        )
+        .map_err(|error| invalid(error, &requested))?;
+    let effect = (!writes.is_empty()).then(|| Effect::Paragraphs {
+        start: selection.start,
+        end: selection.end,
+        patch: patch.clone(),
+    });
+    let paragraphs = selection
+        .selected()
+        .iter()
+        .map(|paragraph| paragraph.id.clone())
+        .collect();
+    Ok(Planned::text(
+        index,
+        &selection,
+        Vec::new(),
+        paragraphs,
+        true,
+        effect,
+        Location::Kept,
+    ))
+}
+
+fn plan_link(
+    deck: &Deck<'_>,
+    index: u32,
+    target: &TextTarget,
+    link: &Option<HyperlinkTarget>,
+    expect: Option<&TextGuard>,
+) -> Result<Planned, EditFailure> {
+    let requested = EditTarget::from(target.clone());
+    let selection = deck.text(target)?;
+    check_text(expect, &selection.text(), &requested)?;
+    let (start, end) = (selection.start, selection.end);
+    if start == end {
+        return Err(invalid("a link covers at least one character", &requested));
+    }
+    if let Some(link) = link {
+        crate::paragraph_properties::validate_link_target(link)
+            .map_err(|error| invalid(error, &requested))?;
+        if let HyperlinkTarget::Slide { slide_id } = link {
+            deck.slide(slide_id, &requested)?;
+        }
+    }
+    let wanted = link.clone().map_or(RunLink::None, RunLink::from);
+    let mut offset = 0;
+    let mut changes = false;
+    for paragraph in &selection.view.story.paragraphs {
+        for run in &paragraph.runs {
+            let (from, to) = (offset, offset + units(&run.text) as u32);
+            offset = to;
+            if from < end && start < to && run.link.as_ref() != Some(&wanted) {
+                changes = true;
+            }
+        }
+        offset += 1;
+    }
+    let effect = changes.then(|| Effect::Link {
+        start,
+        end,
+        link: link.clone(),
+    });
+    let paragraphs = selection
+        .selected()
+        .iter()
+        .map(|paragraph| paragraph.id.clone())
+        .collect();
+    Ok(Planned::text(
+        index,
+        &selection,
+        vec![Claim::Span(start, end)],
+        paragraphs,
+        false,
         effect,
         Location::Kept,
     ))
@@ -1328,7 +1456,12 @@ fn plan_stroke(
     ))
 }
 
-fn plan_step(deck: &Deck<'_>, index: u32, step: &EditStep) -> Result<Planned, EditFailure> {
+fn plan_step(
+    session: &DeckSession,
+    deck: &Deck<'_>,
+    index: u32,
+    step: &EditStep,
+) -> Result<Planned, EditFailure> {
     match step {
         EditStep::InsertText {
             target,
@@ -1366,6 +1499,16 @@ fn plan_step(deck: &Deck<'_>, index: u32, step: &EditStep) -> Result<Planned, Ed
             alignment,
             expect,
         } => plan_alignment(deck, index, target, alignment, expect.as_ref()),
+        EditStep::SetParagraphProperties {
+            target,
+            properties,
+            expect,
+        } => plan_paragraph_properties(session, deck, index, target, properties, expect.as_ref()),
+        EditStep::SetTextLink {
+            target,
+            link,
+            expect,
+        } => plan_link(deck, index, target, link, expect.as_ref()),
         EditStep::SetSlideNotes {
             target,
             text,
@@ -1468,6 +1611,12 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<()> {
                     *end,
                     alignment.as_deref(),
                 )?;
+            }
+            Some(Effect::Paragraphs { start, end, patch }) => {
+                stage.set_paragraph_properties(&context, story, *start, *end, patch)?;
+            }
+            Some(Effect::Link { start, end, link }) => {
+                stage.set_text_link(&context, story, *start, *end, link.as_ref())?;
             }
             Some(Effect::Notes(text)) => stage.set_slide_notes(&context, slide, text)?,
             Some(Effect::Background(background)) => {
@@ -1572,7 +1721,7 @@ impl DeckSession {
             let deck = Deck::new(&before, &self.package);
             for (index, step) in request.steps.iter().enumerate() {
                 let index = index as u32;
-                let planned = match plan_step(&deck, index, step) {
+                let planned = match plan_step(self, &deck, index, step) {
                     Ok(planned) => planned,
                     Err(failure) => return refuse(failure.at(index)),
                 };

@@ -251,6 +251,12 @@ impl FloatBitsWalk for pptx_edit::ParagraphSnapshot {
             alignment,
             level,
             bullet_json,
+            bullet_font,
+            margin_left,
+            indent,
+            line_spacing,
+            space_before,
+            space_after,
             runs,
         } = self;
         id.float_bits(out);
@@ -259,13 +265,23 @@ impl FloatBitsWalk for pptx_edit::ParagraphSnapshot {
         alignment.float_bits(out);
         level.float_bits(out);
         bullet_json.float_bits(out);
+        bullet_font.float_bits(out);
+        margin_left.float_bits(out);
+        indent.float_bits(out);
+        line_spacing.float_bits(out);
+        space_before.float_bits(out);
+        space_after.float_bits(out);
         runs.float_bits(out);
     }
 }
 
 impl FloatBitsWalk for pptx_edit::TextRunSnapshot {
     fn float_bits(&self, out: &mut Vec<u64>) {
-        let Self { text, style } = self;
+        let Self {
+            text,
+            style,
+            link: _,
+        } = self;
         text.float_bits(out);
         style.float_bits(out);
     }
@@ -285,7 +301,9 @@ impl FloatBitsWalk for pptx_edit::TextStyle {
             baseline_pct,
             kern_pt,
             caps,
+            highlight,
         } = self;
+        highlight.float_bits(out);
         bold.float_bits(out);
         italic.float_bits(out);
         font_size_pt.float_bits(out);
@@ -620,11 +638,13 @@ impl FloatBitsWalk for pptx_parse::RunProperties {
             font_family,
             east_asian_font_family,
             color,
+            highlight,
             language,
             hyperlink_relationship_id,
             hyperlink_action,
             effects,
         } = self;
+        highlight.float_bits(out);
         font_size_pt.float_bits(out);
         spacing_pt.float_bits(out);
         baseline_pct.float_bits(out);
@@ -1475,6 +1495,7 @@ mod tests {
             length: 4,
             paragraphs: vec![pptx_edit::ParagraphSnapshot {
                 runs: vec![pptx_edit::TextRunSnapshot {
+                    link: None,
                     text: "Text".to_owned(),
                     style: pptx_edit::TextStyle {
                         font_size_pt: Some(value),

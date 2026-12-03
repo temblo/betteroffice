@@ -538,9 +538,20 @@ pub struct TextLink {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TextLinkTarget {
-    Url { href: String },
-    Slide { index: u32 },
-    Jump { jump: String },
+    Url {
+        href: String,
+    },
+    Slide {
+        index: u32,
+    },
+    Jump {
+        jump: String,
+    },
+    /// A slide an edit linked to, by its id in the live deck.
+    #[serde(rename_all = "camelCase")]
+    SlideId {
+        slide_id: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -607,6 +618,9 @@ pub struct PositionedTextRun {
     #[serde(default, skip_serializing_if = "is_unstruck")]
     pub strike: Option<String>,
     pub color: String,
+    /// `a:highlight`: the colour filled behind the run across its line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highlight: Option<String>,
     /// Tracking between clusters in pixels.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub letter_spacing_px: f32,

@@ -82,6 +82,12 @@ fn table_patch(row: usize, text: &str) -> ShapePatch {
             target: TextTarget::TableCell { row, cell: 0 },
             autofit: None,
             paragraphs: vec![ParagraphWrite {
+                bullet_font: None,
+                margin_left: None,
+                indent: None,
+                line_spacing: None,
+                space_before: None,
+                space_after: None,
                 source_index: Some(0),
                 source_paragraphs: Vec::new(),
                 preserved_xml: None,
@@ -91,6 +97,7 @@ fn table_patch(row: usize, text: &str) -> ShapePatch {
                 level: 0,
                 bullet: None,
                 runs: vec![RunWrite {
+                    link: None,
                     text: text.to_owned(),
                     properties: RunProperties::default(),
                 }],
@@ -106,6 +113,12 @@ fn text_patch(text: &str) -> ShapePatch {
             target: TextTarget::Body,
             autofit: None,
             paragraphs: vec![ParagraphWrite {
+                bullet_font: None,
+                margin_left: None,
+                indent: None,
+                line_spacing: None,
+                space_before: None,
+                space_after: None,
                 source_index: Some(0),
                 source_paragraphs: Vec::new(),
                 preserved_xml: None,
@@ -115,6 +128,7 @@ fn text_patch(text: &str) -> ShapePatch {
                 level: 0,
                 bullet: None,
                 runs: vec![RunWrite {
+                    link: None,
                     text: text.to_owned(),
                     properties: RunProperties::default(),
                 }],
@@ -238,6 +252,12 @@ fn clearing_a_table_cell_space_leaves_an_empty_text_element() {
                     target: TextTarget::TableCell { row: 0, cell: 0 },
                     autofit: None,
                     paragraphs: vec![ParagraphWrite {
+                        bullet_font: None,
+                        margin_left: None,
+                        indent: None,
+                        line_spacing: None,
+                        space_before: None,
+                        space_after: None,
                         source_index: Some(0),
                         source_paragraphs: Vec::new(),
                         preserved_xml: None,
@@ -247,6 +267,7 @@ fn clearing_a_table_cell_space_leaves_an_empty_text_element() {
                         level: 0,
                         bullet: None,
                         runs: vec![RunWrite {
+                            link: None,
                             text: String::new(),
                             properties: RunProperties::default(),
                         }],
@@ -295,6 +316,12 @@ fn an_added_and_a_removed_shape_keep_the_survivors_byte_identical() {
                 inset_right: None,
                 inset_bottom: None,
                 paragraphs: Some(vec![ParagraphWrite {
+                    bullet_font: None,
+                    margin_left: None,
+                    indent: None,
+                    line_spacing: None,
+                    space_before: None,
+                    space_after: None,
                     source_index: None,
                     source_paragraphs: Vec::new(),
                     preserved_xml: None,
@@ -304,6 +331,7 @@ fn an_added_and_a_removed_shape_keep_the_survivors_byte_identical() {
                     level: 0,
                     bullet: None,
                     runs: vec![RunWrite {
+                        link: None,
                         text: "Added text".to_owned(),
                         properties: RunProperties::default(),
                     }],

@@ -196,6 +196,7 @@ fn text_box(x: f32, y: f32, text: &str, size_px: f32, underline: bool) -> Primit
             start: 0,
             end: text.len() as u32,
             runs: vec![PositionedTextRun {
+                highlight: None,
                 text: text.to_owned(),
                 start: 0,
                 end: text.len() as u32,

@@ -71,14 +71,7 @@ pub(crate) fn validate_style_values(
             "unrecognized strike type {strike:?}"
         )));
     }
-    if let Some(color) = color {
-        let rgb = color.strip_prefix('#').unwrap_or(color);
-        if rgb.len() != 6 || !rgb.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(EditError::InvalidText(format!(
-                "color {color:?} must be a six-digit hex value"
-            )));
-        }
-    }
+    validate_hex_color(color)?;
     if let Some(size) = font_size_pt
         && (!size.is_finite() || !(1.0..=4_000.0).contains(&size))
     {
@@ -107,6 +100,18 @@ pub(crate) fn validate_style_values(
         return Err(EditError::InvalidText(
             "baseline exceeds the signed percentage range".into(),
         ));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_hex_color(color: Option<&str>) -> EditResult<()> {
+    if let Some(color) = color {
+        let rgb = color.strip_prefix('#').unwrap_or(color);
+        if rgb.len() != 6 || !rgb.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(EditError::InvalidText(format!(
+                "color {color:?} must be a six-digit hex value"
+            )));
+        }
     }
     Ok(())
 }
@@ -243,7 +248,27 @@ pub(crate) fn import_source_numbering_restarts(
 }
 
 /// A paragraph's own properties, kept on the pilcrow that ends it.
-const PARAGRAPH_PROPERTY_KEYS: [&str; 4] = ["alignment", "level", "bulletJson", "preservedXml"];
+pub(crate) const PARAGRAPH_PROPERTY_KEYS: [&str; 10] = [
+    "alignment",
+    "level",
+    "bulletJson",
+    "preservedXml",
+    BULLET_FONT,
+    MARGIN_LEFT,
+    INDENT,
+    LINE_SPACING,
+    SPACE_BEFORE,
+    SPACE_AFTER,
+];
+
+pub(crate) const BULLET_FONT: &str = "bulletFontJson";
+pub(crate) const MARGIN_LEFT: &str = "marginLeft";
+pub(crate) const INDENT: &str = "indent";
+pub(crate) const LINE_SPACING: &str = "lineSpacing";
+pub(crate) const SPACE_BEFORE: &str = "spaceBefore";
+pub(crate) const SPACE_AFTER: &str = "spaceAfter";
+pub(crate) const LINK: &str = "link";
+pub(crate) const HIGHLIGHT: &str = "highlight";
 
 fn append_pilcrow(
     story: &TextRef,
@@ -290,6 +315,7 @@ enum TextInsertion<'a> {
     WithEastAsian {
         family: Option<&'a str>,
         inherit_strike: bool,
+        link: Option<Any>,
     },
 }
 
@@ -393,6 +419,7 @@ impl DeckSession {
                     style.baseline_pct,
                     style.kern_pt,
                 )?;
+                validate_hex_color(style.highlight.as_deref())?;
                 length += run.text.encode_utf16().count();
             }
         }
@@ -647,6 +674,7 @@ impl DeckSession {
                     let mode = TextInsertion::WithEastAsian {
                         family: font,
                         inherit_strike: false,
+                        link: None,
                     };
                     self.insert_text_with_style(context, story_id, offset, &text, (style, mode))?;
                     offset += text.encode_utf16().count() as u32;
@@ -695,11 +723,57 @@ impl DeckSession {
         if map_number(&marker, &txn, "level") != Some(level) {
             marker.insert(&mut txn, "level", level);
         }
+        let overrides = [
+            (
+                BULLET_FONT,
+                properties
+                    .bullet_font
+                    .as_ref()
+                    .and_then(|font| serde_json::to_string(font).ok()),
+            ),
+            (
+                LINE_SPACING,
+                properties
+                    .line_spacing
+                    .and_then(|spacing| serde_json::to_string(&spacing).ok()),
+            ),
+            (
+                SPACE_BEFORE,
+                properties
+                    .space_before
+                    .and_then(|spacing| serde_json::to_string(&spacing).ok()),
+            ),
+            (
+                SPACE_AFTER,
+                properties
+                    .space_after
+                    .and_then(|spacing| serde_json::to_string(&spacing).ok()),
+            ),
+        ];
         for (key, value) in [
             ("bulletJson", properties.bullet_json.as_deref()),
             ("preservedXml", properties.preserved_xml.as_deref()),
-        ] {
+        ]
+        .into_iter()
+        .chain(
+            overrides
+                .iter()
+                .map(|(key, value)| (*key, value.as_deref())),
+        ) {
             if map_string(&marker, &txn, key).as_deref() != value {
+                if let Some(value) = value {
+                    marker.insert(&mut txn, key, value);
+                } else {
+                    marker.remove(&mut txn, key);
+                }
+            }
+        }
+        for (key, value) in [
+            (MARGIN_LEFT, properties.margin_left),
+            (INDENT, properties.indent),
+        ] {
+            let value = value.map(|value| value as f64);
+            if map_number(&marker, &txn, key) != value {
                 if let Some(value) = value {
                     marker.insert(&mut txn, key, value);
                 } else {
@@ -785,21 +859,25 @@ impl DeckSession {
         text: &str,
         style: &TextStyle,
     ) -> EditResult<()> {
-        let family = if start < end && !text.is_empty() {
+        let (family, link) = if start < end && !text.is_empty() {
             let txn = self.doc.transact();
             let diffs = story_ref(&txn, story_id)?.diff(&txn, YChange::identity);
-            font_at(&diffs, start)
-                .filter(|(latin, _)| *latin == style.font_family.as_deref())
-                .and_then(|(_, east_asian)| east_asian)
-                .map(str::to_owned)
+            (
+                font_at(&diffs, start)
+                    .filter(|(latin, _)| *latin == style.font_family.as_deref())
+                    .and_then(|(_, east_asian)| east_asian)
+                    .map(str::to_owned),
+                crate::paragraph_properties::range_link(&diffs, start, end),
+            )
         } else {
-            None
+            (None, None)
         };
         self.delete_text(context, story_id, start, end)?;
         if !text.is_empty() {
             let mode = TextInsertion::WithEastAsian {
                 family: family.as_deref(),
                 inherit_strike: true,
+                link,
             };
             self.insert_text_with_style(context, story_id, start, text, (style, mode))?;
         }
@@ -826,6 +904,7 @@ impl DeckSession {
             style.baseline_pct,
             style.kern_pt,
         )?;
+        validate_hex_color(style.highlight.as_deref())?;
         let inherited_strikes = if style.strike.as_deref() == Some("noStrike") {
             self.inherited_story_strikes(story_id)?
         } else {
@@ -854,7 +933,7 @@ impl DeckSession {
             if clear_strike {
                 style.strike = None;
             }
-            let (east_asian, inherit_strike) = match mode {
+            let (east_asian, inherit_strike, link) = match mode {
                 TextInsertion::Typing => (
                     inserted_east_asian_font(
                         font_at(&diffs, index.saturating_sub(1)),
@@ -862,12 +941,16 @@ impl DeckSession {
                         || uses_east_asian_slot(text),
                     ),
                     true,
+                    None,
                 ),
                 TextInsertion::WithEastAsian {
                     family,
                     inherit_strike,
-                } => (family, inherit_strike),
+                    link,
+                } => (family, inherit_strike, link),
             };
+            let link =
+                link.unwrap_or_else(|| crate::paragraph_properties::inserted_link(&diffs, index));
             insert_styled_text(
                 &story,
                 &mut txn,
@@ -876,6 +959,13 @@ impl DeckSession {
                 &style,
                 inherit_strike && !clear_strike,
                 east_asian,
+            );
+            let length = text.encode_utf16().count() as u32;
+            story.format(
+                &mut txn,
+                index,
+                length,
+                Attrs::from([(Arc::from(LINK), link)]),
             );
         }
         let length = text.encode_utf16().count() as u32;
@@ -1032,6 +1122,7 @@ impl DeckSession {
             patch.baseline_pct,
             None,
         )?;
+        validate_hex_color(patch.highlight.as_ref().and_then(Option::as_deref))?;
         let inherited_strikes = if patch.strike.as_deref() == Some("noStrike") {
             self.inherited_story_strikes(story_id)?
         } else {
@@ -1319,6 +1410,22 @@ pub(crate) fn validate_story<T: ReadTxn>(
             if let Some(Any::String(family)) = attrs.get(EAST_ASIAN_FONT_FAMILY) {
                 validate_xml_text(family)?;
             }
+            match attrs.get(HIGHLIGHT) {
+                None | Some(Any::Null) => {}
+                Some(Any::String(color)) if validate_hex_color(Some(color)).is_ok() => {}
+                Some(_) => {
+                    return Err(EditError::InvalidState(format!(
+                        "story {story_id} has a highlight that is not a colour"
+                    )));
+                }
+            }
+            if let Some(link) = attrs.get(LINK)
+                && !crate::paragraph_properties::valid_link_attribute(link)
+            {
+                return Err(EditError::InvalidState(format!(
+                    "story {story_id} has a link that is not an address or a slide"
+                )));
+            }
         }
         let length = out_len(&diff.insert);
         if let Out::YMap(map) = diff.insert {
@@ -1326,6 +1433,15 @@ pub(crate) fn validate_story<T: ReadTxn>(
                 return Err(EditError::InvalidState(format!(
                     "story {story_id} contains a non-pilcrow embed"
                 )));
+            }
+            for key in &PARAGRAPH_PROPERTY_KEYS[4..] {
+                if let Some(Out::Any(value)) = map.get(txn, key)
+                    && !crate::paragraph_properties::valid_paragraph_key(key, &value)
+                {
+                    return Err(EditError::InvalidState(format!(
+                        "story {story_id} has a paragraph {key} an edit cannot write"
+                    )));
+                }
             }
             pilcrows.push(offset);
         }
@@ -1367,6 +1483,7 @@ pub fn baseline_story(
             level: 0,
             bullet_json: None,
             runs: Vec::new(),
+            ..ParagraphSnapshot::default()
         });
     } else {
         length = 0;
@@ -1389,6 +1506,7 @@ pub fn baseline_story(
                     runs.push(TextRunSnapshot {
                         text: run.text.clone(),
                         style: baseline_style(style.clone()),
+                        link: None,
                     });
                 }
                 last_attrs = Some(style);
@@ -1410,6 +1528,7 @@ pub fn baseline_story(
                 level: paragraph.properties.level,
                 bullet_json,
                 runs,
+                ..ParagraphSnapshot::default()
             });
         }
     }
@@ -1447,6 +1566,10 @@ pub(crate) fn snapshot_story<T: ReadTxn>(
             Out::Any(Any::String(text)) => runs.push(TextRunSnapshot {
                 text: text.to_string(),
                 style: style_from_attrs(diff.attributes.as_deref()),
+                link: diff
+                    .attributes
+                    .as_deref()
+                    .and_then(|attrs| crate::paragraph_properties::link_from_any(attrs.get(LINK))),
             }),
             Out::YMap(_) => {
                 let (_, map, sources) = &projections[paragraphs.len()];
@@ -1457,6 +1580,7 @@ pub(crate) fn snapshot_story<T: ReadTxn>(
                         text: String::new(),
                         style: serde_json::from_str(&json)
                             .map_err(|error| EditError::InvalidState(error.to_string()))?,
+                        link: None,
                     });
                 }
                 paragraphs.push(ParagraphSnapshot {
@@ -1480,6 +1604,12 @@ pub(crate) fn snapshot_story<T: ReadTxn>(
                     alignment: map_string(map, txn, "alignment"),
                     level: map_number(map, txn, "level").unwrap_or_default() as u32,
                     bullet_json: map_string(map, txn, "bulletJson"),
+                    bullet_font: map_json(map, txn, BULLET_FONT),
+                    margin_left: map_number(map, txn, MARGIN_LEFT).map(|value| value as i64),
+                    indent: map_number(map, txn, INDENT).map(|value| value as i64),
+                    line_spacing: map_json(map, txn, LINE_SPACING),
+                    space_before: map_json(map, txn, SPACE_BEFORE),
+                    space_after: map_json(map, txn, SPACE_AFTER),
                     runs: std::mem::take(&mut runs),
                 });
             }
@@ -1505,7 +1635,7 @@ pub(crate) fn story_ref<T: ReadTxn>(txn: &T, story_id: &str) -> EditResult<TextR
 }
 
 impl DeckSession {
-    fn story_mut<T: ReadTxn>(&self, txn: &T, story_id: &str) -> EditResult<TextRef> {
+    pub(crate) fn story_mut<T: ReadTxn>(&self, txn: &T, story_id: &str) -> EditResult<TextRef> {
         let story = story_ref(txn, story_id)?;
         self.story_owners
             .owner(txn, story_id)?
@@ -1529,7 +1659,12 @@ fn check_text_range<T: ReadTxn>(story: &TextRef, txn: &T, start: u32, end: u32) 
     Ok(())
 }
 
-fn check_text_bounds<T: ReadTxn>(story: &TextRef, txn: &T, start: u32, end: u32) -> EditResult<()> {
+pub(crate) fn check_text_bounds<T: ReadTxn>(
+    story: &TextRef,
+    txn: &T,
+    start: u32,
+    end: u32,
+) -> EditResult<()> {
     let length = story.len(txn);
     if start > end || end > length {
         return Err(EditError::OutOfBounds {
@@ -1611,7 +1746,7 @@ fn source_paragraphs<T: ReadTxn>(map: &MapRef, txn: &T) -> Vec<ParagraphSource> 
         .unwrap_or_default()
 }
 
-fn paragraph_projections<T: ReadTxn>(
+pub(crate) fn paragraph_projections<T: ReadTxn>(
     story: &TextRef,
     txn: &T,
     story_id: &str,
@@ -1740,7 +1875,7 @@ fn paragraph_join_records<T: ReadTxn>(
         .collect()
 }
 
-fn paragraph_text_segments<T: ReadTxn>(
+pub(crate) fn paragraph_text_segments<T: ReadTxn>(
     story: &TextRef,
     txn: &T,
     start: u32,
@@ -1766,7 +1901,7 @@ fn paragraph_text_segments<T: ReadTxn>(
     segments
 }
 
-fn text_in_range<T: ReadTxn>(story: &TextRef, txn: &T, start: u32, end: u32) -> String {
+pub(crate) fn text_in_range<T: ReadTxn>(story: &TextRef, txn: &T, start: u32, end: u32) -> String {
     let mut output = String::new();
     let mut offset = 0;
     for diff in story.diff(txn, YChange::identity) {
@@ -1895,7 +2030,7 @@ pub(crate) fn insert_styled_text(
     );
 }
 
-fn style_values(style: &TextStyle) -> [(&'static str, Any); 11] {
+fn style_values(style: &TextStyle) -> [(&'static str, Any); 12] {
     [
         ("bold", style.bold.map(Any::Bool).unwrap_or(Any::Null)),
         ("italic", style.italic.map(Any::Bool).unwrap_or(Any::Null)),
@@ -1943,10 +2078,18 @@ fn style_values(style: &TextStyle) -> [(&'static str, Any); 11] {
                 .map(|caps| Any::from(caps.as_attribute()))
                 .unwrap_or(Any::Null),
         ),
+        (
+            HIGHLIGHT,
+            style
+                .highlight
+                .as_deref()
+                .map(Any::from)
+                .unwrap_or(Any::Null),
+        ),
     ]
 }
 
-fn patch_values(patch: &TextStylePatch) -> [(&'static str, Option<Any>); 9] {
+fn patch_values(patch: &TextStylePatch) -> [(&'static str, Option<Any>); 10] {
     [
         ("bold", patch.bold.map(Any::Bool)),
         ("italic", patch.italic.map(Any::Bool)),
@@ -1957,6 +2100,13 @@ fn patch_values(patch: &TextStylePatch) -> [(&'static str, Option<Any>); 9] {
         ("strike", patch.strike.as_deref().map(Any::from)),
         ("spacing", patch.spacing_pt.map(Any::Number)),
         ("baseline", patch.baseline_pct.map(Any::Number)),
+        (
+            HIGHLIGHT,
+            patch
+                .highlight
+                .as_ref()
+                .map(|value| value.as_deref().map(Any::from).unwrap_or(Any::Null)),
+        ),
     ]
 }
 
@@ -1973,6 +2123,7 @@ pub fn style_from_run_properties(properties: &RunProperties, theme: Option<&Them
         baseline_pct: properties.baseline_pct,
         kern_pt: properties.kern_pt,
         caps: properties.caps,
+        highlight: resolve_color_value_to_hex_with_theme(properties.highlight.as_ref(), theme),
     }
 }
 
@@ -1992,6 +2143,7 @@ pub(crate) fn style_from_attrs(attrs: Option<&Attrs>) -> TextStyle {
             .and_then(|attrs| any_string(attrs.get("caps")))
             .as_deref()
             .and_then(TextCaps::from_attribute),
+        highlight: attrs.and_then(|attrs| any_string(attrs.get(HIGHLIGHT))),
     }
 }
 
@@ -2017,14 +2169,22 @@ fn any_string(value: Option<&Any>) -> Option<String> {
     }
 }
 
-fn map_string<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> Option<String> {
+pub(crate) fn map_string<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> Option<String> {
     match map.get(txn, key) {
         Some(Out::Any(Any::String(value))) => Some(value.to_string()),
         _ => None,
     }
 }
 
-fn map_number<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> Option<f64> {
+fn map_json<T: ReadTxn, V: serde::de::DeserializeOwned>(
+    map: &MapRef,
+    txn: &T,
+    key: &str,
+) -> Option<V> {
+    serde_json::from_str(&map_string(map, txn, key)?).ok()
+}
+
+pub(crate) fn map_number<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> Option<f64> {
     match map.get(txn, key) {
         Some(Out::Any(Any::Number(value))) if value.is_finite() => Some(value),
         Some(Out::Any(Any::BigInt(value))) => Some(value as f64),
@@ -2032,7 +2192,7 @@ fn map_number<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> Option<f64> {
     }
 }
 
-fn out_len(value: &Out) -> u32 {
+pub(crate) fn out_len(value: &Out) -> u32 {
     match value {
         Out::Any(Any::String(value)) => value.encode_utf16().count() as u32,
         _ => 1,

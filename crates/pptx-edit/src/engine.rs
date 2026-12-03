@@ -241,6 +241,24 @@ struct SetParagraphAlignmentArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetParagraphPropertiesArgs {
+    story_id: String,
+    start: u32,
+    end: u32,
+    properties: crate::ParagraphPropertiesPatch,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetTextLinkArgs {
+    story_id: String,
+    start: u32,
+    end: u32,
+    link: Option<crate::HyperlinkTarget>,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AddCommentArgs {
     slide_id: String,
@@ -919,6 +937,36 @@ impl Document {
                     args.start,
                     args.end,
                     args.alignment.as_deref(),
+                )
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_paragraph_properties_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: SetParagraphPropertiesArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_paragraph_properties(
+                    &local_context(),
+                    &args.story_id,
+                    args.start,
+                    args.end,
+                    &args.properties,
+                )
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_text_link_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: SetTextLinkArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_text_link(
+                    &local_context(),
+                    &args.story_id,
+                    args.start,
+                    args.end,
+                    args.link.as_ref(),
                 )
                 .map_err(message_error)?,
         )

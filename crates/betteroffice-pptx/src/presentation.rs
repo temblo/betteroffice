@@ -12,12 +12,13 @@ use pptx_edit::structured::{
 use pptx_edit::{
     CaretAnchor, CommandReadResponse, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSession,
     DeckSnapshot, DocumentVersion, EditCtx, EditError, EditOutcome, EditRefusal, EditRequest,
-    FindOutcome, FindRequest, HistoryReceipt, PictureDraft, PresetShapeDraft, ReadOutcome,
-    ReadRequest, ShapeAdjustReceipt, ShapeDraft, ShapeFill, ShapeFillReceipt, ShapeReceipt,
-    ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, SlideBackgroundReceipt,
-    SlideReceipt, SlideScope, StorySnapshot, TableColumnWidth, TableEdit, TableInsertPosition,
-    TableReceipt, TextParagraphDraft, TextReceipt, TextSearchMatch, TextStyle, TextStylePatch,
-    TransformReceipt, UndoCaptureMode, UpdateEvent, UpdateSubscription, ValidationOutcome,
+    FindOutcome, FindRequest, HistoryReceipt, HyperlinkTarget, ParagraphPropertiesPatch,
+    PictureDraft, PresetShapeDraft, ReadOutcome, ReadRequest, ShapeAdjustReceipt, ShapeDraft,
+    ShapeFill, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt,
+    ShapeZOrderReceipt, SlideBackgroundReceipt, SlideReceipt, SlideScope, StorySnapshot,
+    TableColumnWidth, TableEdit, TableInsertPosition, TableReceipt, TextParagraphDraft,
+    TextReceipt, TextSearchMatch, TextStyle, TextStylePatch, TransformReceipt, UndoCaptureMode,
+    UpdateEvent, UpdateSubscription, ValidationOutcome,
 };
 use pptx_parse::{
     MediaPart, ParseLimits, PptxPackage, Presentation as PresentationModel, Slide, SlideLayout,
@@ -797,6 +798,34 @@ impl Presentation {
         Ok(self
             .session
             .set_paragraph_alignment(context, story_id, start, end, alignment)?)
+    }
+
+    /// Sets list markers, list levels and spacing on every paragraph the range touches.
+    pub fn set_paragraph_properties(
+        &self,
+        context: &EditCtx,
+        story_id: &str,
+        start: u32,
+        end: u32,
+        properties: &ParagraphPropertiesPatch,
+    ) -> Result<TextReceipt> {
+        Ok(self
+            .session
+            .set_paragraph_properties(context, story_id, start, end, properties)?)
+    }
+
+    /// Links the range's text to an address or a slide; `None` removes its links.
+    pub fn set_text_link(
+        &self,
+        context: &EditCtx,
+        story_id: &str,
+        start: u32,
+        end: u32,
+        link: Option<&HyperlinkTarget>,
+    ) -> Result<TextReceipt> {
+        Ok(self
+            .session
+            .set_text_link(context, story_id, start, end, link)?)
     }
 
     /// Inserts a row before or after an existing table row.

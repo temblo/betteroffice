@@ -54,6 +54,12 @@ fn text_edit(source_index: usize, target: TextTarget, text: &str) -> ShapeWrite 
         target,
         autofit: None,
         paragraphs: vec![ParagraphWrite {
+            bullet_font: None,
+            margin_left: None,
+            indent: None,
+            line_spacing: None,
+            space_before: None,
+            space_after: None,
             source_index: Some(0),
             source_paragraphs: Vec::new(),
             preserved_xml: None,
@@ -63,6 +69,7 @@ fn text_edit(source_index: usize, target: TextTarget, text: &str) -> ShapeWrite 
             level: 0,
             bullet: None,
             runs: vec![RunWrite {
+                link: None,
                 text: text.to_owned(),
                 properties: RunProperties::default(),
             }],

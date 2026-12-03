@@ -13,6 +13,8 @@ pub(crate) struct SlideContext<'a> {
     pub(crate) layout: Option<&'a SlideLayout>,
     pub(crate) master: Option<&'a SlideMaster>,
     pub(crate) source_shapes: &'a [ShapeNode],
+    /// Each slide's index in the saved deck, for links to slides.
+    pub(crate) slide_indices: Option<&'a HashMap<String, usize>>,
 }
 
 impl<'a> SlideContext<'a> {
@@ -29,6 +31,7 @@ impl<'a> SlideContext<'a> {
                 .slide
                 .map(|slide| slide.shapes.as_slice())
                 .unwrap_or_default(),
+            slide_indices: None,
         }
     }
 

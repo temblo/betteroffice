@@ -2233,6 +2233,7 @@ pub(crate) fn parse_run_properties(element: Option<&XmlElement>) -> RunPropertie
             .child("solidFill")
             .and_then(parse_color_container)
             .or_else(|| run_gradient_color(element.child("gradFill")?)),
+        highlight: element.child("highlight").and_then(parse_color_container),
         language: element.attribute("lang").map(str::to_owned),
         hyperlink_relationship_id: element
             .child("hlinkClick")

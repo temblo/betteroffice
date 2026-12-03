@@ -95,6 +95,7 @@ export const pptxdocument_setCommentFlavorJson: (a: number, b: number, c: number
 export const pptxdocument_setCommentPositionJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setCommentStatusJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setParagraphAlignmentJson: (a: number, b: number, c: number) => [number, number, number, number];
+export const pptxdocument_setParagraphPropertiesJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setShapeAdjustJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setShapeFillJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setShapeRectJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -102,6 +103,7 @@ export const pptxdocument_setShapeStrokeJson: (a: number, b: number, c: number) 
 export const pptxdocument_setSlideLayoutJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setSlideNotesJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setStoryParagraphsJson: (a: number, b: number, c: number) => [number, number, number, number];
+export const pptxdocument_setTextLinkJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setUndoCaptureMode: (a: number, b: number, c: number) => [number, number];
 export const pptxdocument_snapshotJson: (a: number) => [number, number, number, number];
 export const pptxdocument_startUpdateObservation: (a: number) => [number, number];

@@ -25,6 +25,7 @@ pub(crate) enum SourceProperty {
     Caps,
     Strike,
     Color,
+    Highlight,
 }
 
 impl SourceProperty {
@@ -41,6 +42,7 @@ impl SourceProperty {
                 &["colorMap", "colorMapOverride"],
                 "color",
             ),
+            Self::Highlight => ("highlightsPendingSource", &["highlight"], "highlight"),
         }
     }
 
@@ -58,6 +60,7 @@ impl SourceProperty {
             Self::Caps => style.caps.map(|caps| Any::from(caps.as_attribute())),
             Self::Strike => style.strike.as_deref().map(Any::from),
             Self::Color => style.color.as_deref().map(Any::from),
+            Self::Highlight => style.highlight.as_deref().map(Any::from),
         }
     }
 }

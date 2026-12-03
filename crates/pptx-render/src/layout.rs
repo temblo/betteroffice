@@ -28,8 +28,8 @@ use pptx_edit::paragraph::{
     table_text_levels,
 };
 use pptx_edit::{
-    DeckSnapshot, ShapeKind, ShapeSnapshot, SlideScope, SlideSnapshot, StorySnapshot, TextStyle,
-    style_from_run_properties,
+    DeckSnapshot, ParagraphOverrides, RunLink, ShapeKind, ShapeSnapshot, SlideScope, SlideSnapshot,
+    StorySnapshot, TextStyle, style_from_run_properties,
 };
 use pptx_parse::{
     BlipEffect, Bullet, BulletColor, BulletFont, BulletSize, ChartPart, ChartSpace,
@@ -4150,6 +4150,8 @@ struct ContentParagraph {
     alignment: Option<String>,
     level: u32,
     bullet: Option<Bullet>,
+    /// What edits set on the paragraph over the cascade.
+    overrides: ParagraphOverrides,
     runs: Vec<ContentRun>,
     /// `a:endParaRPr/@lang` of the source paragraph.
     end_language: Option<String>,
@@ -4553,6 +4555,8 @@ fn resolved_languages(
 struct ContentRun {
     text: String,
     style: TextStyle,
+    /// The link an edit set on the run, over the source's.
+    link: Option<RunLink>,
     /// Byte ranges of `text` with the `a:rPr/@lang` of the source text they come from;
     /// ranges overlap when an edited paragraph can no longer be mapped to its source runs.
     languages: Vec<(std::ops::Range<usize>, Option<String>)>,
@@ -4671,6 +4675,7 @@ fn content_from_story(
                             let source_run = insertions[insertion_index].1;
                             let text = slide_number.to_string();
                             runs.push(ContentRun {
+                                link: None,
                                 languages: if with_languages {
                                     vec![(0..text.len(), source_run.properties.language.clone())]
                                 } else {
@@ -4703,12 +4708,14 @@ fn content_from_story(
                             languages,
                             text: replaced.unwrap_or_else(|| run.text.clone()),
                             style: run.style.clone(),
+                            link: run.link.clone(),
                         });
                     }
                     while insertion_index < insertions.len() {
                         let source_run = insertions[insertion_index].1;
                         let text = slide_number.to_string();
                         runs.push(ContentRun {
+                            link: None,
                             languages: if with_languages {
                                 vec![(0..text.len(), source_run.properties.language.clone())]
                             } else {
@@ -4719,16 +4726,20 @@ fn content_from_story(
                         });
                         insertion_index += 1;
                     }
+                    let source_links = match sources.as_slice() {
+                        [source]
+                            if paragraph.source_paragraphs.len() <= 1
+                                && same_text(&live, &source.runs) =>
+                        {
+                            source_links(source, slide_number, links)
+                        }
+                        _ => Vec::new(),
+                    };
+                    let links = live_links(&runs, source_links, links);
+                    let runs = style_links(runs, &links, theme);
                     ContentParagraph {
-                        links: match sources.as_slice() {
-                            [source]
-                                if paragraph.source_paragraphs.len() <= 1
-                                    && same_text(&live, &source.runs) =>
-                            {
-                                source_links(source, slide_number, links)
-                            }
-                            _ => Vec::new(),
-                        },
+                        links,
+                        overrides: paragraph.overrides(),
                         mirror_languages,
                         alignment: paragraph.alignment.clone(),
                         level: paragraph.level,
@@ -4745,6 +4756,160 @@ fn content_from_story(
                 .collect()
         },
     }
+}
+
+/// Linked text draws in the theme's `hlink` colour and underlined unless its
+/// run sets its own, as PowerPoint draws it; runs split where a link starts
+/// or ends inside them.
+fn style_links(runs: Vec<ContentRun>, links: &[TextLink], theme: &Theme) -> Vec<ContentRun> {
+    if links.is_empty() {
+        return runs;
+    }
+    let hlink = format!("#{}", get_theme_color(Some(theme), "hlink"));
+    let mut styled = Vec::with_capacity(runs.len());
+    let mut offset = 0_u32;
+    for run in runs {
+        let end = offset.saturating_add(utf16_len(&run.text));
+        let mut cuts: Vec<u32> = links
+            .iter()
+            .flat_map(|link| [link.start, link.end])
+            .filter(|cut| offset < *cut && *cut < end)
+            .collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        let mut start = offset;
+        for mut piece in split_content_run(run, offset, &cuts) {
+            let piece_end = start.saturating_add(utf16_len(&piece.text));
+            if piece_end > start
+                && links
+                    .iter()
+                    .any(|link| link.start <= start && piece_end <= link.end)
+            {
+                piece.style.color.get_or_insert_with(|| hlink.clone());
+                piece
+                    .style
+                    .underline
+                    .get_or_insert_with(|| "sng".to_owned());
+            }
+            styled.push(piece);
+            start = piece_end;
+        }
+        offset = end;
+    }
+    styled
+}
+
+/// Splits a run at UTF-16 offsets of its paragraph, keeping each piece's languages.
+fn split_content_run(run: ContentRun, start: u32, cuts: &[u32]) -> Vec<ContentRun> {
+    if cuts.is_empty() {
+        return vec![run];
+    }
+    let mut bytes = Vec::with_capacity(cuts.len() + 2);
+    bytes.push(0);
+    let mut units = start;
+    let mut next = cuts.iter().peekable();
+    for (index, character) in run.text.char_indices() {
+        while next.peek().is_some_and(|cut| **cut <= units) {
+            next.next();
+            bytes.push(index);
+        }
+        units = units.saturating_add(character.len_utf16() as u32);
+    }
+    bytes.push(run.text.len());
+    bytes.dedup();
+    bytes
+        .windows(2)
+        .map(|window| {
+            let (from, to) = (window[0], window[1]);
+            ContentRun {
+                text: run.text[from..to].to_owned(),
+                style: run.style.clone(),
+                link: run.link.clone(),
+                languages: run
+                    .languages
+                    .iter()
+                    .filter(|(range, _)| range.start < to && from < range.end)
+                    .map(|(range, tag)| {
+                        (
+                            range.start.max(from) - from..range.end.min(to) - from,
+                            tag.clone(),
+                        )
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+/// The paragraph's links: the source's, cut where edits set or removed a run's
+/// link, and the links edits set.
+fn live_links(
+    runs: &[ContentRun],
+    source: Vec<TextLink>,
+    scope: Option<TextLinkScope<'_, '_>>,
+) -> Vec<TextLink> {
+    if runs.iter().all(|run| run.link.is_none()) {
+        return source;
+    }
+    let Some(scope) = scope else {
+        return Vec::new();
+    };
+    let mut edited = Vec::new();
+    let mut offset = 0_u32;
+    for run in runs {
+        let end = offset.saturating_add(utf16_len(&run.text));
+        if let Some(link) = &run.link
+            && end > offset
+        {
+            edited.push((offset, end, link));
+        }
+        offset = end;
+    }
+    let mut links: Vec<TextLink> = Vec::new();
+    for link in source {
+        let mut pieces = vec![(link.start, link.end)];
+        for &(start, end, _) in &edited {
+            pieces = pieces
+                .into_iter()
+                .flat_map(|(from, to)| {
+                    [(from, to.min(start)), (from.max(end), to)]
+                        .into_iter()
+                        .filter(|(from, to)| from < to)
+                })
+                .collect();
+        }
+        links.extend(pieces.into_iter().map(|(start, end)| TextLink {
+            start,
+            end,
+            target: link.target.clone(),
+        }));
+    }
+    for (start, end, link) in edited {
+        let target = match link {
+            RunLink::Url { href } => TextLinkTarget::Url { href: href.clone() },
+            RunLink::Slide { slide_id } => TextLinkTarget::SlideId {
+                slide_id: slide_id.clone(),
+            },
+            RunLink::None => continue,
+        };
+        if let Some(previous) = links
+            .last_mut()
+            .filter(|previous| previous.end == start && previous.target == target)
+        {
+            previous.end = end;
+            continue;
+        }
+        let bytes = match &target {
+            TextLinkTarget::Url { href } => href.len(),
+            _ => 0,
+        };
+        if !scope.budget.charge_work(1) || !scope.budget.charge(bytes) {
+            break;
+        }
+        links.push(TextLink { start, end, target });
+    }
+    links.sort_by_key(|link| link.start);
+    links
 }
 
 /// Resolves inherited slide-number fields.
@@ -4769,6 +4934,7 @@ fn content_from_body(
             .paragraphs
             .iter()
             .map(|paragraph| ContentParagraph {
+                overrides: ParagraphOverrides::default(),
                 mirror_languages: source_language_runs(paragraph, slide_number),
                 links: source_links(paragraph, slide_number, links),
                 alignment: paragraph.properties.alignment.clone(),
@@ -4780,6 +4946,7 @@ fn content_from_body(
                     .map(|run| {
                         let text = field_text(run, slide_number);
                         ContentRun {
+                            link: None,
                             languages: vec![(0..text.len(), run.properties.language.clone())],
                             text,
                             style: style_from_properties(&run.properties, theme),
@@ -4849,6 +5016,7 @@ struct ResolvedStyle {
     underline: bool,
     strike: Option<String>,
     color: String,
+    highlight: Option<String>,
     caps: TextCaps,
 }
 
@@ -4893,8 +5061,9 @@ fn paragraph_sources<'a>(
         .iter()
         .enumerate()
         .map(move |(index, paragraph)| {
-            let properties =
+            let mut properties =
                 cascade.paragraph_properties(index, paragraph.level, paragraph.bullet.as_ref());
+            paragraph.overrides.apply(&mut properties);
             let end_properties = if paragraph.runs.is_empty() {
                 cascade.end_run_properties(index)
             } else {
@@ -5216,6 +5385,9 @@ fn resolve_bullet_style(
     substitutions: &mut SubstitutionLog,
 ) -> Result<ResolvedStyle, RenderError> {
     let mut style = text.clone();
+    style.highlight = None;
+    style.underline = false;
+    style.strike = None;
     if let Some(family) = bullet_font_request(theme, properties) {
         let emulated = ooxml_text::SymbolFont::named(&family).is_some_and(|font| {
             written_marker
@@ -5317,6 +5489,14 @@ fn resolve_style(
             .or_else(|| fallback.and_then(|value| value.strike.clone()))
             .filter(|strike| matches!(strike.as_str(), "sngStrike" | "dblStrike")),
         color,
+        highlight: direct
+            .highlight
+            .as_deref()
+            .filter(|color| valid_color(color))
+            .map(str::to_owned)
+            .or_else(|| {
+                fallback.and_then(|value| resolve_paint_color(value.highlight.as_ref(), theme))
+            }),
         caps: direct
             .caps
             .or_else(|| fallback.and_then(|value| value.caps))
@@ -5510,6 +5690,7 @@ fn chart_text_primitive(
                     underline: false,
                     strike: None,
                     color: text.color.to_owned(),
+                    highlight: None,
                     letter_spacing_px: tracking,
                     baseline_offset_px: 0.0,
                     kerning: true,
@@ -5799,6 +5980,7 @@ fn key_style(key: &mut Vec<u8>, style: &ResolvedStyle) {
         underline,
         strike,
         color,
+        highlight,
         caps,
     } = style;
     key_u32(key, id.to_u32());
@@ -5819,6 +6001,7 @@ fn key_style(key: &mut Vec<u8>, style: &ResolvedStyle) {
     key.push(u8::from(*underline));
     key_opt_str(key, strike);
     key_str(key, color);
+    key_opt_str(key, highlight);
     key.push(match caps {
         TextCaps::None => 0,
         TextCaps::Small => 1,
@@ -6750,6 +6933,7 @@ fn positioned_runs(
                     && run.underline == cluster.style.underline
                     && run.strike == cluster.style.strike
                     && run.color == cluster.style.color
+                    && run.highlight == cluster.style.highlight
                     && run.kerning
                         == kerned(
                             cluster.style.kern_pt,
@@ -6775,6 +6959,7 @@ fn positioned_runs(
                 underline: cluster.style.underline,
                 strike: cluster.style.strike.clone(),
                 color: cluster.style.color.clone(),
+                highlight: cluster.style.highlight.clone(),
                 letter_spacing_px: cluster.tracking,
                 baseline_offset_px,
                 kerning: kerned(
@@ -7559,6 +7744,7 @@ fn style_from_properties(properties: &RunProperties, theme: &Theme) -> TextStyle
         baseline_pct: properties.baseline_pct,
         kern_pt: properties.kern_pt,
         caps: properties.caps,
+        highlight: resolve_paint_color(properties.highlight.as_ref(), theme),
     }
 }
 
@@ -10244,6 +10430,7 @@ mod tests {
                 text: text.to_owned(),
                 start: 0,
                 style: ResolvedStyle {
+                    highlight: None,
                     face,
                     family: "Arial".to_owned(),
                     font_size_pt: 18.0,
@@ -10482,6 +10669,7 @@ mod tests {
     fn adjacent_runs_keep_their_own_paint_attributes() {
         let renderer = renderer();
         let style = ResolvedStyle {
+            highlight: None,
             face: renderer
                 .resolve_face("Arial", false, false, &mut SubstitutionLog::default())
                 .unwrap(),
@@ -10586,6 +10774,7 @@ mod tests {
     fn identical_adjacent_runs_keep_the_same_display_list() {
         let renderer = renderer();
         let style = ResolvedStyle {
+            highlight: None,
             face: renderer
                 .resolve_face("Arial", false, false, &mut SubstitutionLog::default())
                 .unwrap(),
@@ -10668,6 +10857,7 @@ mod tests {
             )
             .unwrap();
         let style = ResolvedStyle {
+            highlight: None,
             face: renderer
                 .resolve_face("Arial", false, false, &mut SubstitutionLog::default())
                 .unwrap(),
@@ -13666,6 +13856,7 @@ mod tests {
                     length: 7,
                     paragraphs: vec![pptx_edit::ParagraphSnapshot {
                         runs: vec![pptx_edit::TextRunSnapshot {
+                            link: None,
                             text: "Changed".to_owned(),
                             style: TextStyle::default(),
                         }],

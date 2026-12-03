@@ -1372,10 +1372,12 @@ fn story_replacement_keeps_styled_prefix_and_suffix_characters() {
             current.paragraphs[0].runs,
             vec![
                 pptx_edit::TextRunSnapshot {
+                    link: None,
                     text: "a!b😀".into(),
                     style: TextStyle::default(),
                 },
                 pptx_edit::TextRunSnapshot {
+                    link: None,
                     text: "NEW".into(),
                     style: TextStyle {
                         bold: Some(true),
@@ -1383,10 +1385,12 @@ fn story_replacement_keeps_styled_prefix_and_suffix_characters() {
                     },
                 },
                 pptx_edit::TextRunSnapshot {
+                    link: None,
                     text: "🚀".into(),
                     style: TextStyle::default(),
                 },
                 pptx_edit::TextRunSnapshot {
+                    link: None,
                     text: "yz".into(),
                     style: TextStyle {
                         bold: Some(true),

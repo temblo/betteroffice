@@ -13,7 +13,8 @@ use crate::PptxError;
 use crate::comments::{CommentFlavor, CommentSlide, CommentsWrite, authors_xml, comments_xml};
 use crate::drawing::parse_run_properties;
 use crate::model::{
-    Bullet, PptxPackage, RunProperties, ShapeElements, SlideReference, TextAutofit,
+    Bullet, BulletFont, LineSpacing, PptxPackage, RunProperties, ShapeElements, SlideReference,
+    TextAutofit,
 };
 use crate::xml::{
     DRAWINGML_NS, PRESENTATIONML_NS, ParseBudget, ParseLimits, XmlElement, XmlNode,
@@ -32,6 +33,9 @@ const SLIDE_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
 const IMAGE_RELATIONSHIP_TYPE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const HYPERLINK_RELATIONSHIP_TYPE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
+const SLIDE_JUMP_ACTION: &str = "ppaction://hlinksldjump";
 const MIN_SLIDE_ID: u32 = 256;
 const MAX_SLIDE_ID: u32 = 2_147_483_647;
 
@@ -173,12 +177,32 @@ pub struct ParagraphWrite {
     pub alignment: Option<String>,
     pub level: u32,
     pub bullet: Option<Bullet>,
+    /// The fields below are written only when set; unset keeps the source.
+    pub bullet_font: Option<BulletFont>,
+    pub margin_left: Option<i64>,
+    pub indent: Option<i64>,
+    pub line_spacing: Option<LineSpacing>,
+    pub space_before: Option<LineSpacing>,
+    pub space_after: Option<LineSpacing>,
     pub runs: Vec<RunWrite>,
 }
 
 pub struct RunWrite {
     pub text: String,
     pub properties: RunProperties,
+    /// The run's link; `None` keeps whatever link the source run carries.
+    pub link: Option<LinkWrite>,
+}
+
+/// A hyperlink a run is written with.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub enum LinkWrite {
+    /// An external address.
+    Url(String),
+    /// The slide at this index of [`DeckWrite::slides`].
+    Slide(usize),
+    /// No link, even where the source run has one.
+    Remove,
 }
 
 pub struct ShapeAdd {
@@ -244,6 +268,7 @@ pub fn write_pptx_with_edits(
     let mut next_slide_number = next_slide_number(package);
     let mut minted_slide_id: Option<u32> = None;
     let mut next_relationship = next_relationship_number(package);
+    let slide_paths = final_slide_paths(package, deck);
     let mut structural = false;
     let mut final_order: Vec<FinalSlide<'_>> = Vec::new();
     let mut minted_by_slide: HashMap<usize, usize> = HashMap::new();
@@ -270,13 +295,14 @@ pub fn write_pptx_with_edits(
                 let original_root = root.clone();
                 let theme =
                     crate::slide_theme(package, Some(part_path), layout_part_path.as_deref());
-                patch_slide(
+                patch_linked_slide(
                     &mut root,
                     shapes,
                     background.as_ref(),
                     Some(&theme),
                     part_path,
                     package.shape_elements,
+                    &slide_paths,
                     &mut sink,
                     &mut budget,
                 )?;
@@ -397,13 +423,14 @@ pub fn write_pptx_with_edits(
                                 Some(source),
                                 layout_part_path.as_deref(),
                             );
-                            patch_slide(
+                            patch_linked_slide(
                                 &mut root,
                                 shapes,
                                 background.as_ref(),
                                 Some(&theme),
                                 &part_path,
                                 package.shape_elements,
+                                &slide_paths,
                                 &mut sink,
                                 &mut budget,
                             )?;
@@ -440,6 +467,7 @@ pub fn write_pptx_with_edits(
                                 shapes,
                                 background.as_deref(),
                                 &part_path,
+                                &slide_paths,
                                 &mut sink,
                                 &mut budget,
                             )?;
@@ -1685,6 +1713,8 @@ struct Prefixes {
     drawing: String,
     presentation: String,
     relationship: String,
+    /// The relationship id the part reaches each link target through.
+    links: HashMap<LinkWrite, String>,
 }
 
 impl Prefixes {
@@ -1693,6 +1723,7 @@ impl Prefixes {
             drawing: resolve_prefix(root, DRAWINGML_NS, "a"),
             presentation: resolve_prefix(root, PRESENTATIONML_NS, "p"),
             relationship: resolve_prefix(root, OFFICE_RELATIONSHIPS_NS, "r"),
+            links: HashMap::new(),
         }
     }
 
@@ -1711,7 +1742,123 @@ impl Prefixes {
 
 // --- slide patching ---------------------------------------------------------
 
+/// The part path each slide of `deck` is written to, in deck order, minting
+/// the paths of new slides as the writer does.
+fn final_slide_paths(package: &PptxPackage, deck: &DeckWrite) -> Vec<String> {
+    let mut number = next_slide_number(package);
+    deck.slides
+        .iter()
+        .map(|slide| match slide {
+            SlideWrite::Keep { part_path } | SlideWrite::Patch { part_path, .. } => {
+                part_path.clone()
+            }
+            SlideWrite::Add { .. } | SlideWrite::Clone { .. } => {
+                let path = format!("ppt/slides/slide{number}.xml");
+                number += 1;
+                path
+            }
+        })
+        .collect()
+}
+
+fn paragraph_links(paragraphs: &[ParagraphWrite]) -> impl Iterator<Item = &LinkWrite> {
+    paragraphs
+        .iter()
+        .flat_map(|paragraph| &paragraph.runs)
+        .filter_map(|run| run.link.as_ref())
+}
+
+fn shape_add_links(shape: &ShapeAdd) -> impl Iterator<Item = &LinkWrite> {
+    shape
+        .paragraphs
+        .iter()
+        .flat_map(|paragraphs| paragraph_links(paragraphs))
+}
+
+fn shape_write_links<'a>(shapes: &'a [ShapeWrite], links: &mut Vec<&'a LinkWrite>) {
+    for shape in shapes {
+        match shape {
+            ShapeWrite::Keep { .. } => {}
+            ShapeWrite::Patch { patch, .. } => {
+                for text in &patch.texts {
+                    links.extend(paragraph_links(&text.paragraphs));
+                }
+                shape_write_links(&patch.children, links);
+            }
+            ShapeWrite::Add(add) => links.extend(shape_add_links(add)),
+        }
+    }
+}
+
+/// The relationship of `part` each link target goes through, reusing one the
+/// part already has and adding the rest.
+fn link_relationships<'a>(
+    links: impl Iterator<Item = &'a LinkWrite>,
+    part: &str,
+    slide_paths: &[String],
+    sink: &mut PartSink<'_>,
+    budget: &mut ParseBudget<'_>,
+) -> Result<HashMap<LinkWrite, String>, PptxError> {
+    let mut ids = HashMap::new();
+    let relationships_path = slide_relationships_path(part);
+    for link in links {
+        if ids.contains_key(link) {
+            continue;
+        }
+        let (kind, target, external) = match link {
+            LinkWrite::Url(href) => (HYPERLINK_RELATIONSHIP_TYPE, href.clone(), true),
+            LinkWrite::Slide(index) => match slide_paths.get(*index) {
+                Some(path) => (SLIDE_RELATIONSHIP_TYPE, relative_target(part, path), false),
+                None => continue,
+            },
+            LinkWrite::Remove => continue,
+        };
+        let id = link_relationship(sink, &relationships_path, kind, &target, external, budget)?;
+        ids.insert(link.clone(), id);
+    }
+    Ok(ids)
+}
+
+fn link_relationship(
+    sink: &mut PartSink<'_>,
+    relationships_path: &str,
+    relationship_type: &str,
+    target: &str,
+    external: bool,
+    budget: &mut ParseBudget<'_>,
+) -> Result<String, PptxError> {
+    if let Some(bytes) = sink.current(relationships_path) {
+        let root = parse_xml(&bytes, relationships_path, budget)?;
+        let existing = root
+            .children_named("Relationship")
+            .find(|element| {
+                element.attribute("Type") == Some(relationship_type)
+                    && element.attribute("Target") == Some(target)
+                    && (element.attribute("TargetMode") == Some("External")) == external
+            })
+            .and_then(|element| element.attribute("Id"));
+        if let Some(id) = existing {
+            return Ok(id.to_owned());
+        }
+    }
+    let id = add_relationship(sink, relationships_path, relationship_type, target, budget)?;
+    if external {
+        let bytes = sink.current(relationships_path).unwrap_or_default();
+        let mut root = parse_xml(&bytes, relationships_path, budget)?;
+        for child in &mut root.children {
+            if let XmlNode::Element(element) = child
+                && element.attribute("Id") == Some(id.as_str())
+            {
+                element.set_attribute("TargetMode", "External");
+            }
+        }
+        sink.store(relationships_path, serialize_xml(&root));
+    }
+    Ok(id)
+}
+
 /// Resolves source ordinals with the original parser filter.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn patch_slide(
     root: &mut XmlElement,
@@ -1723,7 +1870,35 @@ fn patch_slide(
     sink: &mut PartSink<'_>,
     budget: &mut ParseBudget<'_>,
 ) -> Result<(), PptxError> {
-    let prefixes = Prefixes::from_root(root);
+    patch_linked_slide(
+        root,
+        shapes,
+        background,
+        theme,
+        part,
+        elements,
+        &[],
+        sink,
+        budget,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn patch_linked_slide(
+    root: &mut XmlElement,
+    shapes: &[ShapeWrite],
+    background: Option<&BackgroundWrite>,
+    theme: Option<&Theme>,
+    part: &str,
+    elements: ShapeElements,
+    slide_paths: &[String],
+    sink: &mut PartSink<'_>,
+    budget: &mut ParseBudget<'_>,
+) -> Result<(), PptxError> {
+    let mut prefixes = Prefixes::from_root(root);
+    let mut links = Vec::new();
+    shape_write_links(shapes, &mut links);
+    prefixes.links = link_relationships(links.into_iter(), part, slide_paths, sink, budget)?;
     if let Some(background) = background {
         let common = root
             .child_mut("cSld")
@@ -3004,6 +3179,7 @@ struct RunSegment<'a> {
     line_break: bool,
     text: &'a str,
     properties: &'a RunProperties,
+    link: Option<&'a LinkWrite>,
 }
 
 fn run_segments(runs: &[RunWrite]) -> Vec<RunSegment<'_>> {
@@ -3015,6 +3191,7 @@ fn run_segments(runs: &[RunWrite]) -> Vec<RunSegment<'_>> {
                     line_break: true,
                     text: "",
                     properties: &run.properties,
+                    link: None,
                 });
             }
             if !piece.is_empty() {
@@ -3022,6 +3199,7 @@ fn run_segments(runs: &[RunWrite]) -> Vec<RunSegment<'_>> {
                     line_break: false,
                     text: piece,
                     properties: &run.properties,
+                    link: run.link.as_ref(),
                 });
             }
         }
@@ -3029,8 +3207,68 @@ fn run_segments(runs: &[RunWrite]) -> Vec<RunSegment<'_>> {
     segments
 }
 
+/// Whether the source run properties already carry the link the segment asks for.
+fn link_matches(
+    source: Option<&XmlElement>,
+    link: Option<&LinkWrite>,
+    prefixes: &Prefixes,
+) -> bool {
+    let current = source.and_then(|properties| properties.child("hlinkClick"));
+    match link {
+        None => true,
+        Some(LinkWrite::Remove) => current.is_none(),
+        Some(link) => {
+            let slide = matches!(link, LinkWrite::Slide(_));
+            current
+                .zip(prefixes.links.get(link))
+                .is_some_and(|(element, id)| {
+                    element.attribute(&prefixes.relationship("id")) == Some(id.as_str())
+                        && (element.attribute("action") == Some(SLIDE_JUMP_ACTION)) == slide
+                })
+        }
+    }
+}
+
+/// Writes the segment's link onto run properties; a target the part cannot
+/// reach removes the link.
+fn apply_link(base: &mut XmlElement, link: Option<&LinkWrite>, prefixes: &Prefixes) {
+    let Some(link) = link else {
+        return;
+    };
+    let position = base.children.iter().position(
+        |child| matches!(child, XmlNode::Element(element) if element.local_name() == "hlinkClick"),
+    );
+    base.children.retain(
+        |child| !matches!(child, XmlNode::Element(element) if element.local_name() == "hlinkClick"),
+    );
+    let Some(id) = prefixes.links.get(link) else {
+        return;
+    };
+    let mut element = XmlElement::new(prefixes.drawing("hlinkClick"))
+        .with_attribute(prefixes.relationship("id"), id.clone());
+    if matches!(link, LinkWrite::Slide(_)) {
+        element.set_attribute("action", SLIDE_JUMP_ACTION);
+    }
+    let position = position.unwrap_or_else(|| {
+        base.children
+            .iter()
+            .position(|child| {
+                matches!(child, XmlNode::Element(element)
+                    if matches!(element.local_name(), "hlinkMouseOver" | "rtl" | "extLst"))
+            })
+            .unwrap_or(base.children.len())
+    });
+    base.children
+        .insert(position.min(base.children.len()), XmlNode::Element(element));
+}
+
 /// Matches text and modeled styling against a source run.
-fn segment_matches(element: &XmlElement, segment: &RunSegment<'_>, theme: Option<&Theme>) -> bool {
+fn segment_matches(
+    element: &XmlElement,
+    segment: &RunSegment<'_>,
+    theme: Option<&Theme>,
+    prefixes: &Prefixes,
+) -> bool {
     if element.local_name() == "br" {
         return segment.line_break;
     }
@@ -3062,6 +3300,9 @@ fn segment_matches(element: &XmlElement, segment: &RunSegment<'_>, theme: Option
             .is_none_or(|ea| source.east_asian_font_family.as_ref() == Some(ea))
         && resolve_color_value_to_hex_with_theme(source.color.as_ref(), theme)
             == resolve_color_value_to_hex_with_theme(target.color.as_ref(), theme)
+        && resolve_color_value_to_hex_with_theme(source.highlight.as_ref(), theme)
+            == resolve_color_value_to_hex_with_theme(target.highlight.as_ref(), theme)
+        && link_matches(element.child("rPr"), segment.link, prefixes)
 }
 
 fn build_paragraph(
@@ -3097,10 +3338,10 @@ fn build_paragraph(
     let mut back = 0;
     while front < source_runs.len()
         && front < segments.len()
-        && segment_matches(&source_runs[front], &segments[front], theme)
+        && segment_matches(&source_runs[front], &segments[front], theme, prefixes)
     {
         let steals = front + 1 < source_runs.len() - back
-            && segment_matches(&source_runs[front + 1], &segments[front], theme)
+            && segment_matches(&source_runs[front + 1], &segments[front], theme, prefixes)
             && source_span_len(&source_runs, front + 1..source_runs.len() - back)
                 > target_span_len(&segments, front + 1..segments.len() - back);
         if steals {
@@ -3114,12 +3355,13 @@ fn build_paragraph(
             &source_runs[source_runs.len() - 1 - back],
             &segments[segments.len() - 1 - back],
             theme,
+            prefixes,
         )
     {
         let src = source_runs.len() - 1 - back;
         let seg = segments.len() - 1 - back;
         let steals = src > front
-            && segment_matches(&source_runs[src - 1], &segments[seg], theme)
+            && segment_matches(&source_runs[src - 1], &segments[seg], theme, prefixes)
             && source_span_len(&source_runs, front..src) > target_span_len(&segments, front..seg);
         if steals {
             break;
@@ -3522,9 +3764,23 @@ fn segment_properties(
         Some(template) => {
             let mut base = template.clone();
             apply_run_properties(&mut base, segment.properties, theme, prefixes);
+            apply_link(&mut base, segment.link, prefixes);
             Some(base)
         }
-        None => run_properties_element(segment.properties, prefixes),
+        None => {
+            let base = run_properties_element(segment.properties, prefixes);
+            match segment
+                .link
+                .filter(|link| prefixes.links.contains_key(*link))
+            {
+                Some(link) => {
+                    let mut base = base.unwrap_or_else(|| XmlElement::new(prefixes.drawing("rPr")));
+                    apply_link(&mut base, Some(link), prefixes);
+                    Some(base)
+                }
+                None => base,
+            }
+        }
     }
 }
 
@@ -3569,6 +3825,28 @@ fn field_element(
         XmlElement::new(prefixes.drawing("t")).with_text(segment.text),
     ));
     element
+}
+
+/// What follows `a:highlight` in `a:rPr`.
+const POST_HIGHLIGHT_ELEMENTS: [&str; 12] = [
+    "uLnTx",
+    "uLn",
+    "uFillTx",
+    "uFill",
+    "latin",
+    "ea",
+    "cs",
+    "sym",
+    "hlinkClick",
+    "hlinkMouseOver",
+    "rtl",
+    "extLst",
+];
+
+fn highlight_element(color: Option<&ColorValue>, prefixes: &Prefixes) -> Option<XmlElement> {
+    color
+        .and_then(|color| color_element(color, prefixes))
+        .map(|color| XmlElement::new(prefixes.drawing("highlight")).with_child(color))
 }
 
 const POST_LATIN_ELEMENTS: [&str; 7] = [
@@ -3705,6 +3983,29 @@ fn apply_run_properties(
             XmlNode::Element(XmlElement::new(prefixes.drawing("solidFill")).with_child(color)),
         );
     }
+    let authored_highlight = parse_run_properties(Some(base)).highlight;
+    let keeps_highlight = authored_highlight == properties.highlight
+        || is_flattened_colour_snapshot(
+            authored_highlight.as_ref(),
+            properties.highlight.as_ref(),
+            theme,
+        );
+    if !keeps_highlight {
+        base.children.retain(|child| {
+            !matches!(child, XmlNode::Element(element) if element.local_name() == "highlight")
+        });
+        if let Some(element) = highlight_element(properties.highlight.as_ref(), prefixes) {
+            let position = base
+                .children
+                .iter()
+                .position(|child| {
+                    matches!(child, XmlNode::Element(element)
+                        if POST_HIGHLIGHT_ELEMENTS.contains(&element.local_name()))
+                })
+                .unwrap_or(base.children.len());
+            base.children.insert(position, XmlNode::Element(element));
+        }
+    }
     if let Some(family) = &properties.font_family {
         set_typeface_child(base, "latin", family, &POST_LATIN_ELEMENTS, prefixes);
     } else {
@@ -3761,7 +4062,15 @@ fn apply_paragraph_properties(
     write: &ParagraphWrite,
     prefixes: &Prefixes,
 ) {
-    let needs_properties = write.alignment.is_some() || write.level > 0 || write.bullet.is_some();
+    let needs_properties = write.alignment.is_some()
+        || write.level > 0
+        || write.bullet.is_some()
+        || write.bullet_font.is_some()
+        || write.margin_left.is_some()
+        || write.indent.is_some()
+        || write.line_spacing.is_some()
+        || write.space_before.is_some()
+        || write.space_after.is_some();
     if paragraph.child_mut("pPr").is_none() {
         if !needs_properties {
             return;
@@ -3783,11 +4092,48 @@ fn apply_paragraph_properties(
     } else {
         properties.attributes.remove("lvl");
     }
+    if let Some(margin) = write.margin_left {
+        properties.set_attribute("marL", margin.to_string());
+    }
+    if let Some(indent) = write.indent {
+        properties.set_attribute("indent", indent.to_string());
+    }
+    for (name, spacing) in [
+        ("lnSpc", write.line_spacing),
+        ("spcBef", write.space_before),
+        ("spcAft", write.space_after),
+    ] {
+        if let Some(spacing) = spacing {
+            let value = match spacing {
+                LineSpacing::Percent { value } => XmlElement::new(prefixes.drawing("spcPct"))
+                    .with_attribute("val", format!("{}", (value * 100_000.0).round() as i64)),
+                LineSpacing::Points { value } => XmlElement::new(prefixes.drawing("spcPts"))
+                    .with_attribute("val", format!("{}", (value * 100.0).round() as i64)),
+            };
+            set_paragraph_child(
+                properties,
+                &[name],
+                XmlElement::new(prefixes.drawing(name)).with_child(value),
+            );
+        }
+    }
+    if let Some(font) = &write.bullet_font {
+        let element = match font {
+            BulletFont::FollowText => XmlElement::new(prefixes.drawing("buFontTx")),
+            BulletFont::Typeface(typeface) => XmlElement::new(prefixes.drawing("buFont"))
+                .with_attribute("typeface", typeface.clone()),
+        };
+        set_paragraph_child(properties, &["buFontTx", "buFont"], element);
+    }
+    let markers: &[&str] = if write.bullet.is_some() {
+        &["buNone", "buChar", "buAutoNum", "buBlip"]
+    } else {
+        &["buNone", "buChar", "buAutoNum"]
+    };
     properties.children.retain(|child| {
         !matches!(
             child,
-            XmlNode::Element(element)
-                if matches!(element.local_name(), "buNone" | "buChar" | "buAutoNum")
+            XmlNode::Element(element) if markers.contains(&element.local_name())
         )
     });
     let bullet = match &write.bullet {
@@ -3825,6 +4171,51 @@ fn apply_paragraph_properties(
             .children
             .insert(position, XmlNode::Element(bullet));
     }
+}
+
+/// `a:pPr` children in schema order.
+const PARAGRAPH_CHILDREN: [&str; 17] = [
+    "lnSpc",
+    "spcBef",
+    "spcAft",
+    "buClrTx",
+    "buClr",
+    "buSzTx",
+    "buSzPct",
+    "buSzPts",
+    "buFontTx",
+    "buFont",
+    "buNone",
+    "buAutoNum",
+    "buChar",
+    "buBlip",
+    "tabLst",
+    "defRPr",
+    "extLst",
+];
+
+/// Replaces the `a:pPr` children named `names` with `element`, in schema order.
+fn set_paragraph_child(properties: &mut XmlElement, names: &[&str], element: XmlElement) {
+    properties.children.retain(|child| {
+        !matches!(child, XmlNode::Element(existing) if names.contains(&existing.local_name()))
+    });
+    let rank = |name: &str| {
+        PARAGRAPH_CHILDREN
+            .iter()
+            .position(|candidate| *candidate == name)
+    };
+    let own = rank(element.local_name()).unwrap_or(PARAGRAPH_CHILDREN.len());
+    let position = properties
+        .children
+        .iter()
+        .position(|child| {
+            matches!(child, XmlNode::Element(existing)
+                if rank(existing.local_name()).is_none_or(|other| other > own))
+        })
+        .unwrap_or(properties.children.len());
+    properties
+        .children
+        .insert(position, XmlNode::Element(element));
 }
 
 fn run_properties_element(properties: &RunProperties, prefixes: &Prefixes) -> Option<XmlElement> {
@@ -3877,6 +4268,10 @@ fn run_properties_element(properties: &RunProperties, prefixes: &Prefixes) -> Op
     {
         element =
             element.with_child(XmlElement::new(prefixes.drawing("solidFill")).with_child(color));
+        present = true;
+    }
+    if let Some(highlight) = highlight_element(properties.highlight.as_ref(), prefixes) {
+        element = element.with_child(highlight);
         present = true;
     }
     if let Some(family) = &properties.font_family {
@@ -4235,11 +4630,13 @@ fn picture_shape_element(
         .with_child(properties))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn slide_xml(
     name: Option<&str>,
     shapes: &[ShapeAdd],
     background: Option<&ShapeFill>,
     part: &str,
+    slide_paths: &[String],
     sink: &mut PartSink<'_>,
     budget: &mut ParseBudget<'_>,
 ) -> Result<Vec<u8>, PptxError> {
@@ -4247,11 +4644,19 @@ fn slide_xml(
         .with_attribute("xmlns:a", DRAWINGML_NS)
         .with_attribute("xmlns:r", OFFICE_RELATIONSHIPS_NS)
         .with_attribute("xmlns:p", PRESENTATIONML_NS);
-    let prefixes = Prefixes {
+    let mut prefixes = Prefixes {
         drawing: "a".to_owned(),
         presentation: "p".to_owned(),
         relationship: "r".to_owned(),
+        links: HashMap::new(),
     };
+    prefixes.links = link_relationships(
+        shapes.iter().flat_map(shape_add_links),
+        part,
+        slide_paths,
+        sink,
+        budget,
+    )?;
     let group_transform = XmlElement::new(prefixes.drawing("xfrm"))
         .with_child(
             XmlElement::new(prefixes.drawing("off"))
@@ -4356,6 +4761,12 @@ mod tests {
             inset_right: None,
             inset_bottom: None,
             paragraphs: Some(vec![ParagraphWrite {
+                bullet_font: None,
+                margin_left: None,
+                indent: None,
+                line_spacing: None,
+                space_before: None,
+                space_after: None,
                 source_paragraphs: Vec::new(),
                 source_index: None,
                 preserved_xml: None,
@@ -4365,6 +4776,7 @@ mod tests {
                 level: 0,
                 bullet: None,
                 runs: vec![RunWrite {
+                    link: None,
                     text: "Ellipse label".to_owned(),
                     properties: RunProperties::default(),
                 }],
@@ -4775,6 +5187,7 @@ mod tests {
             &[],
             Some(&fill),
             "ppt/slides/slide9.xml",
+            &[],
             &mut sink,
             &mut budget,
         )
@@ -4921,6 +5334,12 @@ mod tests {
         let mut root = parse_xml(xml, "ppt/slides/slide1.xml", &mut budget).unwrap();
         let prefixes = Prefixes::from_root(&mut root);
         let write = ParagraphWrite {
+            bullet_font: None,
+            margin_left: None,
+            indent: None,
+            line_spacing: None,
+            space_before: None,
+            space_after: None,
             source_paragraphs: Vec::new(),
             source_index: Some(0),
             preserved_xml: None,
@@ -4932,6 +5351,7 @@ mod tests {
             runs: runs
                 .iter()
                 .map(|(text, properties)| RunWrite {
+                    link: None,
                     text: (*text).to_owned(),
                     properties: properties.clone(),
                 })
@@ -5044,6 +5464,10 @@ mod tests {
                 "39.8%",
                 RunProperties {
                     font_family: Some(family.to_owned()),
+                    highlight: Some(ColorValue {
+                        rgb: Some("FFFF00".to_owned()),
+                        ..ColorValue::default()
+                    }),
                     ..RunProperties::default()
                 },
             ),

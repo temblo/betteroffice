@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use ooxml_drawingml::{ShapeFill, ShapeOutline};
-use pptx_parse::{BlipEffect, GraphicFrameData, Placeholder};
+use pptx_parse::{BlipEffect, BulletFont, GraphicFrameData, LineSpacing, Placeholder};
 
 pub use pptx_parse::{CommentFlavor, TextCaps};
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,9 @@ pub struct TextStyle {
     pub kern_pt: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caps: Option<TextCaps>,
+    /// `a:rPr/a:highlight` as `#RRGGBB`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highlight: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -70,6 +73,22 @@ pub struct TextStylePatch {
     pub spacing_pt: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseline_pct: Option<f64>,
+    /// `#RRGGBB`; `null` removes the highlight.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub highlight: Option<Option<String>>,
+}
+
+/// A field that may be absent, `null` or a value: `Some(None)` is `null`.
+pub(crate) fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -77,6 +96,106 @@ pub struct TextStylePatch {
 pub struct TextRunSnapshot {
     pub text: String,
     pub style: TextStyle,
+    /// The run's own hyperlink; absent keeps what the source file declares.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<RunLink>,
+}
+
+/// A hyperlink edited onto a run: an address, a slide of the deck, or none,
+/// which removes the link the source file declares.
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum RunLink {
+    Url { href: String },
+    Slide { slide_id: String },
+    None,
+}
+
+/// The target a link edit sets.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum HyperlinkTarget {
+    Url { href: String },
+    Slide { slide_id: String },
+}
+
+impl From<HyperlinkTarget> for RunLink {
+    fn from(target: HyperlinkTarget) -> Self {
+        match target {
+            HyperlinkTarget::Url { href } => Self::Url { href },
+            HyperlinkTarget::Slide { slide_id } => Self::Slide { slide_id },
+        }
+    }
+}
+
+/// A character list marker and the typeface it is drawn in; without one it
+/// follows the text's font.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ListBullet {
+    #[serde(rename = "char")]
+    pub character: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+}
+
+/// An automatically numbered list: an `a:buAutoNum` scheme and its first number.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ListNumbering {
+    pub scheme: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_at: Option<u32>,
+}
+
+/// Line spacing as a multiple of single spacing, or exactly so many points.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub enum LineSpacingValue {
+    Multiple(f64),
+    Points(f64),
+}
+
+/// Paragraph properties set on every paragraph a range touches; absent fields
+/// stay as they are. `bullet` and `numbering` both set the list marker, so at
+/// most one of them is given, and `null` removes it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ParagraphPropertiesPatch {
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub bullet: Option<Option<ListBullet>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub numbering: Option<Option<ListNumbering>>,
+    /// The list level, 0 to 8.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u32>,
+    /// Moves each paragraph this many levels, staying within 0 to 8.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level_delta: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_spacing: Option<LineSpacingValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_before_pt: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_after_pt: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -90,7 +209,70 @@ pub struct ParagraphSnapshot {
     pub alignment: Option<String>,
     pub level: u32,
     pub bullet_json: Option<String>,
+    /// The typeface the list marker is drawn in, when an edit set it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bullet_font: Option<BulletFont>,
+    /// `a:pPr@marL` in EMU, when an edit set it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margin_left: Option<i64>,
+    /// `a:pPr@indent` in EMU, when an edit set it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indent: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_spacing: Option<LineSpacing>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_before: Option<LineSpacing>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_after: Option<LineSpacing>,
     pub runs: Vec<TextRunSnapshot>,
+}
+
+impl ParagraphSnapshot {
+    /// What edits set on the paragraph over the inherited properties.
+    pub fn overrides(&self) -> ParagraphOverrides {
+        ParagraphOverrides {
+            bullet_font: self.bullet_font.clone(),
+            margin_left: self.margin_left,
+            indent: self.indent,
+            line_spacing: self.line_spacing,
+            space_before: self.space_before,
+            space_after: self.space_after,
+        }
+    }
+}
+
+/// Paragraph properties an edit set, laid over the cascade and the source file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ParagraphOverrides {
+    pub bullet_font: Option<BulletFont>,
+    pub margin_left: Option<i64>,
+    pub indent: Option<i64>,
+    pub line_spacing: Option<LineSpacing>,
+    pub space_before: Option<LineSpacing>,
+    pub space_after: Option<LineSpacing>,
+}
+
+impl ParagraphOverrides {
+    pub fn apply(&self, properties: &mut pptx_parse::ParagraphProperties) {
+        if self.bullet_font.is_some() {
+            properties.bullet_font.clone_from(&self.bullet_font);
+        }
+        if self.margin_left.is_some() {
+            properties.margin_left = self.margin_left;
+        }
+        if self.indent.is_some() {
+            properties.indent = self.indent;
+        }
+        if self.line_spacing.is_some() {
+            properties.line_spacing = self.line_spacing;
+        }
+        if self.space_before.is_some() {
+            properties.space_before = self.space_before;
+        }
+        if self.space_after.is_some() {
+            properties.space_after = self.space_after;
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

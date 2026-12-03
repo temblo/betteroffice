@@ -447,6 +447,7 @@ impl DeckSession {
                                         properties,
                                         Some(&theme),
                                     ),
+                                    link: None,
                                 });
                             }
                         }

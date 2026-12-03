@@ -24,6 +24,9 @@ pub(crate) fn paint_lines(
 ) -> Result<(), String> {
     for line in lines {
         for run in &line.runs {
+            paint_highlight(pixmap, run, line.baseline, transform, clip)?;
+        }
+        for run in &line.runs {
             paint_run(
                 pixmap,
                 resources,
@@ -37,6 +40,34 @@ pub(crate) fn paint_lines(
     }
     Ok(())
 }
+
+/// Fills the run's highlight from its ascent to its descent, as the canvas does.
+fn paint_highlight(
+    pixmap: &mut Pixmap,
+    run: &PositionedTextRun,
+    baseline: f32,
+    transform: Transform,
+    clip: Option<&Mask>,
+) -> Result<(), String> {
+    let Some(highlight) = &run.highlight else {
+        return Ok(());
+    };
+    let mut paint = Paint::default();
+    paint.set_color(parse_color(highlight)?);
+    let baseline = baseline - run.baseline_offset_px;
+    if let Some(rect) = Rect::from_xywh(
+        run.x,
+        baseline - run.font_size_px * HIGHLIGHT_ASCENT,
+        run.width,
+        run.font_size_px * (HIGHLIGHT_ASCENT + HIGHLIGHT_DESCENT),
+    ) {
+        pixmap.fill_rect(rect, &paint, transform, clip);
+    }
+    Ok(())
+}
+
+const HIGHLIGHT_ASCENT: f32 = 0.95;
+const HIGHLIGHT_DESCENT: f32 = 0.3;
 
 #[allow(clippy::too_many_arguments)]
 fn paint_run(
@@ -499,6 +530,7 @@ mod tests {
             underline: false,
             strike: None,
             color: "#000000".into(),
+            highlight: None,
             letter_spacing_px: 0.0,
             baseline_offset_px: 0.0,
             kerning: true,

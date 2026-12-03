@@ -48,12 +48,73 @@ impl DeckSession {
         Err(EditError::StoryNotFound(story_id.to_owned()))
     }
 
+    /// The story with each paragraph's effective properties and run styles: the
+    /// cascade under what the paragraph and its runs declare.
     pub fn story_formatting(
         &self,
         slide_id: &str,
         shape_id: &str,
         story_id: &str,
     ) -> EditResult<StorySnapshot> {
+        self.with_story_cascade(slide_id, shape_id, story_id, |cascade, theme| {
+            let mut story = self.story(story_id)?;
+            let story_id = story.id.clone();
+            for (index, paragraph) in story.paragraphs.iter_mut().enumerate() {
+                let mut properties = effective_paragraph(cascade, index, paragraph);
+                let strike = paragraph_strike(cascade, &story_id, paragraph);
+                if properties.default_run.is_some() || strike.is_some() {
+                    properties
+                        .default_run
+                        .get_or_insert_with(RunProperties::default)
+                        .strike = strike;
+                }
+                paragraph.alignment = paragraph.alignment.clone().or(properties.alignment);
+                paragraph.bullet_json = properties
+                    .bullet
+                    .as_ref()
+                    .and_then(|bullet| serde_json::to_string(bullet).ok());
+                paragraph.bullet_font = properties.bullet_font;
+                paragraph.margin_left = properties.margin_left;
+                paragraph.indent = properties.indent;
+                paragraph.line_spacing = properties.line_spacing;
+                paragraph.space_before = properties.space_before;
+                paragraph.space_after = properties.space_after;
+                if paragraph.runs.is_empty() {
+                    let end = [cascade.primary, cascade.layout, cascade.master]
+                        .into_iter()
+                        .flatten()
+                        .find_map(|body| body.paragraphs.get(index)?.end_properties.as_ref());
+                    if let Some(end) = end {
+                        merge_run_properties(
+                            properties
+                                .default_run
+                                .get_or_insert_with(RunProperties::default),
+                            end,
+                        );
+                    }
+                    paragraph.runs.push(TextRunSnapshot {
+                        text: String::new(),
+                        style: TextStyle::default(),
+                        link: None,
+                    });
+                }
+                for run in &mut paragraph.runs {
+                    run.style =
+                        inherited_text_style(&run.style, properties.default_run.as_ref(), theme);
+                }
+            }
+            Ok(story)
+        })
+    }
+
+    /// Runs `f` with the paragraph cascade of the story `story_id` of a shape.
+    pub(crate) fn with_story_cascade<R>(
+        &self,
+        slide_id: &str,
+        shape_id: &str,
+        story_id: &str,
+        f: impl FnOnce(&ParagraphCascade<'_>, &Theme) -> EditResult<R>,
+    ) -> EditResult<R> {
         let txn = self.doc.transact();
         let slide = slide_ref(&txn, slide_id)?;
         let source_path = map_string(&slide, &txn, "sourcePartPath");
@@ -99,43 +160,24 @@ impl DeckSession {
                 ..ParagraphCascade::default()
             };
         }
-        let mut story = self.story(story_id)?;
-        let story_id = story.id.clone();
-        for (index, paragraph) in story.paragraphs.iter_mut().enumerate() {
-            let mut properties = cascade.properties(index, paragraph.level, None);
-            let strike = paragraph_strike(&cascade, &story_id, paragraph);
-            if properties.default_run.is_some() || strike.is_some() {
-                properties
-                    .default_run
-                    .get_or_insert_with(RunProperties::default)
-                    .strike = strike;
-            }
-            paragraph.alignment = paragraph.alignment.clone().or(properties.alignment);
-            if paragraph.runs.is_empty() {
-                let end = [cascade.primary, cascade.layout, cascade.master]
-                    .into_iter()
-                    .flatten()
-                    .find_map(|body| body.paragraphs.get(index)?.end_properties.as_ref());
-                if let Some(end) = end {
-                    merge_run_properties(
-                        properties
-                            .default_run
-                            .get_or_insert_with(RunProperties::default),
-                        end,
-                    );
-                }
-                paragraph.runs.push(TextRunSnapshot {
-                    text: String::new(),
-                    style: TextStyle::default(),
-                });
-            }
-            for run in &mut paragraph.runs {
-                run.style =
-                    inherited_text_style(&run.style, properties.default_run.as_ref(), &theme);
-            }
-        }
-        Ok(story)
+        drop(txn);
+        f(&cascade, &theme)
     }
+}
+
+/// The paragraph's properties: the cascade, its own bullet, then what edits set on it.
+pub fn effective_paragraph(
+    cascade: &ParagraphCascade<'_>,
+    index: usize,
+    paragraph: &ParagraphSnapshot,
+) -> ParagraphProperties {
+    let authored = paragraph
+        .bullet_json
+        .as_deref()
+        .and_then(|json| serde_json::from_str::<Bullet>(json).ok());
+    let mut properties = cascade.properties(index, paragraph.level, authored.as_ref());
+    paragraph.overrides().apply(&mut properties);
+    properties
 }
 
 pub(crate) fn inherited_strikes(
@@ -266,6 +308,9 @@ fn inherited_text_style(
         spacing_pt: direct.spacing_pt.or(fallback.spacing_pt),
         baseline_pct: direct.baseline_pct.or(fallback.baseline_pct),
         caps: direct.caps.or(fallback.caps),
+        highlight: direct.highlight.clone().or_else(|| {
+            resolve_color_value_to_hex_with_theme(fallback.highlight.as_ref(), Some(theme))
+        }),
     }
 }
 
@@ -1035,8 +1080,8 @@ pub struct ParagraphCascade<'a> {
 }
 
 impl ParagraphCascade<'_> {
-    /// The effective properties of paragraph `index` at `level`. An `authored` numbered bullet
-    /// replaces the inherited bullet.
+    /// The effective properties of paragraph `index` at `level`. An `authored` bullet replaces
+    /// the inherited one.
     pub fn properties(
         &self,
         index: usize,
@@ -1094,7 +1139,7 @@ impl ParagraphCascade<'_> {
                     )
                 });
         }
-        if let Some(authored @ Bullet::AutoNumber { .. }) = authored {
+        if let Some(authored) = authored {
             properties.bullet = Some(authored.clone());
             if let Some(Bullet::AutoNumber {
                 restart, start_at, ..

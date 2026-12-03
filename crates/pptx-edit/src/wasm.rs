@@ -317,6 +317,18 @@ impl PptxDocument {
         self.inner.set_paragraph_alignment_json(args).map_err(to_js)
     }
 
+    #[wasm_bindgen(js_name = setParagraphPropertiesJson)]
+    pub fn set_paragraph_properties_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner
+            .set_paragraph_properties_json(args)
+            .map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setTextLinkJson)]
+    pub fn set_text_link_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_text_link_json(args).map_err(to_js)
+    }
+
     #[wasm_bindgen(js_name = addCommentJson)]
     pub fn add_comment_json(&self, args: &str) -> Result<String, JsValue> {
         self.inner.add_comment_json(args).map_err(to_js)

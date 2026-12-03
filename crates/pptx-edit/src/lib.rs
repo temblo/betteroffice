@@ -25,6 +25,7 @@ mod outline_gradients;
 #[cfg(test)]
 mod owner_lookup_tests;
 pub mod paragraph;
+mod paragraph_properties;
 mod peer;
 mod proposal_diff;
 mod proposals;
@@ -56,6 +57,7 @@ pub use deck::baseline_snapshot;
 pub use metafile::MetafileSvgCache;
 pub use model::*;
 pub use ooxml_drawingml::{ColorValue, GradientFill, GradientStop, ShapeFill};
+pub use paragraph_properties::AUTONUMBER_SCHEMES;
 #[doc(hidden)]
 pub use peer::{PeerError, PeerFont};
 pub use proposal_diff::*;
@@ -314,6 +316,7 @@ impl DeckSession {
             source_run_properties::SourceProperty::Caps,
             source_run_properties::SourceProperty::Strike,
             source_run_properties::SourceProperty::Color,
+            source_run_properties::SourceProperty::Highlight,
         ] {
             source_run_properties::import_source(&self, &mut import, property)?;
         }

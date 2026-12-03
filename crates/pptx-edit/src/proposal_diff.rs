@@ -731,6 +731,7 @@ fn diff_story(
                 paragraph.runs.push(TextRunSnapshot {
                     text: token.text.clone(),
                     style,
+                    link: None,
                 });
             }
         }
@@ -832,6 +833,7 @@ mod tests {
 
     fn runs(text: &str, bold: bool) -> Vec<TextRunSnapshot> {
         vec![TextRunSnapshot {
+            link: None,
             text: text.to_owned(),
             style: TextStyle {
                 bold: Some(bold),
