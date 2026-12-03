@@ -1097,6 +1097,26 @@ fn a_highlight_in_another_letter_case_is_no_change() {
     let application = session.apply_edits(&request).unwrap().unwrap();
     assert!(!application.applied);
     assert!(!application.receipts[0].changed);
+    session
+        .format_text(
+            &ctx(),
+            &ids.links,
+            0,
+            5,
+            &TextStylePatch {
+                highlight: Some(Some("#ffff00".into())),
+                ..TextStylePatch::default()
+            },
+        )
+        .unwrap();
+    let story = session.story(&ids.links).unwrap();
+    let highlights: Vec<_> = story.paragraphs[0]
+        .runs
+        .iter()
+        .map(|run| run.style.highlight.clone())
+        .collect();
+    assert_eq!(highlights[0].as_deref(), Some("#FFFF00"));
+    assert!(highlights.contains(&Some("#FFFF00".into())));
 }
 
 fn list_replicas(left_client: u64, right_client: u64) -> (DeckSession, DeckSession) {

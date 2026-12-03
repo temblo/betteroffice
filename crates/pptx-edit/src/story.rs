@@ -2134,7 +2134,7 @@ fn style_values(style: &TextStyle) -> [(&'static str, Any); 12] {
             style
                 .highlight
                 .as_deref()
-                .map(Any::from)
+                .map(|color| Any::from(color.to_ascii_uppercase()))
                 .unwrap_or(Any::Null),
         ),
     ]
@@ -2153,10 +2153,12 @@ fn patch_values(patch: &TextStylePatch) -> [(&'static str, Option<Any>); 10] {
         ("baseline", patch.baseline_pct.map(Any::Number)),
         (
             HIGHLIGHT,
-            patch
-                .highlight
-                .as_ref()
-                .map(|value| value.as_deref().map(Any::from).unwrap_or(Any::Null)),
+            patch.highlight.as_ref().map(|value| {
+                value
+                    .as_deref()
+                    .map(|color| Any::from(color.to_ascii_uppercase()))
+                    .unwrap_or(Any::Null)
+            }),
         ),
     ]
 }
