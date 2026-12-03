@@ -810,3 +810,42 @@ fn a_peer_update_with_junk_paragraph_values_is_refused() {
     assert!(session.apply_update_v1(&update).is_err());
     assert_eq!(session.story(&ids.links).unwrap(), before);
 }
+
+#[test]
+fn a_whole_story_range_reaches_every_paragraph() {
+    let source = deck();
+    let session = DeckSession::open(&source, 513).unwrap();
+    let ids = ids(&session);
+    let length = session.story(&ids.body).unwrap().length;
+    session
+        .set_paragraph_properties(
+            &ctx(),
+            &ids.body,
+            0,
+            length,
+            &ParagraphPropertiesPatch {
+                space_after_pt: Some(9.0),
+                ..ParagraphPropertiesPatch::default()
+            },
+        )
+        .unwrap();
+    assert!(
+        session
+            .story(&ids.body)
+            .unwrap()
+            .paragraphs
+            .iter()
+            .all(|paragraph| paragraph.space_after == Some(LineSpacing::Points { value: 9.0 }))
+    );
+    assert!(
+        session
+            .set_paragraph_properties(
+                &ctx(),
+                &ids.body,
+                0,
+                length + 1,
+                &ParagraphPropertiesPatch::default()
+            )
+            .is_err()
+    );
+}

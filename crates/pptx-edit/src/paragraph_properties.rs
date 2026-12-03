@@ -353,10 +353,10 @@ impl DeckSession {
     ) -> EditResult<Vec<KeyWrite>> {
         validate_paragraph_patch(patch)?;
         let story = self.story(story_id)?;
-        if start > end || end >= story.length {
+        if start > end || end > story.length {
             return Err(EditError::OutOfBounds {
-                index: end,
-                length: story.length.saturating_sub(1),
+                index: end.max(start),
+                length: story.length,
             });
         }
         let (slide_id, shape_id) = self.story_owner(story_id)?;
