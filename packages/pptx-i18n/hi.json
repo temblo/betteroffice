@@ -98,7 +98,15 @@
       "upArrow": "ऊपर का तीर",
       "downArrow": "नीचे का तीर",
       "chevron": "शेवरॉन"
-    }
+    },
+    "bulletList": "बुलेट",
+    "numberedList": "क्रमांकन",
+    "listLevel": "सूची स्तर",
+    "lineSpacing": "पंक्ति अंतर",
+    "spaceBefore": "अनुच्छेद से पहले स्थान",
+    "spaceAfter": "अनुच्छेद के बाद स्थान",
+    "highlight": "हाइलाइट",
+    "link": "लिंक"
   },
   "slides": {
     "panelLabel": "स्लाइड",
@@ -258,7 +266,9 @@
       "aborted": "कमांड चलने से पहले प्लगइन की कार्रवाई रद्द कर दी गई।",
       "clipboardUnavailable": "क्लिपबोर्ड का ऐक्सेस उपलब्ध नहीं है या अनुमति नहीं मिली।",
       "tableRequired": "पहले कर्सर को तालिका के किसी कक्ष में रखें।",
-      "lastSlide": "अंतिम स्लाइड हटाई नहीं जा सकती।"
+      "lastSlide": "अंतिम स्लाइड हटाई नहीं जा सकती।",
+      "listLevelBoundary": "अनुच्छेद उस दिशा में और आगे नहीं जा सकते।",
+      "rangeRequired": "टेक्स्ट चुनें, या कर्सर को किसी लिंक में रखें।"
     },
     "cut": "काटें",
     "copy": "कॉपी करें",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "बाईं ओर स्तंभ सम्मिलित करें",
     "insertColumnsRight": "दाईं ओर स्तंभ सम्मिलित करें",
     "deleteRows": "पंक्तियाँ हटाएँ",
-    "deleteColumns": "स्तंभ हटाएँ"
+    "deleteColumns": "स्तंभ हटाएँ",
+    "listNone": "कोई नहीं",
+    "bullets": {
+      "disc": "भरे हुए गोल बुलेट",
+      "circle": "खाली गोल बुलेट",
+      "square": "भरे हुए चौकोर बुलेट",
+      "hollowSquare": "खाली चौकोर बुलेट",
+      "arrow": "तीर बुलेट",
+      "dash": "डैश बुलेट"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "प्लगइन",

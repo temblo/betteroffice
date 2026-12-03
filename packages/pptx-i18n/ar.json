@@ -98,7 +98,15 @@
       "upArrow": "سهم إلى الأعلى",
       "downArrow": "سهم إلى الأسفل",
       "chevron": "شارة على شكل V"
-    }
+    },
+    "bulletList": "نقاط",
+    "numberedList": "ترقيم",
+    "listLevel": "مستوى القائمة",
+    "lineSpacing": "تباعد الأسطر",
+    "spaceBefore": "التباعد قبل الفقرة",
+    "spaceAfter": "التباعد بعد الفقرة",
+    "highlight": "تمييز",
+    "link": "رابط"
   },
   "slides": {
     "panelLabel": "الشرائح",
@@ -258,7 +266,9 @@
       "aborted": "تم إلغاء إجراء المكون الإضافي قبل تشغيل الأمر.",
       "clipboardUnavailable": "الوصول إلى الحافظة غير متاح أو تم رفضه.",
       "tableRequired": "ضع المؤشر في خلية جدول أولاً.",
-      "lastSlide": "لا يمكن حذف الشريحة الأخيرة."
+      "lastSlide": "لا يمكن حذف الشريحة الأخيرة.",
+      "listLevelBoundary": "لا يمكن نقل الفقرات أكثر في هذا الاتجاه.",
+      "rangeRequired": "حدد نصًا، أو ضع المؤشر داخل رابط."
     },
     "cut": "قص",
     "copy": "نسخ",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "إدراج أعمدة إلى اليسار",
     "insertColumnsRight": "إدراج أعمدة إلى اليمين",
     "deleteRows": "حذف صفوف",
-    "deleteColumns": "حذف أعمدة"
+    "deleteColumns": "حذف أعمدة",
+    "listNone": "بلا",
+    "bullets": {
+      "disc": "نقاط دائرية ممتلئة",
+      "circle": "نقاط دائرية مفرغة",
+      "square": "نقاط مربعة ممتلئة",
+      "hollowSquare": "نقاط مربعة مفرغة",
+      "arrow": "نقاط سهمية",
+      "dash": "نقاط شرطة"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "المكونات الإضافية",

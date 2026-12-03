@@ -902,6 +902,8 @@ function chainedIntent(intent: PresentationCommandIntent, seq: number): Presenta
     case 'replaceText': return { ...intent, payload: { ...intent.payload, at } };
     case 'formatText': return { ...intent, payload: { ...intent.payload, at } };
     case 'setParagraphAlignment': return { ...intent, payload: { ...intent.payload, at } };
+    case 'setParagraphProperties': return { ...intent, payload: { ...intent.payload, at } };
+    case 'setTextLink': return { ...intent, payload: { ...intent.payload, at } };
     case 'deleteBackward': return { ...intent, payload: { ...intent.payload, at } };
     case 'deleteForward': return { ...intent, payload: { ...intent.payload, at } };
     case 'paragraphBreak': return { ...intent, payload: { ...intent.payload, at } };
@@ -918,7 +920,7 @@ function chainedIntent(intent: PresentationCommandIntent, seq: number): Presenta
 function isTextMutation(intent: PresentationCommandIntent): boolean {
   if (intent.kind === 'collabPipe') return intent.payload.ops.some((op) => op.op === 'event' && op.event.type === 'message');
   return ['insertText', 'replaceText', 'deleteBackward', 'deleteForward', 'paragraphBreak', 'compositionCommit',
-    'formatText', 'setParagraphAlignment', 'undo', 'redo', 'moveShape', 'setShapeRect', 'insertSlide', 'insertTextBox', 'insertShape', 'insertPicture', 'applyEdits', 'registerFont', 'applyRemoteUpdate', 'invoke'].includes(intent.kind);
+    'formatText', 'setParagraphAlignment', 'setParagraphProperties', 'setTextLink', 'undo', 'redo', 'moveShape', 'setShapeRect', 'insertSlide', 'insertTextBox', 'insertShape', 'insertPicture', 'applyEdits', 'registerFont', 'applyRemoteUpdate', 'invoke'].includes(intent.kind);
 }
 
 function isLocalSelection(intent: PresentationCommandIntent): boolean {

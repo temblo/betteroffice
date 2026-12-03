@@ -98,7 +98,15 @@
       "upArrow": "上箭头",
       "downArrow": "下箭头",
       "chevron": "燕尾形"
-    }
+    },
+    "bulletList": "项目符号",
+    "numberedList": "编号",
+    "listLevel": "列表级别",
+    "lineSpacing": "行距",
+    "spaceBefore": "段前间距",
+    "spaceAfter": "段后间距",
+    "highlight": "突出显示",
+    "link": "链接"
   },
   "slides": {
     "panelLabel": "幻灯片",
@@ -258,7 +266,9 @@
       "aborted": "插件操作在命令运行前已取消。",
       "clipboardUnavailable": "无法访问剪贴板或访问已被拒绝。",
       "tableRequired": "请先将光标放在表格单元格中。",
-      "lastSlide": "无法删除最后一张幻灯片。"
+      "lastSlide": "无法删除最后一张幻灯片。",
+      "listLevelBoundary": "段落无法再向该方向移动。",
+      "rangeRequired": "请选择文本，或将光标置于链接中。"
     },
     "cut": "剪切",
     "copy": "复制",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "在左侧插入列",
     "insertColumnsRight": "在右侧插入列",
     "deleteRows": "删除行",
-    "deleteColumns": "删除列"
+    "deleteColumns": "删除列",
+    "listNone": "无",
+    "bullets": {
+      "disc": "实心圆形项目符号",
+      "circle": "空心圆形项目符号",
+      "square": "实心方形项目符号",
+      "hollowSquare": "空心方形项目符号",
+      "arrow": "箭头项目符号",
+      "dash": "短横线项目符号"
+    },
+    "pointsValue": "{points} 磅"
   },
   "plugins": {
     "toolbarGroup": "插件",

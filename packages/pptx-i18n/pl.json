@@ -98,7 +98,15 @@
       "upArrow": "Strzałka w górę",
       "downArrow": "Strzałka w dół",
       "chevron": "Szarfa"
-    }
+    },
+    "bulletList": "Punktory",
+    "numberedList": "Numerowanie",
+    "listLevel": "Poziom listy",
+    "lineSpacing": "Odstępy między wierszami",
+    "spaceBefore": "Odstęp przed akapitem",
+    "spaceAfter": "Odstęp po akapicie",
+    "highlight": "Wyróżnienie",
+    "link": "Link"
   },
   "slides": {
     "panelLabel": "Slajdy",
@@ -258,7 +266,9 @@
       "aborted": "Działanie wtyczki zostało anulowane przed wykonaniem polecenia.",
       "clipboardUnavailable": "Dostęp do schowka jest niedostępny lub został odrzucony.",
       "tableRequired": "Najpierw umieść kursor w komórce tabeli.",
-      "lastSlide": "Nie można usunąć ostatniego slajdu."
+      "lastSlide": "Nie można usunąć ostatniego slajdu.",
+      "listLevelBoundary": "Akapitów nie można przesunąć dalej w tym kierunku.",
+      "rangeRequired": "Zaznacz tekst lub umieść kursor w linku."
     },
     "cut": "Wytnij",
     "copy": "Kopiuj",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "Wstaw kolumny z lewej",
     "insertColumnsRight": "Wstaw kolumny z prawej",
     "deleteRows": "Usuń wiersze",
-    "deleteColumns": "Usuń kolumny"
+    "deleteColumns": "Usuń kolumny",
+    "listNone": "Brak",
+    "bullets": {
+      "disc": "Wypełnione okrągłe punktory",
+      "circle": "Puste okrągłe punktory",
+      "square": "Wypełnione kwadratowe punktory",
+      "hollowSquare": "Puste kwadratowe punktory",
+      "arrow": "Punktory strzałki",
+      "dash": "Punktory myślniki"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "Wtyczki",

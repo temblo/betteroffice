@@ -98,7 +98,15 @@
       "upArrow": "Flèche haut",
       "downArrow": "Flèche bas",
       "chevron": "Chevron"
-    }
+    },
+    "bulletList": "Puces",
+    "numberedList": "Numérotation",
+    "listLevel": "Niveau de liste",
+    "lineSpacing": "Interligne",
+    "spaceBefore": "Espacement avant le paragraphe",
+    "spaceAfter": "Espacement après le paragraphe",
+    "highlight": "Surligner",
+    "link": "Lien"
   },
   "slides": {
     "panelLabel": "Diapositives",
@@ -258,7 +266,9 @@
       "aborted": "L'action du plugin a été annulée avant l'exécution de la commande.",
       "clipboardUnavailable": "L’accès au presse-papiers est indisponible ou a été refusé.",
       "tableRequired": "Placez d’abord le curseur dans une cellule du tableau.",
-      "lastSlide": "Impossible de supprimer la dernière diapositive."
+      "lastSlide": "Impossible de supprimer la dernière diapositive.",
+      "listLevelBoundary": "Les paragraphes ne peuvent pas aller plus loin dans cette direction.",
+      "rangeRequired": "Sélectionnez du texte ou placez le curseur dans un lien."
     },
     "cut": "Couper",
     "copy": "Copier",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "Insérer des colonnes à gauche",
     "insertColumnsRight": "Insérer des colonnes à droite",
     "deleteRows": "Supprimer les lignes",
-    "deleteColumns": "Supprimer les colonnes"
+    "deleteColumns": "Supprimer les colonnes",
+    "listNone": "Aucune",
+    "bullets": {
+      "disc": "Puces rondes pleines",
+      "circle": "Puces rondes creuses",
+      "square": "Puces carrées pleines",
+      "hollowSquare": "Puces carrées creuses",
+      "arrow": "Puces flèches",
+      "dash": "Puces tirets"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "Plugins",

@@ -98,7 +98,15 @@
       "upArrow": "Seta para cima",
       "downArrow": "Seta para baixo",
       "chevron": "Divisa"
-    }
+    },
+    "bulletList": "Marcadores",
+    "numberedList": "Numeração",
+    "listLevel": "Nível da lista",
+    "lineSpacing": "Espaçamento entre linhas",
+    "spaceBefore": "Espaço antes do parágrafo",
+    "spaceAfter": "Espaço depois do parágrafo",
+    "highlight": "Realçar",
+    "link": "Link"
   },
   "slides": {
     "panelLabel": "Slides",
@@ -258,7 +266,9 @@
       "aborted": "A ação do plugin foi cancelada antes de o comando ser executado.",
       "clipboardUnavailable": "O acesso à área de transferência está indisponível ou foi negado.",
       "tableRequired": "Primeiro, posicione o cursor em uma célula da tabela.",
-      "lastSlide": "Não é possível excluir o último slide."
+      "lastSlide": "Não é possível excluir o último slide.",
+      "listLevelBoundary": "Os parágrafos não podem se mover mais nessa direção.",
+      "rangeRequired": "Selecione um texto ou coloque o cursor em um link."
     },
     "cut": "Recortar",
     "copy": "Copiar",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "Inserir colunas à esquerda",
     "insertColumnsRight": "Inserir colunas à direita",
     "deleteRows": "Excluir linhas",
-    "deleteColumns": "Excluir colunas"
+    "deleteColumns": "Excluir colunas",
+    "listNone": "Nenhum",
+    "bullets": {
+      "disc": "Marcadores redondos preenchidos",
+      "circle": "Marcadores redondos vazados",
+      "square": "Marcadores quadrados preenchidos",
+      "hollowSquare": "Marcadores quadrados vazados",
+      "arrow": "Marcadores de seta",
+      "dash": "Marcadores de traço"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "Plugins",

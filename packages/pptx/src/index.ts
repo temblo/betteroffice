@@ -119,6 +119,7 @@ export type {
 } from './edits';
 export type {
   BlipEffect,
+  BulletFont,
   CaretStop,
   ColorTransform,
   ColorValue,
@@ -131,6 +132,7 @@ export type {
   HistoryProfile,
   HistoryResult,
   HitTestResult,
+  HyperlinkTarget,
   ImageEffect,
   ImageCrop,
   ImagePrimitive,
@@ -138,7 +140,9 @@ export type {
   LayoutProfile,
   Paint,
   ParagraphAlignment,
+  ParagraphPropertiesPatch,
   ParagraphSnapshot,
+  ParagraphSpacing,
   PictureDraft,
   PlaceholderPrimitive,
   PositionedGlyph,
@@ -192,6 +196,7 @@ export type {
   TextInsets,
   TextReceipt,
   TextParagraphDraft,
+  TextRunLink,
   TextRunSnapshot,
   TextStyle,
   TextStylePatch,

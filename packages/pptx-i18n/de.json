@@ -98,7 +98,15 @@
       "upArrow": "Pfeil nach oben",
       "downArrow": "Pfeil nach unten",
       "chevron": "Chevron"
-    }
+    },
+    "bulletList": "Aufzählungszeichen",
+    "numberedList": "Nummerierung",
+    "listLevel": "Listenebene",
+    "lineSpacing": "Zeilenabstand",
+    "spaceBefore": "Abstand vor Absatz",
+    "spaceAfter": "Abstand nach Absatz",
+    "highlight": "Hervorheben",
+    "link": "Link"
   },
   "slides": {
     "panelLabel": "Folien",
@@ -258,7 +266,9 @@
       "aborted": "Die Plugin-Aktion wurde abgebrochen, bevor der Befehl ausgeführt wurde.",
       "clipboardUnavailable": "Der Zugriff auf die Zwischenablage ist nicht verfügbar oder wurde verweigert.",
       "tableRequired": "Setzen Sie den Cursor zuerst in eine Tabellenzelle.",
-      "lastSlide": "Die letzte Folie kann nicht gelöscht werden."
+      "lastSlide": "Die letzte Folie kann nicht gelöscht werden.",
+      "listLevelBoundary": "Die Absätze können nicht weiter in diese Richtung verschoben werden.",
+      "rangeRequired": "Markieren Sie Text, oder setzen Sie den Cursor in einen Link."
     },
     "cut": "Ausschneiden",
     "copy": "Kopieren",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "Spalten links einfügen",
     "insertColumnsRight": "Spalten rechts einfügen",
     "deleteRows": "Zeilen löschen",
-    "deleteColumns": "Spalten löschen"
+    "deleteColumns": "Spalten löschen",
+    "listNone": "Keine",
+    "bullets": {
+      "disc": "Ausgefüllte runde Aufzählungszeichen",
+      "circle": "Leere runde Aufzählungszeichen",
+      "square": "Ausgefüllte quadratische Aufzählungszeichen",
+      "hollowSquare": "Leere quadratische Aufzählungszeichen",
+      "arrow": "Pfeil-Aufzählungszeichen",
+      "dash": "Strich-Aufzählungszeichen"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "Plugins",

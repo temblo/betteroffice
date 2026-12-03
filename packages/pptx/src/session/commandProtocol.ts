@@ -6,7 +6,7 @@ import type { SessionFailure } from '../../../../shared/office-session/types';
 import type { PresentationHandle } from '../wasm/loader';
 import type { PptxPngOptions, PptxPngTarget } from '../wasm/pngOptions';
 import type { PptxEditRequest, PptxEditResult, PptxReadRequest, PptxReadResult, PptxStoryTarget } from '../edits';
-import type { DeckSnapshot, ParagraphAlignment, ShapeRect, ShapeDraft, PresetShapeDraft, ShapeReceipt, SlideDisplayList, TextStyle, TextStyleSnapshot } from '../types';
+import type { DeckSnapshot, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, ShapeRect, ShapeDraft, PresetShapeDraft, ShapeReceipt, SlideDisplayList, TextStyle, TextStyleSnapshot } from '../types';
 import type {
   PresentationSessionOpenOptions, PresentationSlideLayoutSummary, PresentationSlideSummary, PresentationWireFrame,
 } from './methods';
@@ -126,6 +126,9 @@ export type PresentationCommandPayloads = {
   formatText: PresentationCommandTextInput & { patch: TextStyle; toggle?: 'bold' | 'italic' | 'underline' | 'strikethrough';
     fontSizeStep?: { direction: 'increase' | 'decrease'; sizes: readonly number[] } };
   setParagraphAlignment: PresentationCommandTextInput & { alignment: ParagraphAlignment | null };
+  setParagraphProperties: PresentationCommandTextInput & { properties: ParagraphPropertiesPatch };
+  /** At a caret inside a link, edits that link's whole extent. */
+  setTextLink: PresentationCommandTextInput & { link: HyperlinkTarget | null };
   deleteBackward: PresentationCommandTextInput & { unit: 'codePoint'; count?: number };
   deleteForward: PresentationCommandTextInput & { unit: 'codePoint'; count?: number };
   paragraphBreak: PresentationCommandTextInput;
@@ -157,7 +160,8 @@ export const PRESENTATION_COMMAND_ADMISSION = Object.freeze({
   insertSlide: 'local-write', insertTextBox: 'local-write', insertShape: 'local-write', insertPicture: 'local-write',
   moveShape: 'local-write', setShapeRect: 'local-write', undo: 'local-write', redo: 'local-write',
   insertText: 'local-write', replaceText: 'local-write', formatText: 'local-write',
-  setParagraphAlignment: 'local-write', deleteBackward: 'local-write', deleteForward: 'local-write',
+  setParagraphAlignment: 'local-write', setParagraphProperties: 'local-write', setTextLink: 'local-write',
+  deleteBackward: 'local-write', deleteForward: 'local-write',
   paragraphBreak: 'local-write', compositionStart: 'local-write', compositionCommit: 'local-write',
   activateSlide: 'view', selectObject: 'view', moveSelection: 'view', selectAtPoint: 'view',
   setSelection: 'view', compositionEnd: 'view', setReadOnly: 'mode',
@@ -211,12 +215,32 @@ export interface PresentationCommandOutcome {
   committed: boolean;
 }
 
+/** A list marker as a toolbar shows it. */
+export type PresentationCommandListState =
+  | { kind: 'none' }
+  | { kind: 'bullet'; char: string; font: string | null }
+  | { kind: 'number'; scheme: string; startAt: number };
+
+/** The selected paragraphs' lists and spacing; a `null` field differs across them. */
+export interface PresentationCommandParagraphState {
+  list: PresentationCommandListState | null;
+  /** The lowest and highest list level selected. */
+  levels: { min: number; max: number };
+  lineSpacing: { multiple: number } | { points: number } | null;
+  /** Points; `null` when mixed or a percentage of the font size. */
+  spaceBefore: number | null;
+  spaceAfter: number | null;
+}
+
 export interface PresentationCommandToolbarContext {
   target: PptxStoryTarget | null;
   textContext?: 'caret' | 'range' | 'shape' | null;
   storedMarks: TextStyle;
   formatting: TextStyleSnapshot | null;
   alignment: ParagraphAlignment | null;
+  paragraph?: PresentationCommandParagraphState | null;
+  /** The link of the selected text, the file's included; `mixed` when it differs. */
+  link?: HyperlinkTarget | 'mixed' | null;
   hyperlink: { url: string } | null;
   table: { shapeId: string; row: number; column: number } | null;
   canEditText: boolean;

@@ -98,7 +98,15 @@
       "upArrow": "Yukarı ok",
       "downArrow": "Aşağı ok",
       "chevron": "Köşeli çift ayraç"
-    }
+    },
+    "bulletList": "Madde işaretleri",
+    "numberedList": "Numaralandırma",
+    "listLevel": "Liste düzeyi",
+    "lineSpacing": "Satır aralığı",
+    "spaceBefore": "Paragraf öncesi boşluk",
+    "spaceAfter": "Paragraf sonrası boşluk",
+    "highlight": "Vurgula",
+    "link": "Bağlantı"
   },
   "slides": {
     "panelLabel": "Slaytlar",
@@ -258,7 +266,9 @@
       "aborted": "Eklenti eylemi komut çalışmadan önce iptal edildi.",
       "clipboardUnavailable": "Pano erişimi kullanılamıyor veya reddedildi.",
       "tableRequired": "Önce imleci bir tablo hücresine yerleştirin.",
-      "lastSlide": "Son slayt silinemez."
+      "lastSlide": "Son slayt silinemez.",
+      "listLevelBoundary": "Paragraflar bu yönde daha fazla hareket edemez.",
+      "rangeRequired": "Metin seçin veya imleci bir bağlantının içine yerleştirin."
     },
     "cut": "Kes",
     "copy": "Kopyala",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "Sola sütun ekle",
     "insertColumnsRight": "Sağa sütun ekle",
     "deleteRows": "Satırları sil",
-    "deleteColumns": "Sütunları sil"
+    "deleteColumns": "Sütunları sil",
+    "listNone": "Yok",
+    "bullets": {
+      "disc": "Dolu yuvarlak madde işaretleri",
+      "circle": "Boş yuvarlak madde işaretleri",
+      "square": "Dolu kare madde işaretleri",
+      "hollowSquare": "Boş kare madde işaretleri",
+      "arrow": "Ok madde işaretleri",
+      "dash": "Tire madde işaretleri"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "Eklentiler",

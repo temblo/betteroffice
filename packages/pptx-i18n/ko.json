@@ -98,7 +98,15 @@
       "upArrow": "위쪽 화살표",
       "downArrow": "아래쪽 화살표",
       "chevron": "갈매기형 수장"
-    }
+    },
+    "bulletList": "글머리 기호",
+    "numberedList": "번호 매기기",
+    "listLevel": "목록 수준",
+    "lineSpacing": "줄 간격",
+    "spaceBefore": "문단 앞 간격",
+    "spaceAfter": "문단 뒤 간격",
+    "highlight": "강조 표시",
+    "link": "링크"
   },
   "slides": {
     "panelLabel": "슬라이드",
@@ -258,7 +266,9 @@
       "aborted": "명령이 실행되기 전에 추가 기능 작업이 취소되었습니다.",
       "clipboardUnavailable": "클립보드에 접근할 수 없거나 접근이 거부되었습니다.",
       "tableRequired": "먼저 표의 셀에 커서를 놓으세요.",
-      "lastSlide": "마지막 슬라이드는 삭제할 수 없습니다."
+      "lastSlide": "마지막 슬라이드는 삭제할 수 없습니다.",
+      "listLevelBoundary": "문단을 해당 방향으로 더 이동할 수 없습니다.",
+      "rangeRequired": "텍스트를 선택하거나 링크 안에 커서를 놓으세요."
     },
     "cut": "잘라내기",
     "copy": "복사",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "왼쪽에 열 삽입",
     "insertColumnsRight": "오른쪽에 열 삽입",
     "deleteRows": "행 삭제",
-    "deleteColumns": "열 삭제"
+    "deleteColumns": "열 삭제",
+    "listNone": "없음",
+    "bullets": {
+      "disc": "채워진 원형 글머리 기호",
+      "circle": "빈 원형 글머리 기호",
+      "square": "채워진 사각형 글머리 기호",
+      "hollowSquare": "빈 사각형 글머리 기호",
+      "arrow": "화살표 글머리 기호",
+      "dash": "대시 글머리 기호"
+    },
+    "pointsValue": "{points}pt"
   },
   "plugins": {
     "toolbarGroup": "추가 기능",

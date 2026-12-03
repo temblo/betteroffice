@@ -19,7 +19,8 @@ import { SessionFailure, type MethodHandlers, type MethodPolicies } from '../../
 import type { PptxEditRequest, PptxEditResult, PptxStoryTarget, PptxStoryText, PptxTextField } from '../edits';
 import type { ProposalDiffSlide } from '../proposals';
 import { DEFAULT_EDITOR_TEXT_STYLE, insertionEchoRun, insertionStyle, typingStyle } from '../textFormatting';
-import type { ParagraphAlignment, PptxCaretAnchor, SlideDisplayList, SlidePrimitive, ShapeRect, ShapeDraft, PresetShapeDraft, PictureDraft, ShapeReceipt, ShapeSnapshot, StorySnapshot, TextStyle, TextStyleSnapshot } from '../types';
+import { linkExtent, linkState, paragraphState, storyLinks, validHyperlink, validParagraphProperties } from './commandParagraphs';
+import type { HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PptxCaretAnchor, SlideDisplayList, SlidePrimitive, ShapeRect, ShapeDraft, PresetShapeDraft, PictureDraft, ShapeReceipt, ShapeSnapshot, StorySnapshot, TextStyle, TextStyleSnapshot } from '../types';
 import { canMoveShape, canResizeShape, effectiveShapeRect, findShape, findTopLevelShape, MIN_SHAPE_SIZE_EMU } from './commandShapes';
 import {
   decodeTiffImage, decodeFontFace, initWasm, openPresentation, presentationMetadata, presentationStoryFormatting,
@@ -57,6 +58,7 @@ import {
   type PresentationCommandSelection,
   type PresentationCommandObjectSelection,
   type PresentationCommandObjectTarget,
+  type PresentationCommandParagraphState,
 } from './commandProtocol';
 
 type FontModule = typeof import('./commandDefaultFonts');
@@ -138,11 +140,14 @@ export function registerPresentationCommandHandlers(
     | { kind: 'noop' }
     | { kind: 'format'; selection: PresentationCommandSelection; patch: TextStyle }
     | { kind: 'alignment'; selection: PresentationCommandSelection; alignment: ParagraphAlignment | null }
+    | { kind: 'paragraph'; selection: PresentationCommandSelection; properties: ParagraphPropertiesPatch }
+    | { kind: 'link'; selection: PresentationCommandSelection; start: number; end: number; link: HyperlinkTarget | null }
     | { kind: 'text'; selection: PresentationCommandSelection; start: number; end: number;
       text: string; style?: TextStyle };
   type Mutation = { seq: number; story: string; start: number; deleted: number; inserted: number;
     version: string; beforeText: string };
-  type FormattingProjection = { formatting: TextStyleSnapshot; alignment: ParagraphAlignment | null };
+  type FormattingProjection = { formatting: TextStyleSnapshot; alignment: ParagraphAlignment | null;
+    paragraph: PresentationCommandParagraphState | null };
   type CachedStory = { text: PptxStoryText; snapshot: StorySnapshot; echoRanges: { start: number; end: number }[];
     canResize: boolean;
     table: PresentationCommandEditState['toolbar']['table'];
@@ -736,14 +741,29 @@ export function registerPresentationCommandHandlers(
     }
     const value = alignments.size === 1 ? [...alignments][0] : null;
     const result: FormattingProjection = { formatting,
-      alignment: value === 'l' || value === 'ctr' || value === 'r' || value === 'just' ? value : null };
+      alignment: value === 'l' || value === 'ctr' || value === 'r' || value === 'just' ? value : null,
+      paragraph: paragraphState(story, start, end) };
     cached.toolbar = { story, selection: { ...at }, marks: { ...marks }, result };
     return result;
   }
 
+  function linkSpans(at: PresentationCommandSelection) {
+    const current = () => {
+      const cached = layouts.get(at.slideId);
+      return cached && cached.revision === revisions.get(at.slideId) && cached.slideIndex === slideIndices.get(at.slideId)
+        ? cached : undefined;
+    };
+    if (!current()) renderSlide(at.slideId);
+    const cached = current();
+    if (!cached) return [];
+    return storyLinks(cached.list, at.storyId, metadata?.slides.map((slide) => slide.id) ?? []);
+  }
+
   function editState(): PresentationCommandEditState {
     const opened = presentation();
-    const { formatting, alignment } = selection ? formattingAt(selection) : { formatting: null, alignment: null };
+    const { formatting, alignment, paragraph } = selection ? formattingAt(selection) : { formatting: null, alignment: null, paragraph: null };
+    const link = selection ? linkState(linkSpans(selection), Math.min(selection.anchor, selection.focus),
+      selection.kind === 'shape' ? stories.get(storyKey(selection))?.snapshot.length ?? 0 : Math.max(selection.anchor, selection.focus)) : null;
     let echoRun: 'before' | 'after' | null = null;
     if (selection && selection.kind !== 'shape') {
       const cached = stories.get(storyKey(selection))!;
@@ -766,7 +786,7 @@ export function registerPresentationCommandHandlers(
       textContext: selection ? selection.kind === 'shape' ? 'shape'
         : selection.anchor === selection.focus ? 'caret' : 'range' : null,
       storedMarks: Object.fromEntries(Object.entries(storedMarks).filter(([, value]) => value !== undefined)), formatting, alignment,
-      hyperlink: null, table: selection && selection.kind !== 'shape' ? stories.get(storyKey(selection))?.table ?? null : null,
+      paragraph, link, hyperlink: link && link !== 'mixed' && link.kind === 'url' ? { url: link.href } : null, table: selection && selection.kind !== 'shape' ? stories.get(storyKey(selection))?.table ?? null : null,
       canEditText: selection !== null && !readOnly, echoRun } };
     return lastEditState;
   }
@@ -1263,9 +1283,19 @@ export function registerPresentationCommandHandlers(
         command.payload.motion, command.payload.extend, story.text);
       return moved ? { kind: 'selection', selection: moved } : 'bad-target';
     }
-    if (command.kind === 'formatText' || command.kind === 'setParagraphAlignment') {
-      const start = Math.min(at.anchor, at.focus);
-      const end = Math.max(at.anchor, at.focus);
+    if (command.kind === 'formatText' || command.kind === 'setParagraphAlignment' ||
+      command.kind === 'setParagraphProperties' || command.kind === 'setTextLink') {
+      let start = Math.min(at.anchor, at.focus);
+      let end = Math.max(at.anchor, at.focus);
+      if (command.kind === 'setTextLink') {
+        if (!validHyperlink(command.payload.link)) return 'invalid-payload';
+        if (start === end) {
+          const span = linkExtent(linkSpans(at), start);
+          if (!span || span.start === span.end) return { kind: 'noop' };
+          start = span.start;
+          end = span.end;
+        }
+      }
       if (story.paragraphs.some((paragraph) => start <= paragraph.end && end >= paragraph.start &&
         (!paragraph.editable || paragraph.fields.some((field) =>
           start > field.start && start < field.end || end > field.start && end < field.end)))) return 'unsupported';
@@ -1274,6 +1304,14 @@ export function registerPresentationCommandHandlers(
         const alignment = command.payload.alignment;
         return alignment === null || ['l', 'ctr', 'r', 'just'].includes(alignment)
           ? { kind: 'alignment', selection: { ...at }, alignment } : 'invalid-payload';
+      }
+      if (command.kind === 'setParagraphProperties') {
+        return validParagraphProperties(command.payload.properties)
+          ? { kind: 'paragraph', selection: { ...at }, properties: command.payload.properties } : 'invalid-payload';
+      }
+      if (command.kind === 'setTextLink') {
+        if (command.payload.link?.kind === 'slide' && !slideIndices.has(command.payload.link.slideId)) return 'invalid-payload';
+        return { kind: 'link', selection: { ...at }, start, end, link: command.payload.link };
       }
       const { patch, toggle, fontSizeStep } = command.payload;
       if (patch === undefined || !validStyle(patch) || toggle !== undefined &&
@@ -1634,7 +1672,7 @@ export function registerPresentationCommandHandlers(
       composition = { id: admitted.id, selection: { ...selection }, committed: false };
       return false;
     }
-    if (admitted.kind === 'format' || admitted.kind === 'alignment') {
+    if (admitted.kind === 'format' || admitted.kind === 'alignment' || admitted.kind === 'paragraph' || admitted.kind === 'link') {
       const at = admitted.selection;
       if (at.kind !== 'shape' || !objectSelection || storyKey(at) !== storyKey(objectSelection)) objectSelection = null;
       if (marksAt(at) !== storedMarks) clearMarks();
@@ -1648,7 +1686,9 @@ export function registerPresentationCommandHandlers(
       }
       opened.addUndoBoundary();
       if (admitted.kind === 'format') opened.formatText(at.storyId, start, end, admitted.patch);
-      else opened.setParagraphAlignment(at.storyId, start, end, admitted.alignment);
+      else if (admitted.kind === 'alignment') opened.setParagraphAlignment(at.storyId, start, end, admitted.alignment);
+      else if (admitted.kind === 'paragraph') opened.setParagraphProperties(at.storyId, start, end, admitted.properties);
+      else opened.setTextLink(at.storyId, admitted.start, admitted.end, admitted.link);
       opened.addUndoBoundary();
       return true;
     }
@@ -1729,7 +1769,7 @@ export function registerPresentationCommandHandlers(
         : admitted.kind === 'remote' || admitted.kind === 'invoke' || admitted.kind === 'insertSlide'
           ? admitted.receipt?.changedSlideIds : undefined;
       if (committed && admitted.kind === 'text') refreshStory(admitted.selection, admitted.start, admitted.end);
-      if (committed && (admitted.kind === 'format' || admitted.kind === 'alignment')) {
+      if (committed && (admitted.kind === 'format' || admitted.kind === 'alignment' || admitted.kind === 'paragraph' || admitted.kind === 'link')) {
         const cached = stories.get(storyKey(admitted.selection))!;
         cached.snapshot = presentation().story(admitted.selection.storyId);
         cached.formatting = undefined;
@@ -1743,7 +1783,7 @@ export function registerPresentationCommandHandlers(
       const outcome: PresentationCommandOutcome = { seq: command.seq,
         status: command.kind === 'compositionCommit' && command.payload.text === '' ? 'cancelled'
           : committed || admitted.kind === 'invoke' && admitted.method === 'propose' ||
-          admitted.kind === 'format' || admitted.kind === 'alignment' ||
+          admitted.kind === 'format' || admitted.kind === 'alignment' || admitted.kind === 'paragraph' || admitted.kind === 'link' ||
           admitted.kind === 'font' || admitted.kind === 'activation' || admitted.kind === 'selection' || admitted.kind === 'object' || command.kind === 'setReadOnly' ||
           command.kind === 'compositionStart' || command.kind === 'compositionEnd' ? 'applied' : 'noop',
         committed };
@@ -2182,9 +2222,10 @@ function validStyle(value: unknown): value is TextStyle | undefined {
     'dash', 'dashHeavy', 'dashLong', 'dashLongHeavy', 'dotDash', 'dotDashHeavy',
     'dotDotDash', 'dotDotDashHeavy', 'wavy', 'wavyHeavy', 'wavyDbl'];
   return Object.entries(value as Record<string, unknown>).every(([key, entry]) => {
-    if (!['bold', 'italic', 'fontFamily', 'underline', 'strike', 'color', 'fontSizePt', 'spacingPt', 'baselinePct'].includes(key)) return false;
+    if (!['bold', 'italic', 'fontFamily', 'underline', 'strike', 'color', 'fontSizePt', 'spacingPt', 'baselinePct', 'highlight'].includes(key)) return false;
     if (entry === undefined) return true;
     switch (key) {
+      case 'highlight': return entry === null || typeof entry === 'string' && /^#?[0-9a-f]{6}$/i.test(entry);
       case 'bold':
       case 'italic': return typeof entry === 'boolean';
       case 'fontFamily': return validText(entry);

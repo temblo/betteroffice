@@ -1,4 +1,4 @@
-import type { ParagraphAlignment, PptxEditRefusal } from '@betteroffice/pptx';
+import type { HyperlinkTarget, ParagraphAlignment, PptxEditRefusal } from '@betteroffice/pptx';
 import type { TranslationKey } from '@betteroffice/pptx-i18n';
 import type { CommandReason, CommandState } from '../../../../shared/host-contracts/commands';
 import type { PluginCommandResult } from '../../../../shared/host-contracts/plugins';
@@ -15,6 +15,27 @@ export type {
  * @experimental
  */
 export type PptxZOrderMove = 'front' | 'forward' | 'backward' | 'back';
+
+/**
+ * A list marker character and the typeface it is drawn in; `null` follows the text's font.
+ * @experimental
+ */
+export type PptxBulletStyle = {
+  char: string;
+  font: string | null;
+};
+
+/**
+ * An `a:buAutoNum` scheme, such as `arabicPeriod` (1.) or `alphaLcParenR` (a)).
+ * @experimental
+ */
+export type PptxNumberScheme = string;
+
+/**
+ * Line spacing as a multiple of single spacing, or exactly so many points.
+ * @experimental
+ */
+export type PptxLineSpacing = { multiple: number } | { points: number };
 
 /**
  * Arguments of every PPTX editor command, keyed by command id.
@@ -42,6 +63,21 @@ export interface PptxCommandArgs {
   /** `#rrggbb`. */
   textColor: { color: string };
   alignment: { value: ParagraphAlignment };
+  /** `null` toggles bullets; `{ bullet: null }` removes the list marker. */
+  bulletList: { bullet: PptxBulletStyle | null } | null;
+  /** `null` toggles numbering; `{ scheme: null }` removes the list marker. */
+  numberedList: { scheme: PptxNumberScheme | null; startAt?: number } | null;
+  /** Moves each selected paragraph one list level, within 0 to 8. */
+  listLevel: { direction: 'increase' | 'decrease' };
+  lineSpacing: { value: PptxLineSpacing };
+  /** Points, 0 to 1584. */
+  spaceBefore: { points: number };
+  /** Points, 0 to 1584. */
+  spaceAfter: { points: number };
+  /** `#rrggbb`; `null` removes the highlight. */
+  highlight: { color: string | null };
+  /** Links the selected text, or at a caret the link around it; `null` removes the link. */
+  link: { target: HyperlinkTarget | null };
   /** Omit the layout to reuse the current slide's; `null` inserts without one. */
   insertSlide: { layoutPartPath?: string | null };
   insertImage: null;
@@ -84,6 +120,12 @@ export type PptxSelectCommandId =
   | 'fontFamily'
   | 'fontSize'
   | 'alignment'
+  | 'bulletList'
+  | 'numberedList'
+  | 'lineSpacing'
+  | 'spaceBefore'
+  | 'spaceAfter'
+  | 'highlight'
   | 'insertSlide'
   | 'tool'
   | 'shapeStrokeWidth'
@@ -118,6 +160,22 @@ export interface PptxCommandValues {
   textColor: string | null;
   /** `null` when the selected paragraphs differ. */
   alignment: ParagraphAlignment | null;
+  /** The bullet when every selected paragraph has the same one; `active` says whether they are bulleted. */
+  bulletList: PptxBulletStyle | null;
+  /** The scheme when every selected paragraph is numbered alike; `active` says whether they are numbered. */
+  numberedList: PptxNumberScheme | null;
+  /** The list level when every selected paragraph shares it. */
+  listLevel: number | null;
+  /** `null` when the selected paragraphs differ. */
+  lineSpacing: PptxLineSpacing | null;
+  /** Points; `null` when the selected paragraphs differ or use a percentage. */
+  spaceBefore: number | null;
+  /** Points; `null` when the selected paragraphs differ or use a percentage. */
+  spaceAfter: number | null;
+  /** `#rrggbb` when the selected text has one highlight; `active` is `mixed` when it varies. */
+  highlight: string | null;
+  /** The link of the selected text, the file's included, when it has one; `active` is `mixed` when it varies. */
+  link: HyperlinkTarget | null;
   /** The current slide's layout part. */
   insertSlide: string | null;
   insertImage: null;
@@ -168,6 +226,10 @@ export type PptxCommandDisabledCode =
   | 'invalid-layout'
   | 'invalid-adjustment'
   | 'z-order-boundary'
+  /** The selected paragraphs are already at the first or last list level. */
+  | 'list-level-boundary'
+  /** A link needs selected text, or a caret inside a link. */
+  | 'range-required'
   | 'review-active'
   /** The canvas diff of a proposal has not painted yet; reported by the canvas review control. */
   | 'preview-pending'

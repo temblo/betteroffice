@@ -15,7 +15,9 @@ import type {
   ValidationSuccess,
 } from '../../../shared/host-contracts/edits';
 import type {
+  HyperlinkTarget,
   ParagraphAlignment,
+  ParagraphPropertiesPatch,
   ShapeFill,
   ShapeOutline,
   ShapeRect,
@@ -70,8 +72,9 @@ export interface PptxTextGuard {
 }
 
 /**
- * One batch step. Insertion, replacement and deletion stay inside one paragraph; formatting and
- * alignment may span paragraphs of one story. Geometry, fill and outline steps address shapes at
+ * One batch step. Insertion, replacement and deletion stay inside one paragraph; formatting,
+ * alignment, paragraph properties and links may span paragraphs of one story. A step that sets
+ * paragraph alignment or properties may not share a paragraph with another step of the batch. Geometry, fill and outline steps address shapes at
  * the top of a slide, and fill and outline only preset shapes.
  */
 export type PptxEditStep =
@@ -90,6 +93,20 @@ export type PptxEditStep =
       target: PptxTextTarget;
       /** `null` restores the inherited alignment. */
       alignment: ParagraphAlignment | null;
+      expect?: PptxTextGuard;
+    }
+  | {
+      op: 'setParagraphProperties';
+      target: PptxTextTarget;
+      /** Lists, list levels and spacing for every paragraph the target touches. */
+      properties: ParagraphPropertiesPatch;
+      expect?: PptxTextGuard;
+    }
+  | {
+      op: 'setTextLink';
+      target: PptxTextTarget;
+      /** An address or a slide of the deck; `null` removes the text's links, the file's too. */
+      link: HyperlinkTarget | null;
       expect?: PptxTextGuard;
     }
   | { op: 'setSlideNotes'; target: PptxSlideTarget; text: string; expect?: PptxTextGuard }

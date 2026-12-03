@@ -98,7 +98,15 @@
       "upArrow": "Panah Atas",
       "downArrow": "Panah Bawah",
       "chevron": "Chevron"
-    }
+    },
+    "bulletList": "Butir",
+    "numberedList": "Penomoran",
+    "listLevel": "Tingkat daftar",
+    "lineSpacing": "Spasi baris",
+    "spaceBefore": "Spasi sebelum paragraf",
+    "spaceAfter": "Spasi setelah paragraf",
+    "highlight": "Sorot",
+    "link": "Tautan"
   },
   "slides": {
     "panelLabel": "Slide",
@@ -258,7 +266,9 @@
       "aborted": "Tindakan plugin dibatalkan sebelum perintah dijalankan.",
       "clipboardUnavailable": "Akses papan klip tidak tersedia atau ditolak.",
       "tableRequired": "Letakkan kursor di sel tabel terlebih dahulu.",
-      "lastSlide": "Slide terakhir tidak dapat dihapus."
+      "lastSlide": "Slide terakhir tidak dapat dihapus.",
+      "listLevelBoundary": "Paragraf tidak dapat bergerak lebih jauh ke arah tersebut.",
+      "rangeRequired": "Pilih teks, atau tempatkan kursor di dalam tautan."
     },
     "cut": "Potong",
     "copy": "Salin",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "Sisipkan kolom di kiri",
     "insertColumnsRight": "Sisipkan kolom di kanan",
     "deleteRows": "Hapus baris",
-    "deleteColumns": "Hapus kolom"
+    "deleteColumns": "Hapus kolom",
+    "listNone": "Tidak ada",
+    "bullets": {
+      "disc": "Butir bulat penuh",
+      "circle": "Butir bulat kosong",
+      "square": "Butir persegi penuh",
+      "hollowSquare": "Butir persegi kosong",
+      "arrow": "Butir panah",
+      "dash": "Butir tanda hubung"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "Plugin",

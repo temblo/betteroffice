@@ -1,14 +1,16 @@
 import { useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import { flushSync } from 'react-dom';
 import type { Translations } from '@betteroffice/pptx-i18n';
-import type { Proposal } from '@betteroffice/pptx';
+import type { ParagraphPropertiesPatch, Proposal } from '@betteroffice/pptx';
 import type { PresentationCommandAck } from '@betteroffice/pptx/worker';
 import type { PeerlessReviewState } from '../worker/PeerlessReview';
 import { invokePeerless } from '../worker/peerlessObjectCommands';
 import { useMenuTranslation } from '../i18n/useMenuTranslation';
 import type { PptxEditorTool } from '../components/toolbarTypes';
 import type { PeerlessPresentation } from '../worker/usePeerlessPresentation';
-import { formatPeerlessText, peerlessTextContext } from '../worker/peerlessTextCommands';
+import {
+  formatPeerlessText, peerlessHighlightCommand, peerlessLinkCommand, peerlessParagraphCommand, peerlessTextContext,
+} from '../worker/peerlessTextCommands';
 import { commitComposition, hitConfirmedGeometry } from '../worker/peerlessViewStore';
 import { peerlessHistory } from '../worker/peerlessHistory';
 import { peerlessClipboard, peerlessPaste } from '../worker/peerlessClipboard';
@@ -16,7 +18,9 @@ import { peerlessObjectCommand } from '../worker/peerlessObjectCommands';
 import { peerlessDeleteSlide, peerlessInsertSlide } from '../worker/peerlessSlideCommands';
 import { slideLayoutChoices } from '../slideLayouts';
 import { createPptxCommandController, PptxCommandAdmissionError, type PptxCommandBinding, type PptxCommandOrigin } from './createPptxCommandStore';
-import { commandReason, DEFAULT_FONT_FAMILIES, DEFAULT_FONT_SIZES, type PptxCommandEnvironment } from './evaluate';
+import {
+  commandReason, DEFAULT_BULLET, DEFAULT_FONT_FAMILIES, DEFAULT_FONT_SIZES, DEFAULT_NUMBER_SCHEME, type PptxCommandEnvironment,
+} from './evaluate';
 import { clipboardRefusal, pptxMenuGates } from './menuGates';
 import type { PptxCommandArgs, PptxCommandFailureCode, PptxCommandId, PptxCommandResult } from './types';
 
@@ -24,7 +28,8 @@ interface Origin extends PptxCommandOrigin { run: PeerlessPresentation; slideId:
 
 const supported = new Set<PptxCommandId>(['bold', 'italic', 'underline', 'strikethrough', 'fontFamily', 'fontSize', 'fontSizeStep',
   'cut', 'copy', 'paste', 'pasteAsPlainText', 'deleteObject', 'deleteSlide', 'duplicateSlide', 'tableInsert', 'tableDelete',
-  'textColor', 'alignment', 'tool', 'insertImage', 'save', 'undo', 'redo', 'shapeFill', 'shapeStrokeColor', 'shapeStrokeWidth', 'shapeAdjustment', 'zOrder', 'insertSlide', 'zoom', 'proposalsPanel', 'proposalSelect', 'proposalDiff', 'proposalAccept', 'proposalReject', 'slideshow', 'exportPng']);
+  'textColor', 'alignment', 'bulletList', 'numberedList', 'listLevel', 'lineSpacing', 'spaceBefore', 'spaceAfter',
+  'highlight', 'link', 'tool', 'insertImage', 'save', 'undo', 'redo', 'shapeFill', 'shapeStrokeColor', 'shapeStrokeWidth', 'shapeAdjustment', 'zOrder', 'insertSlide', 'zoom', 'proposalsPanel', 'proposalSelect', 'proposalDiff', 'proposalAccept', 'proposalReject', 'slideshow', 'exportPng']);
 
 const IMMEDIATE = new Set<PptxCommandId>(['tool', 'insertImage', 'cut', 'copy', 'paste', 'pasteAsPlainText']);
 
@@ -191,6 +196,31 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
           case 'fontSizeStep': operation = text({ type: 'fontSizeStep', direction: (args as PptxCommandArgs['fontSizeStep']).direction, sizes: env.fontSizes }); break;
           case 'textColor': operation = text({ type: 'textColor', value: (args as PptxCommandArgs['textColor']).color }); break;
           case 'alignment': operation = text({ type: 'align', value: (args as PptxCommandArgs['alignment']).value }); break;
+          case 'bulletList': case 'numberedList': case 'listLevel': case 'lineSpacing': case 'spaceBefore': case 'spaceAfter': {
+            const current = env.text && env.text !== 'unsupported' ? env.text : null;
+            let properties: ParagraphPropertiesPatch;
+            if (id === 'bulletList') {
+              const bulletArgs = args as PptxCommandArgs['bulletList'];
+              const bullet = bulletArgs === null ? current?.list?.kind === 'bullet' ? null : DEFAULT_BULLET : bulletArgs.bullet;
+              properties = { bullet: bullet && { char: bullet.char, ...(bullet.font ? { font: bullet.font } : {}) } };
+            } else if (id === 'numberedList') {
+              const numberArgs = args as PptxCommandArgs['numberedList'];
+              const scheme = numberArgs === null ? current?.list?.kind === 'number' ? null : DEFAULT_NUMBER_SCHEME : numberArgs.scheme;
+              properties = { numbering: scheme ? { scheme, ...(numberArgs?.startAt ? { startAt: numberArgs.startAt } : {}) } : null };
+            } else if (id === 'listLevel') {
+              properties = { levelDelta: (args as PptxCommandArgs['listLevel']).direction === 'increase' ? 1 : -1 };
+            } else if (id === 'lineSpacing') {
+              properties = { lineSpacing: (args as PptxCommandArgs['lineSpacing']).value };
+            } else if (id === 'spaceBefore') {
+              properties = { spaceBeforePt: (args as PptxCommandArgs['spaceBefore']).points };
+            } else {
+              properties = { spaceAfterPt: (args as PptxCommandArgs['spaceAfter']).points };
+            }
+            operation = peerlessParagraphCommand(run.store, properties);
+            break;
+          }
+          case 'highlight': operation = peerlessHighlightCommand(run.store, (args as PptxCommandArgs['highlight']).color); break;
+          case 'link': operation = peerlessLinkCommand(run.store, (args as PptxCommandArgs['link']).target); break;
           default: return { ok: false, failure: commandReason('unsupported-command', env) };
         }
         const ack = await operation;

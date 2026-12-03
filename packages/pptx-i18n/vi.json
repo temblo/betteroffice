@@ -98,7 +98,15 @@
       "upArrow": "Mũi tên lên",
       "downArrow": "Mũi tên xuống",
       "chevron": "Vạch chữ V"
-    }
+    },
+    "bulletList": "Dấu đầu dòng",
+    "numberedList": "Đánh số",
+    "listLevel": "Cấp danh sách",
+    "lineSpacing": "Giãn dòng",
+    "spaceBefore": "Khoảng cách trước đoạn",
+    "spaceAfter": "Khoảng cách sau đoạn",
+    "highlight": "Đánh dấu",
+    "link": "Liên kết"
   },
   "slides": {
     "panelLabel": "Trang chiếu",
@@ -258,7 +266,9 @@
       "aborted": "Hành động của plugin đã bị hủy trước khi lệnh chạy.",
       "clipboardUnavailable": "Không thể truy cập bảng tạm hoặc quyền truy cập đã bị từ chối.",
       "tableRequired": "Trước tiên, hãy đặt con trỏ vào một ô trong bảng.",
-      "lastSlide": "Không thể xóa trang chiếu cuối cùng."
+      "lastSlide": "Không thể xóa trang chiếu cuối cùng.",
+      "listLevelBoundary": "Các đoạn không thể di chuyển thêm theo hướng đó.",
+      "rangeRequired": "Chọn văn bản hoặc đặt con trỏ vào một liên kết."
     },
     "cut": "Cắt",
     "copy": "Sao chép",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "Chèn cột bên trái",
     "insertColumnsRight": "Chèn cột bên phải",
     "deleteRows": "Xóa hàng",
-    "deleteColumns": "Xóa cột"
+    "deleteColumns": "Xóa cột",
+    "listNone": "Không có",
+    "bullets": {
+      "disc": "Dấu đầu dòng tròn đặc",
+      "circle": "Dấu đầu dòng tròn rỗng",
+      "square": "Dấu đầu dòng vuông đặc",
+      "hollowSquare": "Dấu đầu dòng vuông rỗng",
+      "arrow": "Dấu đầu dòng mũi tên",
+      "dash": "Dấu đầu dòng gạch ngang"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "Plugin",

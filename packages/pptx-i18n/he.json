@@ -98,7 +98,15 @@
       "upArrow": "חץ למעלה",
       "downArrow": "חץ למטה",
       "chevron": "שברון"
-    }
+    },
+    "bulletList": "תבליטים",
+    "numberedList": "מספור",
+    "listLevel": "רמת רשימה",
+    "lineSpacing": "מרווח שורות",
+    "spaceBefore": "רווח לפני פסקה",
+    "spaceAfter": "רווח אחרי פסקה",
+    "highlight": "הדגשה",
+    "link": "קישור"
   },
   "slides": {
     "panelLabel": "שקופיות",
@@ -258,7 +266,9 @@
       "aborted": "פעולת התוסף בוטלה לפני שהפקודה רצה.",
       "clipboardUnavailable": "הגישה ללוח אינה זמינה או נדחתה.",
       "tableRequired": "יש למקם תחילה את הסמן בתא בטבלה.",
-      "lastSlide": "לא ניתן למחוק את השקופית האחרונה."
+      "lastSlide": "לא ניתן למחוק את השקופית האחרונה.",
+      "listLevelBoundary": "לא ניתן להזיז את הפסקאות עוד בכיוון זה.",
+      "rangeRequired": "בחרו טקסט, או מקמו את הסמן בתוך קישור."
     },
     "cut": "גזור",
     "copy": "העתק",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "הוספת עמודות משמאל",
     "insertColumnsRight": "הוספת עמודות מימין",
     "deleteRows": "מחיקת שורות",
-    "deleteColumns": "מחיקת עמודות"
+    "deleteColumns": "מחיקת עמודות",
+    "listNone": "ללא",
+    "bullets": {
+      "disc": "תבליטים עגולים מלאים",
+      "circle": "תבליטים עגולים ריקים",
+      "square": "תבליטים מרובעים מלאים",
+      "hollowSquare": "תבליטים מרובעים ריקים",
+      "arrow": "תבליטי חצים",
+      "dash": "תבליטי מקף"
+    },
+    "pointsValue": "{points} נק׳"
   },
   "plugins": {
     "toolbarGroup": "תוספים",

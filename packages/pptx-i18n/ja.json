@@ -98,7 +98,15 @@
       "upArrow": "上矢印",
       "downArrow": "下矢印",
       "chevron": "山形"
-    }
+    },
+    "bulletList": "箇条書き",
+    "numberedList": "段落番号",
+    "listLevel": "リストのレベル",
+    "lineSpacing": "行間",
+    "spaceBefore": "段落前の間隔",
+    "spaceAfter": "段落後の間隔",
+    "highlight": "蛍光ペン",
+    "link": "リンク"
   },
   "slides": {
     "panelLabel": "スライド",
@@ -258,7 +266,9 @@
       "aborted": "コマンドが実行される前にプラグインの操作がキャンセルされました。",
       "clipboardUnavailable": "クリップボードへのアクセスが利用できないか、拒否されました。",
       "tableRequired": "先に表のセル内にカーソルを置いてください。",
-      "lastSlide": "最後のスライドは削除できません。"
+      "lastSlide": "最後のスライドは削除できません。",
+      "listLevelBoundary": "段落をその方向にさらに移動できません。",
+      "rangeRequired": "テキストを選択するか、カーソルをリンク内に置いてください。"
     },
     "cut": "切り取り",
     "copy": "コピー",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "左に列を挿入",
     "insertColumnsRight": "右に列を挿入",
     "deleteRows": "行の削除",
-    "deleteColumns": "列の削除"
+    "deleteColumns": "列の削除",
+    "listNone": "なし",
+    "bullets": {
+      "disc": "塗りつぶしの丸の箇条書き",
+      "circle": "白抜きの丸の箇条書き",
+      "square": "塗りつぶしの四角の箇条書き",
+      "hollowSquare": "白抜きの四角の箇条書き",
+      "arrow": "矢印の箇条書き",
+      "dash": "ダッシュの箇条書き"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "プラグイン",

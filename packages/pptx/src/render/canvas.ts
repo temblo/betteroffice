@@ -954,6 +954,7 @@ function paintTextBox(
     ctx.shadowOffsetY = shadow.dy ?? 0;
   }
   for (const line of textBox.lines) {
+    for (const run of line.runs) paintHighlight(ctx, run, line.baseline);
     for (const run of line.runs) paintTextRun(ctx, run, line.baseline, textChunks, families, fontFamily);
   }
   if (shadow) ctx.restore();
@@ -990,6 +991,18 @@ function paintTextChanges(
       }
     }
   }
+}
+
+const HIGHLIGHT_ASCENT = 0.95;
+const HIGHLIGHT_DESCENT = 0.3;
+
+/** Fills the run's highlight from its ascent to its descent, as the native rasterizer does. */
+function paintHighlight(ctx: CanvasRenderingContext2D, run: PositionedTextRun, baseline: number): void {
+  if (!run.highlight) return;
+  ctx.fillStyle = run.highlight;
+  const runBaseline = baseline - (run.baselineOffsetPx ?? 0);
+  ctx.fillRect(run.x, runBaseline - run.fontSizePx * HIGHLIGHT_ASCENT, run.width,
+    run.fontSizePx * (HIGHLIGHT_ASCENT + HIGHLIGHT_DESCENT));
 }
 
 function paintTextRun(

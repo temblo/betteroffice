@@ -98,7 +98,15 @@
       "upArrow": "Freccia su",
       "downArrow": "Freccia giù",
       "chevron": "Scaglione"
-    }
+    },
+    "bulletList": "Elenco puntato",
+    "numberedList": "Elenco numerato",
+    "listLevel": "Livello elenco",
+    "lineSpacing": "Interlinea",
+    "spaceBefore": "Spaziatura prima del paragrafo",
+    "spaceAfter": "Spaziatura dopo il paragrafo",
+    "highlight": "Evidenzia",
+    "link": "Collegamento"
   },
   "slides": {
     "panelLabel": "Diapositive",
@@ -258,7 +266,9 @@
       "aborted": "L'azione del plug-in è stata annullata prima dell'esecuzione del comando.",
       "clipboardUnavailable": "L’accesso agli Appunti non è disponibile o è stato negato.",
       "tableRequired": "Posizionare prima il cursore in una cella della tabella.",
-      "lastSlide": "Non è possibile eliminare l’ultima diapositiva."
+      "lastSlide": "Non è possibile eliminare l’ultima diapositiva.",
+      "listLevelBoundary": "Impossibile spostare ulteriormente i paragrafi in questa direzione.",
+      "rangeRequired": "Seleziona del testo oppure posiziona il cursore in un collegamento."
     },
     "cut": "Taglia",
     "copy": "Copia",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "Inserisci colonne a sinistra",
     "insertColumnsRight": "Inserisci colonne a destra",
     "deleteRows": "Elimina righe",
-    "deleteColumns": "Elimina colonne"
+    "deleteColumns": "Elimina colonne",
+    "listNone": "Nessuno",
+    "bullets": {
+      "disc": "Punti elenco rotondi pieni",
+      "circle": "Punti elenco rotondi vuoti",
+      "square": "Punti elenco quadrati pieni",
+      "hollowSquare": "Punti elenco quadrati vuoti",
+      "arrow": "Punti elenco a freccia",
+      "dash": "Punti elenco a trattino"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "Plugin",

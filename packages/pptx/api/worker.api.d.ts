@@ -104,7 +104,7 @@ export interface PptxPresence {
  * within one session; they are not promised to survive save and reopen.
  */
 import type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess } from '../../../shared/host-contracts/edits';
-import type { ParagraphAlignment, ShapeFill, ShapeOutline, ShapeRect, ShapeStroke, SlideSnapshot, TextStylePatch } from './types';
+import type { HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, ShapeFill, ShapeOutline, ShapeRect, ShapeStroke, SlideSnapshot, TextStylePatch } from './types';
 export type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess, } from '../../../shared/host-contracts/edits';
 /** Provenance only: it selects neither permissions nor history. */
 export type PptxEditSource = 'host' | 'agent';
@@ -141,8 +141,9 @@ export interface PptxTextGuard {
     text: string;
 }
 /**
- * One batch step. Insertion, replacement and deletion stay inside one paragraph; formatting and
- * alignment may span paragraphs of one story. Geometry, fill and outline steps address shapes at
+ * One batch step. Insertion, replacement and deletion stay inside one paragraph; formatting,
+ * alignment, paragraph properties and links may span paragraphs of one story. A step that sets
+ * paragraph alignment or properties may not share a paragraph with another step of the batch. Geometry, fill and outline steps address shapes at
  * the top of a slide, and fill and outline only preset shapes.
  */
 export type PptxEditStep = {
@@ -170,6 +171,18 @@ export type PptxEditStep = {
     target: PptxTextTarget;
     /** `null` restores the inherited alignment. */
     alignment: ParagraphAlignment | null;
+    expect?: PptxTextGuard;
+} | {
+    op: 'setParagraphProperties';
+    target: PptxTextTarget;
+    /** Lists, list levels and spacing for every paragraph the target touches. */
+    properties: ParagraphPropertiesPatch;
+    expect?: PptxTextGuard;
+} | {
+    op: 'setTextLink';
+    target: PptxTextTarget;
+    /** An address or a slide of the deck; `null` removes the text's links, the file's too. */
+    link: HyperlinkTarget | null;
     expect?: PptxTextGuard;
 } | {
     op: 'setSlideNotes';
@@ -786,7 +799,7 @@ import type { SessionFailure } from '../../../../shared/office-session/types';
 import type { PresentationHandle } from '../wasm/loader';
 import type { PptxPngOptions, PptxPngTarget } from '../wasm/pngOptions';
 import type { PptxEditRequest, PptxEditResult, PptxReadRequest, PptxReadResult, PptxStoryTarget } from '../edits';
-import type { DeckSnapshot, ParagraphAlignment, ShapeRect, ShapeDraft, PresetShapeDraft, ShapeReceipt, SlideDisplayList, TextStyle, TextStyleSnapshot } from '../types';
+import type { DeckSnapshot, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, ShapeRect, ShapeDraft, PresetShapeDraft, ShapeReceipt, SlideDisplayList, TextStyle, TextStyleSnapshot } from '../types';
 import type { PresentationSessionOpenOptions, PresentationSlideLayoutSummary, PresentationSlideSummary, PresentationWireFrame } from './methods';
 import type { SlicedFontRead } from './commandSlicedFonts';
 import type { DefaultFontFace } from '../../../../shared/pptxDefaultFonts';
@@ -956,6 +969,13 @@ export type PresentationCommandPayloads = {
     setParagraphAlignment: PresentationCommandTextInput & {
         alignment: ParagraphAlignment | null;
     };
+    setParagraphProperties: PresentationCommandTextInput & {
+        properties: ParagraphPropertiesPatch;
+    };
+    /** At a caret inside a link, edits that link's whole extent. */
+    setTextLink: PresentationCommandTextInput & {
+        link: HyperlinkTarget | null;
+    };
     deleteBackward: PresentationCommandTextInput & {
         unit: 'codePoint';
         count?: number;
@@ -1020,6 +1040,8 @@ export declare const PRESENTATION_COMMAND_ADMISSION: Readonly<{
     readonly replaceText: "local-write";
     readonly formatText: "local-write";
     readonly setParagraphAlignment: "local-write";
+    readonly setParagraphProperties: "local-write";
+    readonly setTextLink: "local-write";
     readonly deleteBackward: "local-write";
     readonly deleteForward: "local-write";
     readonly paragraphBreak: "local-write";
@@ -1064,12 +1086,44 @@ export interface PresentationCommandOutcome {
     reason?: PresentationCommandRefusalReason;
     committed: boolean;
 }
+/** A list marker as a toolbar shows it. */
+export type PresentationCommandListState = {
+    kind: 'none';
+} | {
+    kind: 'bullet';
+    char: string;
+    font: string | null;
+} | {
+    kind: 'number';
+    scheme: string;
+    startAt: number;
+};
+/** The selected paragraphs' lists and spacing; a `null` field differs across them. */
+export interface PresentationCommandParagraphState {
+    list: PresentationCommandListState | null;
+    /** The lowest and highest list level selected. */
+    levels: {
+        min: number;
+        max: number;
+    };
+    lineSpacing: {
+        multiple: number;
+    } | {
+        points: number;
+    } | null;
+    /** Points; `null` when mixed or a percentage of the font size. */
+    spaceBefore: number | null;
+    spaceAfter: number | null;
+}
 export interface PresentationCommandToolbarContext {
     target: PptxStoryTarget | null;
     textContext?: 'caret' | 'range' | 'shape' | null;
     storedMarks: TextStyle;
     formatting: TextStyleSnapshot | null;
     alignment: ParagraphAlignment | null;
+    paragraph?: PresentationCommandParagraphState | null;
+    /** The link of the selected text, the file's included; `mixed` when it differs. */
+    link?: HyperlinkTarget | 'mixed' | null;
     hyperlink: {
         url: string;
     } | null;
@@ -1744,6 +1798,8 @@ export declare const PRESENTATION_REPLAY_MUTATORS: {
     setStoryParagraphs: true;
     insertParagraphBreak: true;
     setParagraphAlignment: true;
+    setParagraphProperties: true;
+    setTextLink: true;
     insertSlide: true;
     duplicateSlide: true;
     deleteSlide: true;
@@ -3360,6 +3416,8 @@ export interface TextStyle {
     strike?: string;
     spacingPt?: number;
     baselinePct?: number;
+    /** `#rrggbb` drawn behind the text (`a:highlight`); `null` in a patch removes it. */
+    highlight?: string | null;
 }
 export type TextStylePatch = TextStyle;
 export interface TextStyleSnapshot {
@@ -3376,10 +3434,69 @@ export interface TextStyleSnapshot {
     kernPt?: number | null;
     /** `a:rPr@cap`: how the run is cased when drawn, never in the stored text. */
     caps?: 'none' | 'small' | 'all' | null;
+    /** `#rrggbb`; absent without a highlight, `null` when the selection mixes them. */
+    highlight?: string | null;
 }
+/** Where a link goes: an address, or a slide of the deck by id. */
+export type HyperlinkTarget = {
+    kind: 'url';
+    href: string;
+} | {
+    kind: 'slide';
+    slideId: string;
+};
+/** A link an edit set on a run; `none` removes the link the file gave it. */
+export type TextRunLink = HyperlinkTarget | {
+    kind: 'none';
+};
 export interface TextRunSnapshot {
     text: string;
     style: TextStyleSnapshot;
+    /** The run's edited link; absent keeps what the file declares. */
+    link?: TextRunLink;
+}
+/** `a:lnSpc`, `a:spcBef` or `a:spcAft`: a percentage (1.5 is 150%) or points. */
+export type ParagraphSpacing = {
+    type: 'percent';
+    value: number;
+} | {
+    type: 'points';
+    value: number;
+};
+/** The typeface a list marker is drawn in. */
+export type BulletFont = {
+    type: 'followText';
+} | {
+    type: 'typeface';
+    value: string;
+};
+/**
+ * Paragraph properties a range sets on every paragraph it touches; absent fields stay as they
+ * are. `bullet` and `numbering` both set the list marker, so give at most one; `null` removes it.
+ */
+export interface ParagraphPropertiesPatch {
+    /** A one-character marker and its typeface; without one the marker follows the text's font. */
+    bullet?: {
+        char: string;
+        font?: string;
+    } | null;
+    /** An `a:buAutoNum` scheme, such as `arabicPeriod`, and the first number, 1 by default. */
+    numbering?: {
+        scheme: string;
+        startAt?: number;
+    } | null;
+    /** 0 to 8. */
+    level?: number;
+    /** Moves each paragraph this many levels, staying within 0 to 8. */
+    levelDelta?: number;
+    /** A multiple of single spacing, or exact points. */
+    lineSpacing?: {
+        multiple: number;
+    } | {
+        points: number;
+    };
+    spaceBeforePt?: number;
+    spaceAfterPt?: number;
 }
 /** OOXML `a:pPr@algn` token. */
 export type ParagraphAlignment = 'l' | 'ctr' | 'r' | 'just';
@@ -3388,6 +3505,15 @@ export interface ParagraphSnapshot {
     alignment: string | null;
     level: number;
     bulletJson: string | null;
+    /** Set by edits over what the file declares; effective values in a formatting read. */
+    bulletFont?: BulletFont;
+    /** `a:pPr@marL` in EMU. */
+    marginLeft?: number;
+    /** `a:pPr@indent` in EMU. */
+    indent?: number;
+    lineSpacing?: ParagraphSpacing;
+    spaceBefore?: ParagraphSpacing;
+    spaceAfter?: ParagraphSpacing;
     runs: TextRunSnapshot[];
 }
 export interface StorySnapshot {
@@ -3914,6 +4040,8 @@ export interface PositionedTextRun {
     underline: boolean;
     strike?: string;
     color: string;
+    /** Filled behind the run from its ascent to its descent. */
+    highlight?: string;
     letterSpacingPx?: number;
     baselineOffsetPx?: number;
     /** `false` when layout shaped the run without kerning, below its `kern` threshold; absent when kerned. */
@@ -3978,6 +4106,9 @@ export type TextLinkTarget = {
 } | {
     kind: 'jump';
     jump: 'next' | 'previous' | 'first' | 'last';
+} | {
+    kind: 'slideId';
+    slideId: string;
 };
 export interface PlaceholderPrimitive extends PrimitiveBase {
     kind: 'placeholder';
@@ -4227,6 +4358,7 @@ export class PptxDocument {
     setCommentPositionJson(args: string): string;
     setCommentStatusJson(args: string): string;
     setParagraphAlignmentJson(args: string): string;
+    setParagraphPropertiesJson(args: string): string;
     setShapeAdjustJson(args: string): string;
     setShapeFillJson(args: string): string;
     setShapeRectJson(args: string): string;
@@ -4234,6 +4366,7 @@ export class PptxDocument {
     setSlideLayoutJson(args: string): string;
     setSlideNotesJson(args: string): string;
     setStoryParagraphsJson(args: string): string;
+    setTextLinkJson(args: string): string;
     setUndoCaptureMode(mode: string): void;
     snapshotJson(): string;
     startUpdateObservation(): void;
@@ -4425,6 +4558,7 @@ export interface InitOutput {
     readonly pptxdocument_setCommentPositionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentStatusJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setParagraphAlignmentJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setParagraphPropertiesJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setShapeAdjustJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setShapeFillJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setShapeRectJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -4432,6 +4566,7 @@ export interface InitOutput {
     readonly pptxdocument_setSlideLayoutJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setSlideNotesJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setStoryParagraphsJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setTextLinkJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setUndoCaptureMode: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_snapshotJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_startUpdateObservation: (a: number) => [number, number];
@@ -4498,7 +4633,7 @@ import type { PptxExportOptions, PptxExportResult, PptxMarkdownContent, PptxMark
 import type { Proposal, ProposalAcceptance, ProposalDiffSlide, ProposalEdit, ProposalPreview, ProposalStripEntry } from '../proposals';
 import type { PptxEditRequest, PptxEditResult, PptxFindRequest, PptxFindResult, PptxReadRequest, PptxReadResult, PptxTextField, PptxValidationResult } from '../edits';
 import type { CollaborationReplica, CollaborationUpdateOrigin } from '../collaboration/types';
-import type { CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, ParagraphAlignment, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt } from '../types';
+import type { CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt } from '../types';
 export type WasmInitInput = InitInput | Promise<InitInput>;
 export interface InspectPresentationOptions {
     includeMedia?: boolean;
@@ -4652,6 +4787,10 @@ export interface PresentationHandle extends CollaborationReplica {
     /** Sets the alignment of every paragraph the range touches; `null` restores
      *  the inherited value. */
     setParagraphAlignment(storyId: string, start: number, end: number, alignment: ParagraphAlignment | null): TextReceipt;
+    /** Sets list markers, list levels and spacing on every paragraph the range touches. */
+    setParagraphProperties(storyId: string, start: number, end: number, properties: ParagraphPropertiesPatch): TextReceipt;
+    /** Links the range's text to an address or a slide; `null` removes its links, the file's too. */
+    setTextLink(storyId: string, start: number, end: number, link: HyperlinkTarget | null): TextReceipt;
     insertTableRow(slideId: string, shapeId: string, index: number, position: 'before' | 'after', cells?: readonly string[]): TableReceipt;
     deleteTableRow(slideId: string, shapeId: string, index: number): TableReceipt;
     insertTableColumn(slideId: string, shapeId: string, index: number, position: 'before' | 'after', cells?: readonly string[], width?: 'split' | 'copy'): TableReceipt;
@@ -4747,7 +4886,7 @@ export declare class PresentationPeerError extends Error {
     readonly code: string;
     constructor(code: string, message: string);
 }
-declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
+declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
 /** @internal */
 export type PresentationReplayOp = {
     [K in typeof replayMethods[number]]: {

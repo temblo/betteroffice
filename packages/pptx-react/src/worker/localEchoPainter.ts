@@ -153,6 +153,13 @@ export function createLocalEchoPainter(
       let x = active.line.x;
       for (const run of runs) {
         setRunStyle(ctx, run.style);
+        if (run.style.highlight) {
+          const width = ctx.measureText(run.text).width;
+          const baseline = active.line.baseline - (run.style.baselineOffsetPx ?? 0);
+          ctx.fillStyle = run.style.highlight;
+          ctx.fillRect(x, baseline - run.style.fontSizePx * 0.95, width, run.style.fontSizePx * 1.25);
+          ctx.fillStyle = run.style.color;
+        }
         const shadow = active.box.textShadow;
         ctx.shadowColor = shadow?.color ?? 'transparent';
         ctx.shadowBlur = (shadow?.blur ?? 0) * factor;

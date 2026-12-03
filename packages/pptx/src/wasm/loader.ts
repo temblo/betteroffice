@@ -65,7 +65,9 @@ import type {
   HistoryProfile,
   HistoryResult,
   HitTestResult,
+  HyperlinkTarget,
   ParagraphAlignment,
+  ParagraphPropertiesPatch,
   PictureDraft,
   PresetShapeDraft,
   Profiled,
@@ -236,6 +238,15 @@ export interface PresentationHandle extends CollaborationReplica {
     end: number,
     alignment: ParagraphAlignment | null
   ): TextReceipt;
+  /** Sets list markers, list levels and spacing on every paragraph the range touches. */
+  setParagraphProperties(
+    storyId: string,
+    start: number,
+    end: number,
+    properties: ParagraphPropertiesPatch
+  ): TextReceipt;
+  /** Links the range's text to an address or a slide; `null` removes its links, the file's too. */
+  setTextLink(storyId: string, start: number, end: number, link: HyperlinkTarget | null): TextReceipt;
   insertTableRow(slideId: string, shapeId: string, index: number, position: 'before' | 'after', cells?: readonly string[]): TableReceipt;
   deleteTableRow(slideId: string, shapeId: string, index: number): TableReceipt;
   insertTableColumn(slideId: string, shapeId: string, index: number, position: 'before' | 'after', cells?: readonly string[], width?: 'split' | 'copy'): TableReceipt;
@@ -356,7 +367,7 @@ export class PresentationPeerError extends Error {
 
 const replayMethods = [
   'insertText', 'deleteText', 'formatText', 'setStoryParagraphs', 'insertParagraphBreak', 'setParagraphAlignment',
-  'insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn',
+  'setParagraphProperties', 'setTextLink', 'insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn',
   'insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'setSlideNotes', 'setSlideLayout', 'addTextBox', 'addShape', 'addPicture',
   'removeShape', 'moveShape', 'resizeShape', 'setShapeRect', 'setShapeFill', 'setShapeStroke',
   'setShapeAdjust', 'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward',
@@ -1074,6 +1085,18 @@ function openPresentationInternal(
       return jsonWasmCall(
         () =>
           doc.setParagraphAlignmentJson(JSON.stringify({ storyId, start, end, alignment })),
+        true
+      );
+    },
+    setParagraphProperties(storyId, start, end, properties): TextReceipt {
+      return jsonWasmCall(
+        () => doc.setParagraphPropertiesJson(JSON.stringify({ storyId, start, end, properties })),
+        true
+      );
+    },
+    setTextLink(storyId, start, end, link): TextReceipt {
+      return jsonWasmCall(
+        () => doc.setTextLinkJson(JSON.stringify({ storyId, start, end, link })),
         true
       );
     },

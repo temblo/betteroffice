@@ -98,7 +98,15 @@
       "upArrow": "Up arrow",
       "downArrow": "Down arrow",
       "chevron": "Chevron"
-    }
+    },
+    "bulletList": "Bullets",
+    "numberedList": "Numbering",
+    "listLevel": "List level",
+    "lineSpacing": "Line spacing",
+    "spaceBefore": "Space before paragraph",
+    "spaceAfter": "Space after paragraph",
+    "highlight": "Highlight",
+    "link": "Link"
   },
   "slides": {
     "panelLabel": "Slides",
@@ -214,7 +222,9 @@
       "aborted": "The plugin action was cancelled before the command ran.",
       "clipboardUnavailable": "Clipboard access is unavailable or was denied.",
       "tableRequired": "Place the cursor in a table cell first.",
-      "lastSlide": "The last slide cannot be deleted."
+      "lastSlide": "The last slide cannot be deleted.",
+      "listLevelBoundary": "The paragraphs cannot move further in that direction.",
+      "rangeRequired": "Select text, or place the cursor in a link."
     },
     "cut": "Cut",
     "copy": "Copy",
@@ -229,7 +239,17 @@
     "insertColumnsLeft": "Insert columns to the left",
     "insertColumnsRight": "Insert columns to the right",
     "deleteRows": "Delete rows",
-    "deleteColumns": "Delete columns"
+    "deleteColumns": "Delete columns",
+    "listNone": "None",
+    "bullets": {
+      "disc": "Filled round bullets",
+      "circle": "Hollow round bullets",
+      "square": "Filled square bullets",
+      "hollowSquare": "Hollow square bullets",
+      "arrow": "Arrow bullets",
+      "dash": "Dash bullets"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "Plugins",

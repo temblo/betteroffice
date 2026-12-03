@@ -98,7 +98,15 @@
       "upArrow": "Flecha arriba",
       "downArrow": "Flecha abajo",
       "chevron": "Cheurón"
-    }
+    },
+    "bulletList": "Viñetas",
+    "numberedList": "Numeración",
+    "listLevel": "Nivel de lista",
+    "lineSpacing": "Interlineado",
+    "spaceBefore": "Espacio antes del párrafo",
+    "spaceAfter": "Espacio después del párrafo",
+    "highlight": "Resaltar",
+    "link": "Vínculo"
   },
   "slides": {
     "panelLabel": "Diapositivas",
@@ -258,7 +266,9 @@
       "aborted": "La acción del complemento se canceló antes de que se ejecutara el comando.",
       "clipboardUnavailable": "El acceso al portapapeles no está disponible o se ha denegado.",
       "tableRequired": "Coloque primero el cursor en una celda de la tabla.",
-      "lastSlide": "No se puede eliminar la última diapositiva."
+      "lastSlide": "No se puede eliminar la última diapositiva.",
+      "listLevelBoundary": "Los párrafos no pueden moverse más en esa dirección.",
+      "rangeRequired": "Selecciona texto o coloca el cursor en un vínculo."
     },
     "cut": "Cortar",
     "copy": "Copiar",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "Insertar columnas a la izquierda",
     "insertColumnsRight": "Insertar columnas a la derecha",
     "deleteRows": "Eliminar filas",
-    "deleteColumns": "Eliminar columnas"
+    "deleteColumns": "Eliminar columnas",
+    "listNone": "Ninguna",
+    "bullets": {
+      "disc": "Viñetas redondas rellenas",
+      "circle": "Viñetas redondas huecas",
+      "square": "Viñetas cuadradas rellenas",
+      "hollowSquare": "Viñetas cuadradas huecas",
+      "arrow": "Viñetas de flecha",
+      "dash": "Viñetas de guion"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "Complementos",

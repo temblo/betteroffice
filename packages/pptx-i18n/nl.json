@@ -98,7 +98,15 @@
       "upArrow": "Pijl omhoog",
       "downArrow": "Pijl omlaag",
       "chevron": "Chevron"
-    }
+    },
+    "bulletList": "Opsommingstekens",
+    "numberedList": "Nummering",
+    "listLevel": "Lijstniveau",
+    "lineSpacing": "Regelafstand",
+    "spaceBefore": "Afstand vóór alinea",
+    "spaceAfter": "Afstand na alinea",
+    "highlight": "Markeren",
+    "link": "Link"
   },
   "slides": {
     "panelLabel": "Dia's",
@@ -258,7 +266,9 @@
       "aborted": "De plug-inactie is geannuleerd voordat de opdracht werd uitgevoerd.",
       "clipboardUnavailable": "Toegang tot het klembord is niet beschikbaar of is geweigerd.",
       "tableRequired": "Plaats de cursor eerst in een tabelcel.",
-      "lastSlide": "De laatste dia kan niet worden verwijderd."
+      "lastSlide": "De laatste dia kan niet worden verwijderd.",
+      "listLevelBoundary": "De alinea's kunnen niet verder in die richting worden verplaatst.",
+      "rangeRequired": "Selecteer tekst of plaats de cursor in een link."
     },
     "cut": "Knippen",
     "copy": "Kopiëren",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "Kolommen links invoegen",
     "insertColumnsRight": "Kolommen rechts invoegen",
     "deleteRows": "Rijen verwijderen",
-    "deleteColumns": "Kolommen verwijderen"
+    "deleteColumns": "Kolommen verwijderen",
+    "listNone": "Geen",
+    "bullets": {
+      "disc": "Gevulde ronde opsommingstekens",
+      "circle": "Holle ronde opsommingstekens",
+      "square": "Gevulde vierkante opsommingstekens",
+      "hollowSquare": "Holle vierkante opsommingstekens",
+      "arrow": "Pijl-opsommingstekens",
+      "dash": "Streepje-opsommingstekens"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "Plug-ins",

@@ -1,4 +1,4 @@
-import type { ParagraphAlignment } from '@betteroffice/pptx';
+import type { HyperlinkTarget, ParagraphAlignment } from '@betteroffice/pptx';
 import type { TFunction, TranslationKey } from '@betteroffice/pptx-i18n';
 import {
   adjustmentLimit,
@@ -10,6 +10,8 @@ import {
 } from '../components/toolbarTypes';
 import type {
   CommandReason,
+  PptxBulletStyle,
+  PptxLineSpacing,
   PptxCommandArgs,
   PptxCommandDisabledCode,
   PptxCommandFailureCode,
@@ -38,7 +40,26 @@ export interface PptxTextEnvironment {
   color: string | null;
   /** `null` when the paragraphs differ. */
   alignment: ParagraphAlignment | null;
+  /** The paragraphs' list marker; `null` when they differ. */
+  list?: PptxListEnvironment | null;
+  /** The lowest and highest list level selected. */
+  levels?: { min: number; max: number } | null;
+  /** `null` when the paragraphs differ. */
+  lineSpacing?: PptxLineSpacing | null;
+  /** Points; `null` when the paragraphs differ or use a percentage. */
+  spaceBefore?: number | null;
+  spaceAfter?: number | null;
+  /** `#rrggbb`, `none`, or `null` when the text mixes highlights. */
+  highlight?: string | null;
+  /** The text's link, `mixed` when it varies, `null` without one. */
+  link?: HyperlinkTarget | 'mixed' | null;
 }
+
+/** A list marker as the command gate reads it. */
+export type PptxListEnvironment =
+  | { kind: 'none' }
+  | { kind: 'bullet'; char: string; font: string | null }
+  | { kind: 'number'; scheme: string; startAt: number };
 
 /** The selected object. */
 export interface PptxShapeEnvironment {
@@ -121,6 +142,8 @@ const REASON_KEYS: Record<PptxCommandFailureCode, TranslationKey> = {
   'invalid-layout': 'commands.reasons.invalidLayout',
   'invalid-adjustment': 'commands.reasons.invalidAdjustment',
   'z-order-boundary': 'commands.reasons.zOrderBoundary',
+  'list-level-boundary': 'commands.reasons.listLevelBoundary',
+  'range-required': 'commands.reasons.rangeRequired',
   'review-active': 'commands.reasons.reviewActive',
   'preview-pending': 'commands.reasons.previewPending',
   'preview-failed': 'commands.reasons.previewFailed',
@@ -199,6 +222,66 @@ const ALIGNMENTS: readonly { value: ParagraphAlignment; labelKey: TranslationKey
 
 const Z_ORDER_MOVES = new Set(['front', 'forward', 'backward', 'back']);
 
+/** PowerPoint's bullet gallery, drawn in the faces it names. */
+export const BULLET_STYLES: readonly { style: PptxBulletStyle; labelKey: TranslationKey }[] = [
+  { style: { char: '•', font: 'Arial' }, labelKey: 'commands.bullets.disc' },
+  { style: { char: 'o', font: 'Courier New' }, labelKey: 'commands.bullets.circle' },
+  { style: { char: '§', font: 'Wingdings' }, labelKey: 'commands.bullets.square' },
+  { style: { char: 'q', font: 'Wingdings' }, labelKey: 'commands.bullets.hollowSquare' },
+  { style: { char: 'Ø', font: 'Wingdings' }, labelKey: 'commands.bullets.arrow' },
+  { style: { char: '–', font: 'Arial' }, labelKey: 'commands.bullets.dash' },
+];
+export const DEFAULT_BULLET: PptxBulletStyle = BULLET_STYLES[0]!.style;
+/** Numbering schemes a picker offers, labelled by their first three markers. */
+export const NUMBER_SCHEMES: readonly { scheme: string; label: string }[] = [
+  { scheme: 'arabicPeriod', label: '1. 2. 3.' },
+  { scheme: 'arabicParenR', label: '1) 2) 3)' },
+  { scheme: 'romanUcPeriod', label: 'I. II. III.' },
+  { scheme: 'alphaUcPeriod', label: 'A. B. C.' },
+  { scheme: 'alphaLcParenR', label: 'a) b) c)' },
+  { scheme: 'alphaLcPeriod', label: 'a. b. c.' },
+  { scheme: 'romanLcPeriod', label: 'i. ii. iii.' },
+];
+export const DEFAULT_NUMBER_SCHEME = 'arabicPeriod';
+export const LINE_SPACINGS = [1, 1.15, 1.5, 2, 2.5, 3] as const;
+export const PARAGRAPH_SPACINGS = [0, 6, 12, 18, 24, 36] as const;
+export const MAX_SPACING_POINTS = 1584;
+export const MAX_LIST_LEVEL = 8;
+const AUTONUMBER_SCHEME = /^(alpha(Lc|Uc)(ParenBoth|ParenR|Period)|arabic(ParenBoth|ParenR|Period|Plain|DbPeriod|DbPlain|1Minus|2Minus)|roman(Lc|Uc)(ParenBoth|ParenR|Period)|circleNum(DbPlain|WdBlackPlain|WdWhitePlain)|ea1(ChsPeriod|ChsPlain|ChtPeriod|ChtPlain|JpnChsDbPeriod|JpnKorPlain|JpnKorPeriod)|hebrew2Minus|thai(Alpha|Num)(Period|ParenR|ParenBoth)|hindi(AlphaPeriod|NumPeriod|NumParenR|Alpha1Period))$/;
+
+function sameBullet(a: PptxBulletStyle, b: PptxBulletStyle): boolean {
+  return a.char === b.char && (a.font ?? null) === (b.font ?? null);
+}
+
+function sameSpacing(a: PptxLineSpacing, b: PptxLineSpacing): boolean {
+  return 'multiple' in a && 'multiple' in b ? Math.abs(a.multiple - b.multiple) < 0.005
+    : 'points' in a && 'points' in b && Math.abs(a.points - b.points) < 0.005;
+}
+
+function sameLink(a: HyperlinkTarget, b: HyperlinkTarget): boolean {
+  return a.kind === 'url' && b.kind === 'url' ? a.href === b.href
+    : a.kind === 'slide' && b.kind === 'slide' && a.slideId === b.slideId;
+}
+
+function validBullet(value: unknown): value is PptxBulletStyle {
+  return isRecord(value) && typeof value.char === 'string' && [...value.char].length === 1 && /\S/u.test(value.char) &&
+    (value.font === null || nonEmpty(value.font));
+}
+
+function validSpacing(value: unknown): value is PptxLineSpacing {
+  if (!isRecord(value) || Object.keys(value).length !== 1) return false;
+  return finite(value.multiple) ? value.multiple > 0 && value.multiple <= 132
+    : finite(value.points) && value.points > 0 && value.points <= MAX_SPACING_POINTS;
+}
+
+function validLink(value: unknown): value is HyperlinkTarget | null {
+  if (value === null) return true;
+  if (!isRecord(value)) return false;
+  if (value.kind === 'slide') return nonEmpty(value.slideId);
+  return value.kind === 'url' && nonEmpty(value.href) && /^[a-z][a-z0-9+.-]*:/i.test(value.href) &&
+    !/^(javascript|vbscript|data|file):/i.test(value.href);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -251,6 +334,24 @@ function validArgs<K extends PptxCommandId>(id: K, args: PptxCommandArgs[K] | un
       return isRecord(value) && hex(value.color);
     case 'alignment':
       return isRecord(value) && ALIGNMENTS.some((option) => option.value === value.value);
+    case 'bulletList':
+      return value === null || isRecord(value) && (value.bullet === null || validBullet(value.bullet));
+    case 'numberedList':
+      return value === null || isRecord(value) &&
+        (value.scheme === null || typeof value.scheme === 'string' && AUTONUMBER_SCHEME.test(value.scheme)) &&
+        (value.startAt === undefined || Number.isSafeInteger(value.startAt) && (value.startAt as number) >= 1 &&
+          (value.startAt as number) <= 32767);
+    case 'listLevel':
+      return isRecord(value) && (value.direction === 'increase' || value.direction === 'decrease');
+    case 'lineSpacing':
+      return isRecord(value) && validSpacing(value.value);
+    case 'spaceBefore':
+    case 'spaceAfter':
+      return isRecord(value) && finite(value.points) && value.points >= 0 && value.points <= MAX_SPACING_POINTS;
+    case 'highlight':
+      return isRecord(value) && (value.color === null || hex(value.color));
+    case 'link':
+      return isRecord(value) && validLink(value.target);
     case 'insertSlide':
       return (
         isRecord(value) &&
@@ -450,6 +551,99 @@ function evaluate<K extends PptxCommandId>(
           label: t(option.labelKey),
         })),
         active: alignmentArgs ? current?.alignment === alignmentArgs.value : undefined,
+      });
+    }
+    case 'bulletList': {
+      const list = current?.list;
+      const bulletArgs = args as PptxCommandArgs['bulletList'] | undefined;
+      const value = list?.kind === 'bullet' ? { char: list.char, font: list.font } : null;
+      return result<'bulletList'>({
+        gate: textGate(env),
+        value: current ? value : undefined,
+        options: [
+          ...BULLET_STYLES.map(({ style, labelKey }) => ({ args: { bullet: style }, label: t(labelKey) })),
+          { args: { bullet: null }, label: t('commands.listNone') },
+        ],
+        active: bulletArgs
+          ? bulletArgs.bullet ? value !== null && sameBullet(value, bulletArgs.bullet) : list?.kind === 'none'
+          : list === null ? 'mixed' : list?.kind === 'bullet',
+      });
+    }
+    case 'numberedList': {
+      const list = current?.list;
+      const numberArgs = args as PptxCommandArgs['numberedList'] | undefined;
+      const value = list?.kind === 'number' ? list.scheme : null;
+      return result<'numberedList'>({
+        gate: textGate(env),
+        value: current ? value : undefined,
+        options: [
+          ...NUMBER_SCHEMES.map(({ scheme, label }) => ({ args: { scheme }, label })),
+          { args: { scheme: null }, label: t('commands.listNone') },
+        ],
+        active: numberArgs
+          ? numberArgs.scheme ? value === numberArgs.scheme : list?.kind === 'none'
+          : list === null ? 'mixed' : list?.kind === 'number',
+      });
+    }
+    case 'listLevel': {
+      const direction = (args as PptxCommandArgs['listLevel'] | undefined)?.direction;
+      const levels = current?.levels;
+      const atTop = levels ? levels.min >= MAX_LIST_LEVEL : false;
+      const atBottom = levels ? levels.max <= 0 : false;
+      const boundary = direction === 'increase' ? atTop : direction === 'decrease' ? atBottom : atTop && atBottom;
+      return result<'listLevel'>({
+        gate: textGate(env) ?? (boundary ? 'list-level-boundary' : null),
+        value: current ? levels && levels.min === levels.max ? levels.min : null : undefined,
+      });
+    }
+    case 'lineSpacing': {
+      const spacingArgs = args as PptxCommandArgs['lineSpacing'] | undefined;
+      const value = current?.lineSpacing ?? null;
+      return result<'lineSpacing'>({
+        gate: textGate(env),
+        value: current ? value : undefined,
+        options: LINE_SPACINGS.map((multiple) => ({
+          args: { value: { multiple } },
+          label: multiple.toFixed(multiple === 1.15 ? 2 : 1),
+        })),
+        active: spacingArgs && current ? value !== null && sameSpacing(value, spacingArgs.value) : undefined,
+      });
+    }
+    case 'spaceBefore':
+    case 'spaceAfter': {
+      const pointsArgs = args as PptxCommandArgs['spaceBefore'] | undefined;
+      const value = current ? (id === 'spaceBefore' ? current.spaceBefore : current.spaceAfter) ?? null : undefined;
+      return result<'spaceBefore'>({
+        gate: textGate(env),
+        value,
+        options: PARAGRAPH_SPACINGS.map((points) => ({
+          args: { points },
+          label: t('commands.pointsValue', { points }),
+        })),
+        active: pointsArgs && value !== undefined ? value === pointsArgs.points : undefined,
+      });
+    }
+    case 'highlight': {
+      const highlight = current?.highlight;
+      const highlightArgs = args as PptxCommandArgs['highlight'] | undefined;
+      return result<'highlight'>({
+        gate: textGate(env),
+        value: current ? highlight && highlight !== 'none' ? highlight : null : undefined,
+        active: highlightArgs && current
+          ? highlightArgs.color === null ? highlight === 'none' : highlight?.toLowerCase() === highlightArgs.color.toLowerCase()
+          : highlight === null ? 'mixed' : highlight !== undefined && highlight !== 'none',
+      });
+    }
+    case 'link': {
+      const link = current?.link ?? null;
+      const target = (args as PptxCommandArgs['link'] | undefined)?.target;
+      const gate = textGate(env) ?? (current?.kind === 'caret' && link === null ? 'range-required' : null);
+      return result<'link'>({
+        gate,
+        value: current ? link && link !== 'mixed' ? link : null : undefined,
+        active: target
+          ? link !== null && link !== 'mixed' && sameLink(link, target)
+          : link === 'mixed' ? 'mixed' : link !== null,
       });
     }
     case 'insertSlide': {

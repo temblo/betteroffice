@@ -98,7 +98,15 @@
       "upArrow": "上箭號",
       "downArrow": "下箭號",
       "chevron": "山形"
-    }
+    },
+    "bulletList": "項目符號",
+    "numberedList": "編號",
+    "listLevel": "清單階層",
+    "lineSpacing": "行距",
+    "spaceBefore": "段落前間距",
+    "spaceAfter": "段落後間距",
+    "highlight": "醒目提示",
+    "link": "連結"
   },
   "slides": {
     "panelLabel": "投影片",
@@ -258,7 +266,9 @@
       "aborted": "外掛程式動作在命令執行前已取消。",
       "clipboardUnavailable": "無法存取剪貼簿或存取遭到拒絕。",
       "tableRequired": "請先將游標置於表格儲存格中。",
-      "lastSlide": "無法刪除最後一張投影片。"
+      "lastSlide": "無法刪除最後一張投影片。",
+      "listLevelBoundary": "段落無法再朝該方向移動。",
+      "rangeRequired": "請選取文字，或將游標置於連結中。"
     },
     "cut": "剪下",
     "copy": "複製",
@@ -273,7 +283,17 @@
     "insertColumnsLeft": "在左側插入欄",
     "insertColumnsRight": "在右側插入欄",
     "deleteRows": "刪除列",
-    "deleteColumns": "刪除欄"
+    "deleteColumns": "刪除欄",
+    "listNone": "無",
+    "bullets": {
+      "disc": "實心圓形項目符號",
+      "circle": "空心圓形項目符號",
+      "square": "實心方形項目符號",
+      "hollowSquare": "空心方形項目符號",
+      "arrow": "箭頭項目符號",
+      "dash": "破折號項目符號"
+    },
+    "pointsValue": "{points} pt"
   },
   "plugins": {
     "toolbarGroup": "外掛程式",

@@ -8,6 +8,8 @@ export interface TextStyle {
   strike?: string;
   spacingPt?: number;
   baselinePct?: number;
+  /** `#rrggbb` drawn behind the text (`a:highlight`); `null` in a patch removes it. */
+  highlight?: string | null;
 }
 
 export type TextStylePatch = TextStyle;
@@ -26,11 +28,46 @@ export interface TextStyleSnapshot {
   kernPt?: number | null;
   /** `a:rPr@cap`: how the run is cased when drawn, never in the stored text. */
   caps?: 'none' | 'small' | 'all' | null;
+  /** `#rrggbb`; absent without a highlight, `null` when the selection mixes them. */
+  highlight?: string | null;
 }
+
+/** Where a link goes: an address, or a slide of the deck by id. */
+export type HyperlinkTarget = { kind: 'url'; href: string } | { kind: 'slide'; slideId: string };
+
+/** A link an edit set on a run; `none` removes the link the file gave it. */
+export type TextRunLink = HyperlinkTarget | { kind: 'none' };
 
 export interface TextRunSnapshot {
   text: string;
   style: TextStyleSnapshot;
+  /** The run's edited link; absent keeps what the file declares. */
+  link?: TextRunLink;
+}
+
+/** `a:lnSpc`, `a:spcBef` or `a:spcAft`: a percentage (1.5 is 150%) or points. */
+export type ParagraphSpacing = { type: 'percent'; value: number } | { type: 'points'; value: number };
+
+/** The typeface a list marker is drawn in. */
+export type BulletFont = { type: 'followText' } | { type: 'typeface'; value: string };
+
+/**
+ * Paragraph properties a range sets on every paragraph it touches; absent fields stay as they
+ * are. `bullet` and `numbering` both set the list marker, so give at most one; `null` removes it.
+ */
+export interface ParagraphPropertiesPatch {
+  /** A one-character marker and its typeface; without one the marker follows the text's font. */
+  bullet?: { char: string; font?: string } | null;
+  /** An `a:buAutoNum` scheme, such as `arabicPeriod`, and the first number, 1 by default. */
+  numbering?: { scheme: string; startAt?: number } | null;
+  /** 0 to 8. */
+  level?: number;
+  /** Moves each paragraph this many levels, staying within 0 to 8. */
+  levelDelta?: number;
+  /** A multiple of single spacing, or exact points. */
+  lineSpacing?: { multiple: number } | { points: number };
+  spaceBeforePt?: number;
+  spaceAfterPt?: number;
 }
 
 /** OOXML `a:pPr@algn` token. */
@@ -41,6 +78,15 @@ export interface ParagraphSnapshot {
   alignment: string | null;
   level: number;
   bulletJson: string | null;
+  /** Set by edits over what the file declares; effective values in a formatting read. */
+  bulletFont?: BulletFont;
+  /** `a:pPr@marL` in EMU. */
+  marginLeft?: number;
+  /** `a:pPr@indent` in EMU. */
+  indent?: number;
+  lineSpacing?: ParagraphSpacing;
+  spaceBefore?: ParagraphSpacing;
+  spaceAfter?: ParagraphSpacing;
   runs: TextRunSnapshot[];
 }
 
@@ -573,6 +619,8 @@ export interface PositionedTextRun {
   underline: boolean;
   strike?: string;
   color: string;
+  /** Filled behind the run from its ascent to its descent. */
+  highlight?: string;
   letterSpacingPx?: number;
   baselineOffsetPx?: number;
   /** `false` when layout shaped the run without kerning, below its `kern` threshold; absent when kerned. */
@@ -636,7 +684,8 @@ export interface TextLink {
 export type TextLinkTarget =
   | { kind: 'url'; href: string }
   | { kind: 'slide'; index: number }
-  | { kind: 'jump'; jump: 'next' | 'previous' | 'first' | 'last' };
+  | { kind: 'jump'; jump: 'next' | 'previous' | 'first' | 'last' }
+  | { kind: 'slideId'; slideId: string };
 
 export interface PlaceholderPrimitive extends PrimitiveBase {
   kind: 'placeholder';
