@@ -22,7 +22,8 @@ export const SHAPE_PRESETS = [
 ] as const satisfies ReadonlyArray<{ geometry: string; labelKey: TranslationKey }>;
 
 export type PptxShapePreset = (typeof SHAPE_PRESETS)[number]['geometry'];
-export type PptxEditorTool = 'select' | 'textBox' | `shape:${PptxShapePreset}`;
+/** `line` draws a straight line; Shift keeps it to 45 degree steps. */
+export type PptxEditorTool = 'select' | 'textBox' | 'line' | `shape:${PptxShapePreset}`;
 export type PptxZoom = number | 'fit';
 
 export interface SelectionFormatting {

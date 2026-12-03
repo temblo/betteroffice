@@ -72,7 +72,7 @@ export type {
   PresentationCommandMethods, PresentationCommandOpenOptions, PresentationCommandOpenResult,
   PresentationCommandOutcome, PresentationCommandPayloads, PresentationCommandReadResult,
   PresentationCommandRefusalReason, PresentationCommandSaveResult, PresentationCommandSelection,
-  PresentationCommandSelected, PresentationCommandObjectSelection, PresentationCommandObjectTarget,
+  PresentationCommandSelected, PresentationCommandObjectSelection, PresentationCommandObjectMember, PresentationCommandArrangementState, PresentationCommandArrangedShape, PresentationCommandObjectTarget,
   PresentationCommandResizeHandle, PresentationCommandSelectionReference, PresentationCommandTextInput,
   PresentationCommandThumbnailRequest, PresentationCommandThumbnailResult, PresentationCommandToolbarContext,
 } from './session/commandProtocol';

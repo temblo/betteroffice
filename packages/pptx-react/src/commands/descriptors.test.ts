@@ -34,6 +34,9 @@ describe('PPTX command descriptors', () => {
         'Mod+C copy',
         'Mod+V paste',
         'Mod+Shift+V pasteAsPlainText',
+        'Mod+G group',
+        'Mod+Shift+G ungroup',
+        'Mod+D duplicate',
       ].sort()
     );
     expect(PPTX_COMMAND_DESCRIPTORS.redo.shortcuts.map((shortcut) => shortcut.chord)).toEqual(['Mod+Shift+Z', 'Mod+Y']);

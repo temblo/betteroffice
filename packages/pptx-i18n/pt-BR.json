@@ -106,7 +106,53 @@
     "spaceBefore": "Espaço antes do parágrafo",
     "spaceAfter": "Espaço depois do parágrafo",
     "highlight": "Realçar",
-    "link": "Link"
+    "link": "Link",
+    "lineTool": "Linha",
+    "rotate": "Girar",
+    "rotateRight": "Girar 90° para a direita",
+    "rotateLeft": "Girar 90° para a esquerda",
+    "rotation": "Rotação",
+    "flip": "Inverter",
+    "flipHorizontal": "Inverter horizontalmente",
+    "flipVertical": "Inverter verticalmente",
+    "alignObjects": "Alinhar objetos",
+    "alignObjectsLeft": "Alinhar à esquerda",
+    "alignObjectsCenter": "Alinhar ao centro",
+    "alignObjectsRight": "Alinhar à direita",
+    "alignObjectsTop": "Alinhar em cima",
+    "alignObjectsMiddle": "Alinhar ao meio",
+    "alignObjectsBottom": "Alinhar embaixo",
+    "distributeHorizontally": "Distribuir horizontalmente",
+    "distributeVertically": "Distribuir verticalmente",
+    "group": "Agrupar",
+    "ungroup": "Desagrupar",
+    "shapeGeometry": "Tamanho e posição",
+    "duplicate": "Duplicar",
+    "lineDash": "Tipo de traço",
+    "dashes": {
+      "solid": "Sólido",
+      "dot": "Ponto redondo",
+      "sysDot": "Ponto quadrado",
+      "dash": "Traço",
+      "sysDash": "Traço curto",
+      "dashDot": "Traço e ponto",
+      "lgDash": "Traço longo",
+      "lgDashDot": "Traço longo e ponto",
+      "lgDashDotDot": "Traço longo, ponto, ponto",
+      "sysDashDot": "Traço curto e ponto",
+      "sysDashDotDot": "Traço curto, ponto, ponto"
+    },
+    "arrows": "Setas",
+    "arrowStyles": {
+      "none": "Sem setas",
+      "end": "Seta no fim",
+      "start": "Seta no início",
+      "both": "Setas nas duas pontas",
+      "stealth": "Seta furtiva no fim",
+      "open": "Seta aberta no fim",
+      "ovalStart": "Oval no início, seta no fim",
+      "diamonds": "Losangos nas duas pontas"
+    }
   },
   "slides": {
     "panelLabel": "Slides",
@@ -118,7 +164,8 @@
     "chartNoData": "Sem dados",
     "slideWithTitle": "Slide {current} de {total}: {title}",
     "objectSelected": "{name} selecionado",
-    "editingText": "Editando {name}"
+    "editingText": "Editando {name}",
+    "objectsSelected": "{count} objetos selecionados"
   },
   "editor": {
     "appLabel": "Editor de slides da apresentação",
@@ -154,7 +201,11 @@
       "s": "Redimensionar parte inferior",
       "sw": "Redimensionar canto inferior esquerdo",
       "w": "Redimensionar lado esquerdo"
-    }
+    },
+    "defaultLineName": "Linha",
+    "rotate": "Girar",
+    "lineStart": "Mover o início da linha",
+    "lineEnd": "Mover o fim da linha"
   },
   "presentation": {
     "label": "Apresentação de slides",
@@ -268,7 +319,9 @@
       "tableRequired": "Primeiro, posicione o cursor em uma célula da tabela.",
       "lastSlide": "Não é possível excluir o último slide.",
       "listLevelBoundary": "Os parágrafos não podem se mover mais nessa direção.",
-      "rangeRequired": "Selecione um texto ou coloque o cursor em um link."
+      "rangeRequired": "Selecione um texto ou coloque o cursor em um link.",
+      "moreShapesRequired": "Selecione mais formas primeiro.",
+      "groupRequired": "Selecione um grupo primeiro."
     },
     "cut": "Recortar",
     "copy": "Copiar",

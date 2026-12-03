@@ -106,7 +106,53 @@
     "spaceBefore": "段落前間距",
     "spaceAfter": "段落後間距",
     "highlight": "醒目提示",
-    "link": "連結"
+    "link": "連結",
+    "lineTool": "直線",
+    "rotate": "旋轉",
+    "rotateRight": "向右旋轉 90°",
+    "rotateLeft": "向左旋轉 90°",
+    "rotation": "旋轉角度",
+    "flip": "翻轉",
+    "flipHorizontal": "水平翻轉",
+    "flipVertical": "垂直翻轉",
+    "alignObjects": "對齊物件",
+    "alignObjectsLeft": "靠左對齊",
+    "alignObjectsCenter": "水平置中",
+    "alignObjectsRight": "靠右對齊",
+    "alignObjectsTop": "靠上對齊",
+    "alignObjectsMiddle": "垂直置中",
+    "alignObjectsBottom": "靠下對齊",
+    "distributeHorizontally": "水平均分",
+    "distributeVertically": "垂直均分",
+    "group": "群組",
+    "ungroup": "取消群組",
+    "shapeGeometry": "大小與位置",
+    "duplicate": "複製",
+    "lineDash": "虛線類型",
+    "dashes": {
+      "solid": "實線",
+      "dot": "圓點",
+      "sysDot": "方點",
+      "dash": "虛線",
+      "sysDash": "短虛線",
+      "dashDot": "虛點線",
+      "lgDash": "長虛線",
+      "lgDashDot": "長虛點線",
+      "lgDashDotDot": "長虛點點線",
+      "sysDashDot": "短虛點線",
+      "sysDashDotDot": "短虛點點線"
+    },
+    "arrows": "箭號",
+    "arrowStyles": {
+      "none": "無箭號",
+      "end": "終點箭號",
+      "start": "起點箭號",
+      "both": "兩端箭號",
+      "stealth": "終點燕尾箭號",
+      "open": "終點開放式箭號",
+      "ovalStart": "起點橢圓，終點箭號",
+      "diamonds": "兩端菱形"
+    }
   },
   "slides": {
     "panelLabel": "投影片",
@@ -118,7 +164,8 @@
     "chartNoData": "無資料",
     "slideWithTitle": "第 {current} 張投影片，共 {total} 張：{title}",
     "objectSelected": "已選取 {name}",
-    "editingText": "正在編輯 {name}"
+    "editingText": "正在編輯 {name}",
+    "objectsSelected": "已選取 {count} 個物件"
   },
   "editor": {
     "appLabel": "簡報投影片編輯器",
@@ -154,7 +201,11 @@
       "s": "調整下方大小",
       "sw": "調整左下大小",
       "w": "調整左側大小"
-    }
+    },
+    "defaultLineName": "直線",
+    "rotate": "旋轉",
+    "lineStart": "移動直線起點",
+    "lineEnd": "移動直線終點"
   },
   "presentation": {
     "label": "投影片放映",
@@ -268,7 +319,9 @@
       "tableRequired": "請先將游標置於表格儲存格中。",
       "lastSlide": "無法刪除最後一張投影片。",
       "listLevelBoundary": "段落無法再朝該方向移動。",
-      "rangeRequired": "請選取文字，或將游標置於連結中。"
+      "rangeRequired": "請選取文字，或將游標置於連結中。",
+      "moreShapesRequired": "請先選取更多圖形。",
+      "groupRequired": "請先選取群組。"
     },
     "cut": "剪下",
     "copy": "複製",

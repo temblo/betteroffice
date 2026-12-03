@@ -106,7 +106,53 @@
     "spaceBefore": "Khoảng cách trước đoạn",
     "spaceAfter": "Khoảng cách sau đoạn",
     "highlight": "Đánh dấu",
-    "link": "Liên kết"
+    "link": "Liên kết",
+    "lineTool": "Đường thẳng",
+    "rotate": "Xoay",
+    "rotateRight": "Xoay phải 90°",
+    "rotateLeft": "Xoay trái 90°",
+    "rotation": "Góc xoay",
+    "flip": "Lật",
+    "flipHorizontal": "Lật ngang",
+    "flipVertical": "Lật dọc",
+    "alignObjects": "Căn chỉnh đối tượng",
+    "alignObjectsLeft": "Căn trái",
+    "alignObjectsCenter": "Căn giữa",
+    "alignObjectsRight": "Căn phải",
+    "alignObjectsTop": "Căn trên",
+    "alignObjectsMiddle": "Căn giữa theo chiều dọc",
+    "alignObjectsBottom": "Căn dưới",
+    "distributeHorizontally": "Phân phối theo chiều ngang",
+    "distributeVertically": "Phân phối theo chiều dọc",
+    "group": "Nhóm",
+    "ungroup": "Bỏ nhóm",
+    "shapeGeometry": "Kích thước và vị trí",
+    "duplicate": "Nhân bản",
+    "lineDash": "Kiểu nét đứt",
+    "dashes": {
+      "solid": "Liền",
+      "dot": "Chấm tròn",
+      "sysDot": "Chấm vuông",
+      "dash": "Gạch",
+      "sysDash": "Gạch ngắn",
+      "dashDot": "Gạch chấm",
+      "lgDash": "Gạch dài",
+      "lgDashDot": "Gạch dài chấm",
+      "lgDashDotDot": "Gạch dài chấm chấm",
+      "sysDashDot": "Gạch ngắn chấm",
+      "sysDashDotDot": "Gạch ngắn chấm chấm"
+    },
+    "arrows": "Mũi tên",
+    "arrowStyles": {
+      "none": "Không có mũi tên",
+      "end": "Mũi tên ở cuối",
+      "start": "Mũi tên ở đầu",
+      "both": "Mũi tên ở cả hai đầu",
+      "stealth": "Mũi tên nhọn ở cuối",
+      "open": "Mũi tên mở ở cuối",
+      "ovalStart": "Hình bầu dục ở đầu, mũi tên ở cuối",
+      "diamonds": "Hình thoi ở cả hai đầu"
+    }
   },
   "slides": {
     "panelLabel": "Trang chiếu",
@@ -118,7 +164,8 @@
     "chartNoData": "Không có dữ liệu",
     "slideWithTitle": "Trang chiếu {current} / {total}: {title}",
     "objectSelected": "Đã chọn {name}",
-    "editingText": "Đang chỉnh sửa {name}"
+    "editingText": "Đang chỉnh sửa {name}",
+    "objectsSelected": "Đã chọn {count} đối tượng"
   },
   "editor": {
     "appLabel": "Trình chỉnh sửa trang chiếu",
@@ -154,7 +201,11 @@
       "s": "Đổi kích cỡ cạnh dưới",
       "sw": "Đổi kích cỡ góc dưới trái",
       "w": "Đổi kích cỡ cạnh trái"
-    }
+    },
+    "defaultLineName": "Đường thẳng",
+    "rotate": "Xoay",
+    "lineStart": "Di chuyển điểm đầu đường",
+    "lineEnd": "Di chuyển điểm cuối đường"
   },
   "presentation": {
     "label": "Trình chiếu trang chiếu",
@@ -268,7 +319,9 @@
       "tableRequired": "Trước tiên, hãy đặt con trỏ vào một ô trong bảng.",
       "lastSlide": "Không thể xóa trang chiếu cuối cùng.",
       "listLevelBoundary": "Các đoạn không thể di chuyển thêm theo hướng đó.",
-      "rangeRequired": "Chọn văn bản hoặc đặt con trỏ vào một liên kết."
+      "rangeRequired": "Chọn văn bản hoặc đặt con trỏ vào một liên kết.",
+      "moreShapesRequired": "Hãy chọn thêm hình trước.",
+      "groupRequired": "Hãy chọn một nhóm trước."
     },
     "cut": "Cắt",
     "copy": "Sao chép",

@@ -13,15 +13,16 @@ import { isEngineTrap } from '../../../../shared/office-session/trap';
 import { setFontCdnConfiguration, type FontCdnConfiguration } from '../../../../shared/office-session/fontCdn';
 import { fontCdnCacheKey } from '../../../../shared/office-session/fontCdnRuntime';
 import { slicedFacesSupported } from '../../../../shared/office-session/render/pptxSlicedFonts';
-import { resizedShapeRect } from '../../../../shared/office-session/shapeResize';
+import { turnedShapeRect } from '../../../../shared/office-session/shapeResize';
 import { extendTextRange, graphemeBoundaries, textRangeAt } from '../../../../shared/textSelection';
 import { SessionFailure, type MethodHandlers, type MethodPolicies } from '../../../../shared/office-session/types';
 import type { PptxEditRequest, PptxEditResult, PptxStoryTarget, PptxStoryText, PptxTextField } from '../edits';
 import type { ProposalDiffSlide } from '../proposals';
 import { DEFAULT_EDITOR_TEXT_STYLE, insertionEchoRun, insertionStyle, typingStyle } from '../textFormatting';
 import { linkExtent, linkState, paragraphState, storyLinks, validHyperlink, validParagraphProperties } from './commandParagraphs';
-import type { HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PptxCaretAnchor, SlideDisplayList, SlidePrimitive, ShapeRect, ShapeDraft, PresetShapeDraft, PictureDraft, ShapeReceipt, ShapeSnapshot, StorySnapshot, TextStyle, TextStyleSnapshot } from '../types';
-import { canMoveShape, canResizeShape, effectiveShapeRect, findShape, findTopLevelShape, MIN_SHAPE_SIZE_EMU } from './commandShapes';
+import type { HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PptxCaretAnchor, SlideDisplayList, SlidePrimitive, ShapeRect, ShapeDraft, PresetShapeDraft, PictureDraft, ShapeReceipt, ShapeSnapshot, SlideSnapshot, StorySnapshot, TextStyle, TextStyleSnapshot } from '../types';
+import { canMoveShape, canResizeShape, drawnOrientation, effectiveShapeRect, findShape, isLineShape, MIN_SHAPE_SIZE_EMU, shapePath } from './commandShapes';
+import { groupable } from './commandOperations';
 import {
   decodeTiffImage, decodeFontFace, initWasm, openPresentation, presentationMetadata, presentationStoryFormatting,
   presentationDeleteTextJoiningParagraphs, type PresentationCommandReadResult,
@@ -46,7 +47,7 @@ import { findLine, hitGeometry, indexHitGeometry, navigateGeometry, transformedR
 import {
   CommandOutcomeUnknown, PRESENTATION_COMMAND_ADMISSION,
   type PresentationCommandAck,
-  type PresentationCommandEditState,
+  type PresentationCommandEditState, type PresentationCommandArrangementState,
   type PresentationCommandEnvelope,
   type PresentationCommandFence,
   type PresentationCommandFrame,
@@ -129,7 +130,7 @@ export function registerPresentationCommandHandlers(
     | { kind: 'font'; font: { family: string; bytes: ArrayBuffer; bold?: boolean; italic?: boolean }; fallback: boolean; fontId?: number }
     | { kind: 'insertSlide'; index: number; layoutPartPath?: string; receipt?: PresentationHistoryReceipt }
     | { kind: 'insertion'; slideId: string; draft: ShapeDraft | PresetShapeDraft | PictureDraft; receipt?: ShapeReceipt }
-    | { kind: 'object'; object: PresentationCommandObjectSelection }
+    | { kind: 'object'; object: PresentationCommandObjectSelection; extra?: string[] }
     | { kind: 'transform'; object: PresentationCommandObjectSelection; rect: ShapeRect; move: boolean }
     | { kind: 'history'; direction: 'undo' | 'redo'; receipt?: PresentationHistoryReceipt }
     | { kind: 'activation'; slideId: string }
@@ -202,6 +203,8 @@ export function registerPresentationCommandHandlers(
   let activeSlideId: string | null = null;
   let selection: PresentationCommandSelection | null = null;
   let objectSelection: PresentationCommandObjectSelection | null = null;
+  /** Every selected shape while several are, valid while the leading object keeps `token`. */
+  let extra: { token: string; ids: string[] } | null = null;
   let nextObjectToken = 0;
   const objectTokens = new Map<string, { signature: string; token: string }>();
   let pointerRange: { group: string; selection: AnchoredSelection } | undefined;
@@ -482,8 +485,7 @@ export function registerPresentationCommandHandlers(
     return retained.token;
   }
 
-  function selectedObject(slideId: string, shapeId: string): PresentationCommandObjectSelection | null {
-    const deck = presentation().snapshot();
+  function selectedObject(slideId: string, shapeId: string, deck = presentation().snapshot()): PresentationCommandObjectSelection | null {
     const slide = deck.slides.find((slide) => slide.id === slideId);
     const shape = slide && findShape(slide.shapes, shapeId);
     const geometry = authoritativeGeometry(slideId);
@@ -512,11 +514,55 @@ export function registerPresentationCommandHandlers(
       width: rect.width / units.x, height: rect.height / units.y };
     if (!bounds) return null;
     const story = shape.textStories[0];
+    const path = shapePath(slide!.shapes, shapeId) ?? [shape];
+    const orientation = drawnOrientation(path);
+    const topLevel = slide!.shapes.includes(shape);
     return { kind: 'object', slideId, shapeId, storyId: story?.id ?? '',
       anchor: 0, focus: 0, affinity: 'downstream', token: objectToken(slideId, shape), bounds, rect,
-      canMove: slide!.shapes.includes(shape) && canMoveShape(shape),
-      canResize: slide!.shapes.includes(shape) && canResizeShape(shape),
-      aspectRatioLocked: shape.aspectRatioLocked ?? false, units };
+      canMove: topLevel && canMoveShape(shape),
+      canResize: topLevel && canResizeShape(shape),
+      aspectRatioLocked: shape.aspectRatioLocked ?? false, units,
+      ...(orientation.rotationDeg ? { rotationDeg: orientation.rotationDeg } : {}),
+      ...(orientation.flipH ? { flipH: true } : {}), ...(orientation.flipV ? { flipV: true } : {}),
+      ...(isLineShape(shape) ? { line: true } : {}),
+      parentId: path.length > 1 ? path[path.length - 2]!.id : null };
+  }
+
+  /** The selection's other shapes, when the leading one still carries `extra`'s token. */
+  function selectionMembers(object: PresentationCommandObjectSelection, deck = presentation().snapshot()): PresentationCommandObjectSelection[] {
+    if (!extra || extra.token !== object.token) return [object];
+    const others = extra.ids.filter((id) => id !== object.shapeId)
+      .map((id) => selectedObject(object.slideId, id, deck))
+      .filter((member): member is PresentationCommandObjectSelection => member !== null);
+    return [object, ...others];
+  }
+
+  function withMembers(object: PresentationCommandObjectSelection): PresentationCommandObjectSelection {
+    const members = selectionMembers(object);
+    if (members.length < 2) return object;
+    return { ...object, members: members.map((member) => ({ shapeId: member.shapeId, token: member.token,
+      bounds: member.bounds, rect: member.rect, canMove: member.canMove,
+      ...(member.rotationDeg ? { rotationDeg: member.rotationDeg } : {}) })) };
+  }
+
+  /** The object a selection intent picks and the other shapes it keeps selected. */
+  function pickObjects(slideId: string, ids: readonly string[], deck = presentation().snapshot()):
+    { object: PresentationCommandObjectSelection; extra: string[] } | null {
+    const objects = ids.map((id) => selectedObject(slideId, id, deck))
+      .filter((object): object is PresentationCommandObjectSelection => object !== null);
+    const [first] = objects;
+    return first ? { object: first, extra: objects.map((object) => object.shapeId) } : null;
+  }
+
+  /** The shapes a structural edit leaves selected, or `undefined` to keep the selection. */
+  function structuralSelection(method: string, result: unknown): string[] | undefined {
+    const value = result as { shapeId?: string; shapeIds?: string[] } | undefined;
+    switch (method) {
+      case 'groupShapes': case 'addLine': return value?.shapeId ? [value.shapeId] : [];
+      case 'ungroupShapes': case 'duplicateShapes': return value?.shapeIds ?? [];
+      case 'removeShapes': return [];
+      default: return undefined;
+    }
   }
 
   function objectStory(object: PresentationCommandObjectSelection): PresentationCommandSelection | null {
@@ -773,14 +819,21 @@ export function registerPresentationCommandHandlers(
         && cached.text.paragraphs.some((paragraph) => paragraph.paragraphId === neighbour.paragraphId
           && paragraph.editable && paragraph.fields.length === 0)) echoRun = neighbour.neighbour;
     }
-    const slide = objectSelection ? opened.snapshot().slides.find((slide) => slide.id === objectSelection!.slideId) : null;
+    const deck = objectSelection ? opened.snapshot() : null;
+    const slide = objectSelection ? deck!.slides.find((slide) => slide.id === objectSelection!.slideId) : null;
     const shape = slide && slide.shapes.find((shape) => shape.id === objectSelection!.shapeId);
+    const arrangement = slide && objectSelection ? arrangementState(slide, selectionMembers(objectSelection, deck!)
+      .map((member) => findShape(slide.shapes, member.shapeId))
+      .filter((member): member is ShapeSnapshot => member !== null)) : null;
     const color = (value: string | null | undefined) => value && /^[#]?[0-9a-f]{6}$/i.test(value) ? `#${value.replace(/^#/, '')}` : null;
     lastEditState = { readOnly, ...(opened.isProposalsAvailable() ? { proposals: opened.listProposals() } : {}), notes: activeSlideId ? { slideId: activeSlideId, text: notes.get(activeSlideId) ?? '' } : null,
       object: shape && slide ? { formattable: shape.kind === 'shape', geometry: shape.geometry ?? null,
         fill: shape.fill?.type === 'none' ? null : color(shape.resolvedFillColor), stroke: color(shape.resolvedOutlineColor),
         strokeWidth: shape.resolvedOutlineColor ? (shape.outline?.width ?? 12700) / 12700 : null,
-        adjustments: shape.adjustValues, order: { index: slide.shapes.findIndex((value) => value.id === shape.id), count: slide.shapes.length } } : null, canUndo: opened.canUndo(), canRedo: opened.canRedo(),
+        adjustments: shape.adjustValues, order: { index: slide.shapes.findIndex((value) => value.id === shape.id), count: slide.shapes.length },
+        ...(arrangement ? { arrangement } : {}) }
+        : arrangement && slide ? { formattable: false, geometry: null, fill: null, stroke: null, strokeWidth: null, adjustments: {},
+          order: null, arrangement } : null, canUndo: opened.canUndo(), canRedo: opened.canRedo(),
       toolbar: { target: selection ? { slideId: selection.slideId, shapeId: selection.shapeId,
         storyId: selection.storyId } : null,
       textContext: selection ? selection.kind === 'shape' ? 'shape'
@@ -789,6 +842,30 @@ export function registerPresentationCommandHandlers(
       paragraph, link, hyperlink: link && link !== 'mixed' && link.kind === 'url' ? { url: link.href } : null, table: selection && selection.kind !== 'shape' ? stories.get(storyKey(selection))?.table ?? null : null,
       canEditText: selection !== null && !readOnly, echoRun } };
     return lastEditState;
+  }
+
+  function arrangementState(slide: SlideSnapshot, shapes: ShapeSnapshot[]): PresentationCommandArrangementState | null {
+    if (!shapes.length) return null;
+    const same = <T>(values: T[]): T | null => values.every((value) => value === values[0]) ? values[0]! : null;
+    const rects = shapes.map((shape) => effectiveShapeRect(shape));
+    const top = slide.shapes.filter((shape) => shapes.includes(shape));
+    const field = (key: keyof ShapeRect) => same(rects.map((rect) => rect?.[key] ?? null));
+    return { shapeIds: shapes.map((shape) => shape.id), topLevelIds: top.map((shape) => shape.id),
+      x: field('x'), y: field('y'), width: field('width'), height: field('height'),
+      rotation: same(shapes.map((shape) => shape.inherited?.rotationDeg ?? shape.rotationDeg)),
+      flipH: same(shapes.map((shape) => shape.inherited?.flipH ?? shape.flipH)),
+      flipV: same(shapes.map((shape) => shape.inherited?.flipV ?? shape.flipV)),
+      lockAspect: same(shapes.map((shape) => shape.aspectRatioLocked ?? false)),
+      dash: same(shapes.map((shape) => shape.outline?.style ?? 'solid')),
+      headEnd: same(shapes.map((shape) => shape.outline?.headEnd?.type ?? 'none')),
+      tailEnd: same(shapes.map((shape) => shape.outline?.tailEnd?.type ?? 'none')),
+      canGroup: top.length >= 2 && top.length === shapes.length && top.every(groupable),
+      canUngroup: top.some((shape) => shape.kind === 'group'),
+      canTransform: rects.every((rect) => rect !== null),
+      items: shapes.map((shape, index) => ({ shapeId: shape.id, rect: rects[index] ?? null,
+        rotation: shape.inherited?.rotationDeg ?? shape.rotationDeg, flipH: shape.inherited?.flipH ?? shape.flipH,
+        flipV: shape.inherited?.flipV ?? shape.flipV, lockAspect: shape.aspectRatioLocked ?? false,
+        group: shape.kind === 'group', topLevel: top.includes(shape), formattable: shape.kind === 'shape' && top.includes(shape) })) };
   }
 
   function refreshMetadata(): ReturnType<typeof presentationMetadata> {
@@ -903,6 +980,7 @@ export function registerPresentationCommandHandlers(
       objectSelection = object?.token === objectSelection.token ? object : null;
       selection = objectSelection ? objectStory(objectSelection) : null;
     }
+    if (!objectSelection || extra?.token !== objectSelection.token) extra = null;
     const edit = editState();
     refreshTopology();
     const extracted = options.onActiveFrame && (options.activeFrameWanted?.() ?? true) ? new Map<string, Uint8Array>() : undefined;
@@ -922,7 +1000,7 @@ export function registerPresentationCommandHandlers(
     const reply = transferable<PresentationCommandAck>({ ...identity!, epoch: documentEpoch, throughSeq, version,
       ...(updates.length ? { updates } : {}),
       ...(observeChanges && commandOutcomes.some((outcome) => outcome.committed) ? { change: { ...identity!, throughSeq, version, snapshot: presentation().snapshot() } } : {}),
-      selection: objectSelection ?? (selection
+      selection: (objectSelection && withMembers(objectSelection)) ?? (selection
         ? { ...selection, canResize: stories.get(storyKey(selection))?.canResize ?? false } : null),
       editState: edit, outcomes: commandOutcomes,
       dirtySlideIds, activeSlideId, historyThroughSeq, ...slicedFonts?.ack(),
@@ -1104,20 +1182,69 @@ export function registerPresentationCommandHandlers(
       const { frame: tag } = command.payload;
       if (!objectFrame(tag) || command.basis.version !== version || presentation().version() !== version) return 'stale-basis';
       if (composition) return 'invalid-composition';
+      const mode = command.payload.mode ?? 'replace';
+      if (!['replace', 'toggle', 'add'].includes(mode)) return 'invalid-payload';
+      const deck = presentation().snapshot();
+      const slide = deck.slides.find((slide) => slide.id === tag.slideId);
+      if (!slide) return 'bad-target';
+      const current = objectSelection?.slideId === tag.slideId
+        ? selectionMembers(objectSelection, deck).map((member) => member.shapeId) : [];
+      const choose = (id: string): Admission | PresentationCommandRefusalReason => {
+        if (mode === 'replace') {
+          const object = selectedObject(tag.slideId, id, deck);
+          return object ? { kind: 'object', object } : 'bad-target';
+        }
+        const level = (candidate: string) => shapePath(slide.shapes, candidate)?.slice(0, -1).map((shape) => shape.id).join('/');
+        const kept = current.filter((selected) => level(selected) === level(id));
+        const ids = kept.includes(id) ? mode === 'toggle' ? kept.filter((selected) => selected !== id) : kept : [...kept, id];
+        if (!ids.length) return { kind: 'selection', selection: null };
+        const picked = pickObjects(tag.slideId, ids, deck);
+        return picked ? { kind: 'object', ...picked } : 'bad-target';
+      };
       if ('shapeId' in command.payload) {
         if (typeof command.payload.shapeId !== 'string') return 'invalid-payload';
-        const object = selectedObject(tag.slideId, command.payload.shapeId);
-        return object ? { kind: 'object', object } : 'bad-target';
+        return choose(command.payload.shapeId);
+      }
+      if ('shapeIds' in command.payload || 'all' in command.payload || 'marquee' in command.payload) {
+        let ids: string[];
+        if ('shapeIds' in command.payload) {
+          const requested = command.payload.shapeIds;
+          if (!Array.isArray(requested) || !requested.length || requested.length > 1000 ||
+            requested.some((id) => typeof id !== 'string') || new Set(requested).size !== requested.length) return 'invalid-payload';
+          const level = (candidate: string) => shapePath(slide.shapes, candidate)?.slice(0, -1).map((shape) => shape.id).join('/');
+          if (requested.some((id) => level(id) === undefined || level(id) !== level(requested[0]!))) return 'bad-target';
+          ids = requested;
+        } else if ('all' in command.payload) {
+          if (command.payload.all !== true) return 'invalid-payload';
+          ids = slide.shapes.filter((shape) => !shape.hidden).map((shape) => shape.id);
+        } else {
+          const area = command.payload.marquee;
+          if (!area || ![area.x, area.y, area.width, area.height].every(Number.isFinite) || area.width < 0 || area.height < 0) return 'invalid-payload';
+          ids = slide.shapes.filter((shape) => {
+            if (shape.hidden) return false;
+            const bounds = selectedObject(tag.slideId, shape.id, deck)?.bounds;
+            return bounds !== undefined && bounds.x >= area.x && bounds.y >= area.y &&
+              bounds.x + bounds.width <= area.x + area.width && bounds.y + bounds.height <= area.y + area.height;
+          }).map((shape) => shape.id);
+          if (mode !== 'replace') ids = [...new Set([...current.filter((id) => slide.shapes.some((shape) => shape.id === id)), ...ids])];
+        }
+        if (!ids.length) return mode === 'replace' ? { kind: 'selection', selection: null } : { kind: 'noop' };
+        const picked = pickObjects(tag.slideId, ids, deck);
+        return picked ? { kind: 'object', ...picked } : 'bad-target';
       }
       const { x, y, scale } = command.payload;
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(scale) || scale <= 0) return 'invalid-payload';
       const geometry = frames.get(frameKey(tag))!.geometry;
       const hit = hitGeometry(geometry, { x, y }, undefined, scale);
       if (hit?.kind !== 'shape') return 'bad-target';
-      const slide = presentation().snapshot().slides.find((slide) => slide.id === tag.slideId);
-      const shape = slide && findTopLevelShape(slide, hit.shapeId);
-      const object = shape ? selectedObject(tag.slideId, shape.id) : null;
-      return object ? { kind: 'object', object } : 'bad-target';
+      const path = shapePath(slide.shapes, hit.shapeId);
+      if (!path) return 'bad-target';
+      const primary = objectSelection?.slideId === tag.slideId ? objectSelection : null;
+      const at = primary ? path.findIndex((shape) => shape.id === primary.shapeId) : -1;
+      const inside = primary?.parentId ? path.findIndex((shape) => shape.id === primary.parentId) : -1;
+      const depth = command.payload.enter && at >= 0 && at < path.length - 1 ? at + 1
+        : inside >= 0 && inside < path.length - 1 ? inside + 1 : 0;
+      return choose(path[depth]!.id);
     }
     if (command.kind === 'moveShape' || command.kind === 'setShapeRect') {
       const relativeMove = command.kind === 'moveShape' && 'delta' in command.payload ? command.payload : null;
@@ -1140,12 +1267,12 @@ export function registerPresentationCommandHandlers(
         ? { ...object.rect, x: object.rect.x + Math.round(relative.delta.x * object.units.x),
           y: object.rect.y + Math.round(relative.delta.y * object.units.y) }
         : 'x' in command.payload ? { ...object.rect, x: command.payload.x, y: command.payload.y } : null
-        : relativeResize ? resizedShapeRect(object.rect, relativeResize.handle, {
+        : relativeResize ? turnedShapeRect(object.rect, object.rotationDeg ?? 0, relativeResize.handle, {
           x: Math.round(relativeResize.delta.x * object.units.x),
           y: Math.round(relativeResize.delta.y * object.units.y),
-        }, MIN_SHAPE_SIZE_EMU, object.aspectRatioLocked) : 'rect' in command.payload ? command.payload.rect : null;
+        }, object.line ? 0 : MIN_SHAPE_SIZE_EMU, object.aspectRatioLocked) : 'rect' in command.payload ? command.payload.rect : null;
       if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isSafeInteger) ||
-        rect.width <= 0 || rect.height <= 0 || !move &&
+        (object.line ? rect.width < 0 || rect.height < 0 || rect.width + rect.height <= 0 : rect.width <= 0 || rect.height <= 0) || !move && !object.line &&
         (rect.width !== object.rect.width && rect.width < MIN_SHAPE_SIZE_EMU ||
           rect.height !== object.rect.height && rect.height < MIN_SHAPE_SIZE_EMU)) return 'invalid-payload';
       return { kind: 'transform', object, rect: { ...rect }, move };
@@ -1569,7 +1696,20 @@ export function registerPresentationCommandHandlers(
       if (admitted.method === 'duplicateSlides') activeSlideId = (admitted.result as { slideId: string }[])[0]?.slideId ?? activeSlideId;
       selection = selected ? resolve(selected) : null;
       if (selection && (!target(selection) || selection.slideId !== activeSlideId)) selection = null;
+      const kept = object ? selectionMembers(object).map((member) => member.shapeId) : [];
       objectSelection = object && object.slideId === activeSlideId ? selectedObject(object.slideId, object.shapeId) : null;
+      if (objectSelection && kept.length > 1) {
+        const picked = pickObjects(objectSelection.slideId, kept);
+        extra = picked && picked.extra.length > 1 ? { token: picked.object.token, ids: picked.extra } : null;
+        objectSelection = picked?.object ?? null;
+      }
+      const made = structuralSelection(admitted.method, admitted.result);
+      if (made && activeSlideId) {
+        const picked = made.length ? pickObjects(activeSlideId, made) : null;
+        objectSelection = picked?.object ?? null;
+        extra = picked && picked.extra.length > 1 ? { token: picked.object.token, ids: picked.extra } : null;
+        selection = objectSelection ? objectStory(objectSelection) : null;
+      }
       clearMarks();
       return true;
     }
@@ -1591,12 +1731,15 @@ export function registerPresentationCommandHandlers(
     }
     if (admitted.kind === 'batch') {
       const anchored = selection ? anchor(selection) : null;
+      const object = objectSelection;
       admitted.result = opened.applyEdits(admitted.request);
       if (!admitted.result.ok || !admitted.result.applied) return false;
       admitted.receipt = { applied: true, changedSlideIds: admitted.result.changedSlides, deckSizeChanged: false, slideOrderChanged: false };
       refreshHistory(command.seq, admitted.receipt);
       selection = anchored ? resolve(anchored) : null;
-      objectSelection = null;
+      const kept = object && object.slideId === activeSlideId ? selectedObject(object.slideId, object.shapeId) : null;
+      objectSelection = kept && kept.token === object!.token ? kept : null;
+      if (objectSelection) selection = objectStory(objectSelection);
       clearMarks();
       return true;
     }
@@ -1655,7 +1798,10 @@ export function registerPresentationCommandHandlers(
       selection = objectStory(object);
       objectSelection = object;
       activeSlideId = object.slideId;
-      if (admitted.kind === 'object') return false;
+      if (admitted.kind === 'object') {
+        extra = admitted.extra && admitted.extra.length > 1 ? { token: object.token, ids: admitted.extra } : null;
+        return false;
+      }
       if (object.rect && Object.keys(admitted.rect).every((key) =>
         admitted.rect[key as keyof ShapeRect] === object.rect![key as keyof ShapeRect])) return false;
       opened.addUndoBoundary();

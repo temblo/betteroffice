@@ -5,6 +5,7 @@ import type {
 } from '@betteroffice/pptx/worker';
 import { MIN_SHAPE_SIZE_EMU, passedDragThreshold, RESIZE_HANDLES, resizeCommitDelta, resizeCursor, resizedBounds,
   slidePoint, type ResizeHandle, type SlidePoint } from '../interactions';
+import { turnedShapeRect } from '../../../../shared/office-session/shapeResize';
 import { hitConfirmedGeometry, peerlessGestureActive, peerlessInputReference, setPeerlessGestureActive, type PeerlessViewStore } from './peerlessViewStore';
 import type { PeerlessPresentation } from './usePeerlessPresentation';
 
@@ -21,6 +22,9 @@ interface ShapeGesture {
   handle?: ResizeHandle;
   object: Promise<PresentationCommandObjectSelection | null>;
   selected: PresentationCommandObjectSelection | null;
+  /** The object selected before the press, which a click on it again enters. */
+  previous: string | null;
+  scale: number;
   dragging: boolean;
   cancelled: boolean;
   abort: AbortController;
@@ -29,6 +33,8 @@ interface ShapeGesture {
 export interface PeerlessShapePreview {
   token: string;
   bounds: ShapeRect;
+  /** The unturned frame of a turned shape being resized, in canvas pixels. */
+  frame?: ShapeRect;
   retainCanvas?: { slideId: string; release(): void };
   request?: {
     gesture: string;
@@ -50,8 +56,10 @@ export function peerlessGestureRect(object: PresentationCommandObjectSelection, 
   if (!object.rect || !object.canMove || handle && !object.canResize) return null;
   const emu = { x: Math.round(delta.x * object.units.x), y: Math.round(delta.y * object.units.y) };
   if (emu.x === 0 && emu.y === 0) return { ...object.rect };
-  return handle ? resizedBounds(object.rect, handle, emu, MIN_SHAPE_SIZE_EMU, object.aspectRatioLocked)
-    : { ...object.rect, x: object.rect.x + emu.x, y: object.rect.y + emu.y };
+  if (!handle) return { ...object.rect, x: object.rect.x + emu.x, y: object.rect.y + emu.y };
+  return object.rotationDeg
+    ? turnedShapeRect(object.rect, object.rotationDeg, handle, emu, object.line ? 0 : MIN_SHAPE_SIZE_EMU, object.aspectRatioLocked)
+    : resizedBounds(object.rect, handle, emu, object.line ? 0 : MIN_SHAPE_SIZE_EMU, object.aspectRatioLocked);
 }
 
 function previewBounds(object: PresentationCommandObjectSelection, rect: ShapeRect, resize: boolean): ShapeRect {
@@ -157,7 +165,9 @@ export function usePeerlessShapeGestures(store: PeerlessViewStore | null, {
     if (gesture.current !== current || current.cancelled || !current.dragging || !current.selected ||
       store?.getSnapshot().editState.readOnly) return;
     const rect = peerlessGestureRect(current.selected, current.delta, current.handle);
+    const turned = current.handle && current.selected.rotationDeg ? previewBounds(current.selected, rect!, true) : null;
     if (rect) setPreview({ token: current.selected.token, bounds: previewBounds(current.selected, rect, Boolean(current.handle)),
+      ...(turned ? { frame: turned } : {}),
       ...(current.handle && current.selected.storyId ? { request: { gesture: current.group, frame: current.frame,
         target: { slideId: current.selected.slideId, shapeId: current.selected.shapeId, token: current.selected.token },
         rect } } : {}) });
@@ -201,6 +211,7 @@ export function usePeerlessShapeGestures(store: PeerlessViewStore | null, {
       start, client: { x: event.clientX, y: event.clientY }, delta: { x: 0, y: 0 },
       shapeId, dragThreshold: repeated ? 8 : 4,
       handle, object: operation, selected: handle && selected?.kind === 'object' ? selected : null,
+      previous: !handle && selected?.kind === 'object' && !selected.members ? selected.token : null, scale,
       dragging: false, cancelled: false, abort: new AbortController() };
     gesture.current = current;
     setPeerlessGestureActive(store, 'shape', true);
@@ -260,6 +271,14 @@ export function usePeerlessShapeGestures(store: PeerlessViewStore | null, {
     if (!dragging || delta.x === 0 && delta.y === 0) {
       outstanding.current.delete(current);
       setPreview(null);
+      if (!current.handle && current.previous && !current.cancelled) {
+        const { start, frame, scale } = current;
+        void current.object.then((object) => {
+          if (object?.token !== current.previous || current.cancelled || !presentation?.current) return;
+          void store.dispatch({ kind: 'selectObject', payload: { frame, x: start.x, y: start.y, scale, enter: true,
+            inputTime, undoGroup: current.group } }).catch(() => {});
+        });
+      }
       return true;
     }
     const commit = (object: PresentationCommandObjectSelection) => {

@@ -233,6 +233,10 @@ export interface ShapeSnapshot {
   graphic: unknown | null;
   textStories: StorySnapshot[];
   children: ShapeSnapshot[];
+  /** A group's child coordinate space (`a:chOff`, `a:chExt`). */
+  childRect?: ShapeRect;
+  /** The source path of the shape a duplicate was copied from. */
+  copyOf?: string;
 }
 
 /** The transform a placeholder takes from its layout or master. */
@@ -405,9 +409,64 @@ export interface PictureDraft {
   mediaBase64: string;
 }
 
+/** `a:prstDash` values a stroke takes; `solid` removes the dash. */
+export type LineDash = 'solid' | 'dot' | 'dash' | 'lgDash' | 'dashDot' | 'lgDashDot' | 'lgDashDotDot'
+  | 'sysDash' | 'sysDot' | 'sysDashDot' | 'sysDashDotDot';
+
+/** `a:headEnd` and `a:tailEnd` types; `none` removes the end. */
+export type LineEndType = 'none' | 'triangle' | 'stealth' | 'diamond' | 'oval' | 'arrow';
+
+/** A stroke to set; `{}` removes the outline. */
 export interface ShapeStroke {
   color?: string;
   widthPt?: number;
+  dash?: LineDash;
+  headEnd?: LineEndType;
+  tailEnd?: LineEndType;
+}
+
+/** New geometry for one shape, in EMU and degrees; absent fields stay as they are. */
+export interface ShapeTransformEntry {
+  shapeId: string;
+  rect?: ShapeRect;
+  rotationDeg?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  aspectRatioLocked?: boolean;
+}
+
+export interface ShapeGeometry {
+  rect: ShapeRect;
+  rotationDeg: number;
+  flipH: boolean;
+  flipV: boolean;
+  aspectRatioLocked: boolean;
+}
+
+export interface ShapeTransformReceipt {
+  slideId: string;
+  changes: { shapeId: string; before: ShapeGeometry; after: ShapeGeometry }[];
+}
+
+/** How shapes line up: an edge or center to align, or even gaps to distribute. */
+export type ArrangeMode = 'alignLeft' | 'alignCenter' | 'alignRight' | 'alignTop' | 'alignMiddle' | 'alignBottom'
+  | 'distributeHorizontally' | 'distributeVertically';
+
+/** What shapes align against: the slide, or the box around the shapes. */
+export type ArrangeRelative = 'slide' | 'selection';
+
+/** The shapes a structural edit made or kept, in paint order. */
+export interface ShapesReceipt {
+  slideId: string;
+  shapeIds: string[];
+}
+
+/** A straight line from `start` to `end`, in EMU, saved as a connector. */
+export interface LineDraft {
+  name: string;
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+  stroke?: ShapeStroke;
 }
 
 export interface ShapeFillReceipt {

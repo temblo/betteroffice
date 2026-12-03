@@ -17,7 +17,7 @@ export interface PptxViewSlide {
   revision: number;
 }
 
-/** @experimental The editor selects one shape at a time, so `shapeIds` holds one id. */
+/** @experimental `shapeIds` lists every selected shape, the leading one first. */
 export type PptxViewSelection =
   | { kind: 'none' }
   | { kind: 'shapes'; slideId: string; shapeIds: readonly string[] }
@@ -181,7 +181,8 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
     const table = view.editState.toolbar.table;
     const selection: PptxViewSelection = !selected ? NO_SELECTION
       : selected.kind === 'object' || selected.kind === 'shape'
-        ? { kind: 'shapes', slideId: selected.slideId, shapeIds: [selected.shapeId] }
+        ? { kind: 'shapes', slideId: selected.slideId, shapeIds: selected.kind === 'object' && selected.members
+          ? selected.members.map((member) => member.shapeId) : [selected.shapeId] }
         : { kind: table?.shapeId === selected.shapeId ? 'table' : 'text', slideId: selected.slideId, shapeId: selected.shapeId };
     const notes = view.editState.notes?.slideId === activeSlideId ? view.editState.notes?.text ?? '' : '';
     const nextPeers = peers.map((peer) => ({ clientId: peer.state.clientId, name: peer.state.user.name,

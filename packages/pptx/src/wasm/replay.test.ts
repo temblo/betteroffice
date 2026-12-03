@@ -207,6 +207,39 @@ test('all_supported_ops_match_across_handles', async () => {
   ].sort());
 }, 60_000);
 
+test('arrangement_ops_match_across_handles', async () => {
+  const { peer, run } = await pair(fonts());
+  const apply = (op: PresentationReplayOp) => {
+    run({ method: 'addUndoBoundary', args: [] });
+    return run(op);
+  };
+  const slide = peer.snapshot().slides[0].id;
+  const rect = { x: 100000, y: 100000, width: 2000000, height: 900000 };
+  apply({ method: 'addShape', args: [slide, { name: 'First', geometry: 'rect', rect, fill: '#123456' }] });
+  apply({ method: 'addShape', args: [slide, { name: 'Second', geometry: 'ellipse', rect: { ...rect, x: 3000000 }, fill: '#654321' }] });
+  const named = (name: string) => peer.snapshot().slides[0].shapes.find((shape) => shape.name === name)!.id;
+  const [first, second] = [named('First'), named('Second')];
+  apply({ method: 'setShapeTransforms', args: [slide, [{ shapeId: first, rotationDeg: 45, flipV: true }]] });
+  apply({ method: 'arrangeShapes', args: [slide, [first, second], 'alignBottom'] });
+  apply({ method: 'addLine', args: [slide, { name: 'Line', start: { x: 0, y: 0 }, end: { x: 500000, y: 0 }, stroke: { tailEnd: 'arrow' } }] });
+  const group = apply({ method: 'groupShapes', args: [slide, [first, second]] }).outcome.result as { shapeId: string };
+  const copies = apply({ method: 'duplicateShapes', args: [slide, [group.shapeId], 50000, 50000] }).outcome.result as { shapeIds: string[] };
+  apply({ method: 'ungroupShapes', args: [slide, copies.shapeIds] });
+  apply({ method: 'removeShapes', args: [slide, [named('Line')]] });
+  apply({ method: 'addUndoBoundary', args: [] });
+  const finalSnapshot = peer.snapshot();
+  const finalBytes = peer.save();
+  let undoCount = 0;
+  while (peer.canUndo()) {
+    expect(undoCount++).toBeLessThan(50);
+    expect(apply({ method: 'undo', args: [] }).outcome.applied).toBe(true);
+  }
+  while (peer.canRedo()) expect(apply({ method: 'redo', args: [] }).outcome.applied).toBe(true);
+  expect(peer.snapshot()).toEqual(finalSnapshot);
+  expect(peer.save()).toEqual(finalBytes);
+  expect(finalSnapshot.slides[0].shapes.slice(-3).map((shape) => shape.kind)).toEqual(['group', 'shape', 'shape']);
+}, 60_000);
+
 test('invalid_creation_then_valid_creation_keeps_ids', async () => {
   const { peer, worker, run, equal } = await pair();
   const slide = peer.snapshot().slides[0].id;

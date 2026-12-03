@@ -106,7 +106,53 @@
     "spaceBefore": "문단 앞 간격",
     "spaceAfter": "문단 뒤 간격",
     "highlight": "강조 표시",
-    "link": "링크"
+    "link": "링크",
+    "lineTool": "선",
+    "rotate": "회전",
+    "rotateRight": "오른쪽으로 90° 회전",
+    "rotateLeft": "왼쪽으로 90° 회전",
+    "rotation": "회전 각도",
+    "flip": "대칭",
+    "flipHorizontal": "좌우 대칭",
+    "flipVertical": "상하 대칭",
+    "alignObjects": "개체 맞춤",
+    "alignObjectsLeft": "왼쪽 맞춤",
+    "alignObjectsCenter": "가운데 맞춤",
+    "alignObjectsRight": "오른쪽 맞춤",
+    "alignObjectsTop": "위쪽 맞춤",
+    "alignObjectsMiddle": "중간 맞춤",
+    "alignObjectsBottom": "아래쪽 맞춤",
+    "distributeHorizontally": "가로 간격 동일하게",
+    "distributeVertically": "세로 간격 동일하게",
+    "group": "그룹",
+    "ungroup": "그룹 해제",
+    "shapeGeometry": "크기 및 위치",
+    "duplicate": "복제",
+    "lineDash": "대시 종류",
+    "dashes": {
+      "solid": "실선",
+      "dot": "둥근 점선",
+      "sysDot": "사각 점선",
+      "dash": "파선",
+      "sysDash": "짧은 파선",
+      "dashDot": "일점 쇄선",
+      "lgDash": "긴 파선",
+      "lgDashDot": "긴 일점 쇄선",
+      "lgDashDotDot": "긴 이점 쇄선",
+      "sysDashDot": "짧은 일점 쇄선",
+      "sysDashDotDot": "짧은 이점 쇄선"
+    },
+    "arrows": "화살표",
+    "arrowStyles": {
+      "none": "화살표 없음",
+      "end": "끝에 화살표",
+      "start": "시작에 화살표",
+      "both": "양쪽 끝에 화살표",
+      "stealth": "끝에 뾰족한 화살표",
+      "open": "끝에 열린 화살표",
+      "ovalStart": "시작에 타원, 끝에 화살표",
+      "diamonds": "양쪽 끝에 마름모"
+    }
   },
   "slides": {
     "panelLabel": "슬라이드",
@@ -118,7 +164,8 @@
     "chartNoData": "데이터 없음",
     "slideWithTitle": "{total}개 중 {current}번째 슬라이드: {title}",
     "objectSelected": "{name} 선택됨",
-    "editingText": "{name} 편집 중"
+    "editingText": "{name} 편집 중",
+    "objectsSelected": "개체 {count}개 선택됨"
   },
   "editor": {
     "appLabel": "프레젠테이션 슬라이드 편집기",
@@ -154,7 +201,11 @@
       "s": "아래쪽 크기 조정",
       "sw": "왼쪽 아래 크기 조정",
       "w": "왼쪽 크기 조정"
-    }
+    },
+    "defaultLineName": "선",
+    "rotate": "회전",
+    "lineStart": "선 시작점 이동",
+    "lineEnd": "선 끝점 이동"
   },
   "presentation": {
     "label": "슬라이드 프레젠테이션",
@@ -268,7 +319,9 @@
       "tableRequired": "먼저 표의 셀에 커서를 놓으세요.",
       "lastSlide": "마지막 슬라이드는 삭제할 수 없습니다.",
       "listLevelBoundary": "문단을 해당 방향으로 더 이동할 수 없습니다.",
-      "rangeRequired": "텍스트를 선택하거나 링크 안에 커서를 놓으세요."
+      "rangeRequired": "텍스트를 선택하거나 링크 안에 커서를 놓으세요.",
+      "moreShapesRequired": "먼저 도형을 더 선택하세요.",
+      "groupRequired": "먼저 그룹을 선택하세요."
     },
     "cut": "잘라내기",
     "copy": "복사",

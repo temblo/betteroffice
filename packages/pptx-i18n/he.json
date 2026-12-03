@@ -106,7 +106,53 @@
     "spaceBefore": "רווח לפני פסקה",
     "spaceAfter": "רווח אחרי פסקה",
     "highlight": "הדגשה",
-    "link": "קישור"
+    "link": "קישור",
+    "lineTool": "קו",
+    "rotate": "סיבוב",
+    "rotateRight": "סובב ימינה ב-90°",
+    "rotateLeft": "סובב שמאלה ב-90°",
+    "rotation": "זווית סיבוב",
+    "flip": "היפוך",
+    "flipHorizontal": "היפוך אופקי",
+    "flipVertical": "היפוך אנכי",
+    "alignObjects": "יישור אובייקטים",
+    "alignObjectsLeft": "יישור לשמאל",
+    "alignObjectsCenter": "יישור למרכז",
+    "alignObjectsRight": "יישור לימין",
+    "alignObjectsTop": "יישור למעלה",
+    "alignObjectsMiddle": "יישור לאמצע",
+    "alignObjectsBottom": "יישור למטה",
+    "distributeHorizontally": "פיזור אופקי",
+    "distributeVertically": "פיזור אנכי",
+    "group": "קבץ",
+    "ungroup": "פרק קבוצה",
+    "shapeGeometry": "גודל ומיקום",
+    "duplicate": "שכפל",
+    "lineDash": "סוג מקף",
+    "dashes": {
+      "solid": "רציף",
+      "dot": "נקודה עגולה",
+      "sysDot": "נקודה מרובעת",
+      "dash": "מקף",
+      "sysDash": "מקף קצר",
+      "dashDot": "מקף ונקודה",
+      "lgDash": "מקף ארוך",
+      "lgDashDot": "מקף ארוך ונקודה",
+      "lgDashDotDot": "מקף ארוך ושתי נקודות",
+      "sysDashDot": "מקף קצר ונקודה",
+      "sysDashDotDot": "מקף קצר ושתי נקודות"
+    },
+    "arrows": "חצים",
+    "arrowStyles": {
+      "none": "ללא חצים",
+      "end": "חץ בסוף",
+      "start": "חץ בהתחלה",
+      "both": "חצים בשני הקצוות",
+      "stealth": "חץ חד בסוף",
+      "open": "חץ פתוח בסוף",
+      "ovalStart": "אליפסה בהתחלה, חץ בסוף",
+      "diamonds": "מעוינים בשני הקצוות"
+    }
   },
   "slides": {
     "panelLabel": "שקופיות",
@@ -118,7 +164,8 @@
     "chartNoData": "אין נתונים",
     "slideWithTitle": "שקופית {current} מתוך {total}: {title}",
     "objectSelected": "{name} נבחר",
-    "editingText": "עריכת {name}"
+    "editingText": "עריכת {name}",
+    "objectsSelected": "{count} אובייקטים נבחרו"
   },
   "editor": {
     "appLabel": "עורך שקופיות למצגת",
@@ -154,7 +201,11 @@
       "s": "שנה גודל למטה",
       "sw": "שנה גודל למטה שמאלה",
       "w": "שנה גודל שמאלה"
-    }
+    },
+    "defaultLineName": "קו",
+    "rotate": "סיבוב",
+    "lineStart": "הזז את תחילת הקו",
+    "lineEnd": "הזז את סוף הקו"
   },
   "presentation": {
     "label": "הצגת שקופיות",
@@ -268,7 +319,9 @@
       "tableRequired": "יש למקם תחילה את הסמן בתא בטבלה.",
       "lastSlide": "לא ניתן למחוק את השקופית האחרונה.",
       "listLevelBoundary": "לא ניתן להזיז את הפסקאות עוד בכיוון זה.",
-      "rangeRequired": "בחרו טקסט, או מקמו את הסמן בתוך קישור."
+      "rangeRequired": "בחרו טקסט, או מקמו את הסמן בתוך קישור.",
+      "moreShapesRequired": "בחר תחילה צורות נוספות.",
+      "groupRequired": "בחר תחילה קבוצה."
     },
     "cut": "גזור",
     "copy": "העתק",

@@ -1,4 +1,5 @@
-import type { HyperlinkTarget, ParagraphAlignment } from '@betteroffice/pptx';
+import type { HyperlinkTarget, LineDash, LineEndType, ParagraphAlignment } from '@betteroffice/pptx';
+import type { PresentationCommandArrangementState } from '@betteroffice/pptx/worker';
 import type { TFunction, TranslationKey } from '@betteroffice/pptx-i18n';
 import {
   adjustmentLimit,
@@ -10,7 +11,9 @@ import {
 } from '../components/toolbarTypes';
 import type {
   CommandReason,
+  PptxAlignment,
   PptxBulletStyle,
+  PptxLineEnds,
   PptxLineSpacing,
   PptxCommandArgs,
   PptxCommandDisabledCode,
@@ -72,6 +75,8 @@ export interface PptxShapeEnvironment {
   adjustments: Readonly<Record<string, number>>;
   /** Paint position among its siblings; `null` when unknown. */
   order: { index: number; count: number } | null;
+  /** Every selected shape's geometry and structure. */
+  arrangement?: PresentationCommandArrangementState;
 }
 
 export interface PptxProposalEnvironment {
@@ -144,6 +149,8 @@ const REASON_KEYS: Record<PptxCommandFailureCode, TranslationKey> = {
   'z-order-boundary': 'commands.reasons.zOrderBoundary',
   'list-level-boundary': 'commands.reasons.listLevelBoundary',
   'range-required': 'commands.reasons.rangeRequired',
+  'more-shapes-required': 'commands.reasons.moreShapesRequired',
+  'group-required': 'commands.reasons.groupRequired',
   'review-active': 'commands.reasons.reviewActive',
   'preview-pending': 'commands.reasons.previewPending',
   'preview-failed': 'commands.reasons.previewFailed',
@@ -247,6 +254,49 @@ export const LINE_SPACINGS = [1, 1.15, 1.5, 2, 2.5, 3] as const;
 export const PARAGRAPH_SPACINGS = [0, 6, 12, 18, 24, 36] as const;
 export const MAX_SPACING_POINTS = 1584;
 export const MAX_LIST_LEVEL = 8;
+export const EMU_PER_POINT = 12_700;
+export const MAX_GEOMETRY_POINTS = 1_000_000;
+/** How far a duplicate lands from its original, in EMU. */
+export const DUPLICATE_OFFSET_EMU = 152_400;
+export const OBJECT_ALIGNMENTS: readonly { value: PptxAlignment; labelKey: TranslationKey }[] = [
+  { value: 'alignLeft', labelKey: 'toolbar.alignObjectsLeft' },
+  { value: 'alignCenter', labelKey: 'toolbar.alignObjectsCenter' },
+  { value: 'alignRight', labelKey: 'toolbar.alignObjectsRight' },
+  { value: 'alignTop', labelKey: 'toolbar.alignObjectsTop' },
+  { value: 'alignMiddle', labelKey: 'toolbar.alignObjectsMiddle' },
+  { value: 'alignBottom', labelKey: 'toolbar.alignObjectsBottom' },
+  { value: 'distributeHorizontally', labelKey: 'toolbar.distributeHorizontally' },
+  { value: 'distributeVertically', labelKey: 'toolbar.distributeVertically' },
+];
+export const LINE_DASHES: readonly { dash: LineDash; labelKey: TranslationKey }[] = [
+  { dash: 'solid', labelKey: 'toolbar.dashes.solid' },
+  { dash: 'sysDot', labelKey: 'toolbar.dashes.sysDot' },
+  { dash: 'sysDash', labelKey: 'toolbar.dashes.sysDash' },
+  { dash: 'dash', labelKey: 'toolbar.dashes.dash' },
+  { dash: 'dashDot', labelKey: 'toolbar.dashes.dashDot' },
+  { dash: 'lgDash', labelKey: 'toolbar.dashes.lgDash' },
+  { dash: 'lgDashDot', labelKey: 'toolbar.dashes.lgDashDot' },
+  { dash: 'lgDashDotDot', labelKey: 'toolbar.dashes.lgDashDotDot' },
+  { dash: 'dot', labelKey: 'toolbar.dashes.dot' },
+  { dash: 'sysDashDot', labelKey: 'toolbar.dashes.sysDashDot' },
+  { dash: 'sysDashDotDot', labelKey: 'toolbar.dashes.sysDashDotDot' },
+];
+export const LINE_ARROWS: readonly { value: PptxLineEnds; labelKey: TranslationKey }[] = [
+  { value: { start: 'none', end: 'none' }, labelKey: 'toolbar.arrowStyles.none' },
+  { value: { start: 'none', end: 'triangle' }, labelKey: 'toolbar.arrowStyles.end' },
+  { value: { start: 'triangle', end: 'none' }, labelKey: 'toolbar.arrowStyles.start' },
+  { value: { start: 'triangle', end: 'triangle' }, labelKey: 'toolbar.arrowStyles.both' },
+  { value: { start: 'none', end: 'stealth' }, labelKey: 'toolbar.arrowStyles.stealth' },
+  { value: { start: 'none', end: 'arrow' }, labelKey: 'toolbar.arrowStyles.open' },
+  { value: { start: 'oval', end: 'triangle' }, labelKey: 'toolbar.arrowStyles.ovalStart' },
+  { value: { start: 'diamond', end: 'diamond' }, labelKey: 'toolbar.arrowStyles.diamonds' },
+];
+const LINE_END_KINDS = new Set(['none', 'triangle', 'stealth', 'diamond', 'oval', 'arrow']);
+
+/** `degrees` in 0..360. */
+export function normalizedDegrees(degrees: number): number {
+  return ((degrees % 360) + 360) % 360;
+}
 const AUTONUMBER_SCHEME = /^(alpha(Lc|Uc)(ParenBoth|ParenR|Period)|arabic(ParenBoth|ParenR|Period|Plain|DbPeriod|DbPlain|1Minus|2Minus)|roman(Lc|Uc)(ParenBoth|ParenR|Period)|circleNum(DbPlain|WdBlackPlain|WdWhitePlain)|ea1(ChsPeriod|ChsPlain|ChtPeriod|ChtPlain|JpnChsDbPeriod|JpnKorPlain|JpnKorPeriod)|hebrew2Minus|thai(Alpha|Num)(Period|ParenR|ParenBoth)|hindi(AlphaPeriod|NumPeriod|NumParenR|Alpha1Period))$/;
 
 function sameBullet(a: PptxBulletStyle, b: PptxBulletStyle): boolean {
@@ -302,6 +352,7 @@ export function isEditorTool(value: unknown): value is PptxEditorTool {
   return (
     value === 'select' ||
     value === 'textBox' ||
+    value === 'line' ||
     (typeof value === 'string' && shapePresetFromTool(value) !== null)
   );
 }
@@ -374,6 +425,22 @@ function validArgs<K extends PptxCommandId>(id: K, args: PptxCommandArgs[K] | un
       return isRecord(value) && nonEmpty(value.name) && finite(value.value);
     case 'zOrder':
       return isRecord(value) && Z_ORDER_MOVES.has(value.value as string);
+    case 'rotate':
+      return isRecord(value) && (finite(value.by) && value.to === undefined || finite(value.to) && value.by === undefined);
+    case 'flip':
+      return isRecord(value) && (value.axis === 'horizontal' || value.axis === 'vertical');
+    case 'align':
+      return isRecord(value) && OBJECT_ALIGNMENTS.some((entry) => entry.value === value.value);
+    case 'shapeGeometry':
+      return isRecord(value) && Object.entries(value).every(([key, entry]) => key === 'lockAspect'
+        ? typeof entry === 'boolean'
+        : ['x', 'y', 'width', 'height', 'rotation'].includes(key) && finite(entry) &&
+          (key === 'width' || key === 'height' ? entry >= 0 && entry <= MAX_GEOMETRY_POINTS : Math.abs(entry) <= MAX_GEOMETRY_POINTS));
+    case 'shapeStrokeDash':
+      return isRecord(value) && LINE_DASHES.some((entry) => entry.dash === value.dash);
+    case 'shapeArrows':
+      return isRecord(value) && isRecord(value.value) && LINE_END_KINDS.has(value.value.start as string) &&
+        LINE_END_KINDS.has(value.value.end as string);
     case 'zoom':
       return (
         isRecord(value) &&
@@ -456,12 +523,36 @@ function zOrderGate(
   move: PptxCommandArgs['zOrder']['value'] | undefined
 ): Gate {
   const base = writeGate(env) ?? reviewGate(env) ?? (env.shape ? null : 'shape-required');
-  if (base || !env.shape?.order) return base;
+  if (base) return base;
+  if (!env.shape?.order) return 'unsupported-selection';
   const { index, count } = env.shape.order;
   const top = index >= count - 1;
   const bottom = index <= 0;
   if (move === undefined) return top && bottom ? 'z-order-boundary' : null;
   return (move === 'front' || move === 'forward' ? top : bottom) ? 'z-order-boundary' : null;
+}
+
+function arrangement(env: PptxCommandEnvironment): PresentationCommandArrangementState | null {
+  return env.shape?.arrangement ?? null;
+}
+
+/** Writing, no review, and a selected shape. */
+function objectGate(env: PptxCommandEnvironment): Gate {
+  return writeGate(env) ?? reviewGate(env) ?? (arrangement(env) ? null : 'shape-required');
+}
+
+function alignGate(env: PptxCommandEnvironment, value: PptxAlignment | undefined): Gate {
+  const base = objectGate(env);
+  const shapes = arrangement(env);
+  if (base || !shapes) return base;
+  if (shapes.topLevelIds.length !== shapes.shapeIds.length) return 'unsupported-selection';
+  return value?.startsWith('distribute') && shapes.topLevelIds.length === 2 ? 'more-shapes-required' : null;
+}
+
+/** Formattable selected shapes for line formatting. */
+function lineGate(env: PptxCommandEnvironment): Gate {
+  const base = objectGate(env);
+  return base ?? (arrangement(env)!.items.every((item) => item.formattable) ? null : 'unsupported-selection');
 }
 
 function zoomLabel(scale: PptxZoom, env: PptxCommandEnvironment): string {
@@ -476,6 +567,7 @@ function toolOptions(env: PptxCommandEnvironment): PptxCommandChoice<'tool'>[] {
   return [
     { args: { value: 'select' }, label: env.translate('commands.selectTool') },
     { args: { value: 'textBox' }, label: env.translate('toolbar.textBoxTool') },
+    { args: { value: 'line' }, label: env.translate('toolbar.lineTool') },
     ...SHAPE_PRESETS.map((preset) => ({
       args: { value: `shape:${preset.geometry}` as PptxEditorTool },
       label: env.translate(preset.labelKey),
@@ -736,6 +828,89 @@ function evaluate<K extends PptxCommandId>(
         gate: zOrderGate(env, (args as PptxCommandArgs['zOrder'] | undefined)?.value),
         reasonKey: env.shape ? undefined : 'commands.reasons.objectRequired',
       };
+    case 'rotate': {
+      const shapes = arrangement(env);
+      const rotateArgs = args as PptxCommandArgs['rotate'] | undefined;
+      return result<'rotate'>({
+        gate: objectGate(env) ?? (shapes?.canTransform === false ? 'unsupported-selection' : null),
+        value: shapes ? shapes.rotation : undefined,
+        options: [
+          { args: { by: 90 }, label: t('toolbar.rotateRight') },
+          { args: { by: -90 }, label: t('toolbar.rotateLeft') },
+        ],
+        active: rotateArgs && 'to' in rotateArgs && shapes ? shapes.rotation === normalizedDegrees(rotateArgs.to) : undefined,
+      });
+    }
+    case 'flip': {
+      const shapes = arrangement(env);
+      const axis = (args as PptxCommandArgs['flip'] | undefined)?.axis;
+      const flipped = axis === 'horizontal' ? shapes?.flipH : axis === 'vertical' ? shapes?.flipV : undefined;
+      return result<'flip'>({
+        gate: objectGate(env) ?? (shapes?.canTransform === false ? 'unsupported-selection' : null),
+        value: shapes ? { horizontal: shapes.flipH, vertical: shapes.flipV } : undefined,
+        options: [
+          { args: { axis: 'horizontal' }, label: t('toolbar.flipHorizontal') },
+          { args: { axis: 'vertical' }, label: t('toolbar.flipVertical') },
+        ],
+        active: flipped === undefined ? undefined : flipped === null ? 'mixed' : flipped,
+      });
+    }
+    case 'align': {
+      const value = (args as PptxCommandArgs['align'] | undefined)?.value;
+      const gate = alignGate(env, value);
+      return result<'align'>({
+        gate,
+        options: OBJECT_ALIGNMENTS.map((entry) => ({ args: { value: entry.value }, label: t(entry.labelKey) })),
+        reasonKey: gate === 'shape-required' ? 'commands.reasons.objectRequired' : undefined,
+      });
+    }
+    case 'group': {
+      const shapes = arrangement(env);
+      const base = objectGate(env);
+      return {
+        gate: base ?? (shapes!.canGroup ? null : shapes!.topLevelIds.length < 2 ? 'more-shapes-required' : 'unsupported-selection'),
+      };
+    }
+    case 'ungroup': {
+      const shapes = arrangement(env);
+      return { gate: objectGate(env) ?? (shapes!.canUngroup ? null : 'group-required') };
+    }
+    case 'duplicate': {
+      const shapes = arrangement(env);
+      const gate = objectGate(env) ?? (shapes!.topLevelIds.length === shapes!.shapeIds.length ? null : 'unsupported-selection');
+      return { gate, reasonKey: gate === 'shape-required' ? 'commands.reasons.objectRequired' : undefined };
+    }
+    case 'shapeGeometry': {
+      const shapes = arrangement(env);
+      const points = (value: number | null | undefined) => value == null ? null : Math.round(value / EMU_PER_POINT * 100) / 100;
+      return result<'shapeGeometry'>({
+        gate: objectGate(env) ?? (shapes?.canTransform === false ? 'unsupported-selection' : null),
+        value: shapes ? { x: points(shapes.x), y: points(shapes.y), width: points(shapes.width), height: points(shapes.height),
+          rotation: shapes.rotation, lockAspect: shapes.lockAspect } : undefined,
+      });
+    }
+    case 'shapeStrokeDash': {
+      const shapes = arrangement(env);
+      const dash = (args as PptxCommandArgs['shapeStrokeDash'] | undefined)?.dash;
+      return result<'shapeStrokeDash'>({
+        gate: lineGate(env),
+        value: shapes ? shapes.dash as LineDash | null : undefined,
+        options: LINE_DASHES.map((entry) => ({ args: { dash: entry.dash }, label: t(entry.labelKey) })),
+        active: dash && shapes ? shapes.dash === dash : undefined,
+      });
+    }
+    case 'shapeArrows': {
+      const shapes = arrangement(env);
+      const ends = (args as PptxCommandArgs['shapeArrows'] | undefined)?.value;
+      const value = shapes && shapes.headEnd !== null && shapes.tailEnd !== null
+        ? { start: shapes.headEnd as LineEndType, end: shapes.tailEnd as LineEndType } : null;
+      return result<'shapeArrows'>({
+        gate: lineGate(env),
+        value: shapes ? value : undefined,
+        options: LINE_ARROWS.map((entry) => ({ args: { value: entry.value }, label: t(entry.labelKey) })),
+        active: ends && shapes ? value?.start === ends.start && value?.end === ends.end : undefined,
+      });
+    }
     case 'save':
       return { gate: documentGate(env) };
     case 'exportPng':

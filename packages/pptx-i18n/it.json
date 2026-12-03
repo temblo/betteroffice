@@ -106,7 +106,53 @@
     "spaceBefore": "Spaziatura prima del paragrafo",
     "spaceAfter": "Spaziatura dopo il paragrafo",
     "highlight": "Evidenzia",
-    "link": "Collegamento"
+    "link": "Collegamento",
+    "lineTool": "Linea",
+    "rotate": "Ruota",
+    "rotateRight": "Ruota a destra di 90°",
+    "rotateLeft": "Ruota a sinistra di 90°",
+    "rotation": "Rotazione",
+    "flip": "Capovolgi",
+    "flipHorizontal": "Capovolgi orizzontalmente",
+    "flipVertical": "Capovolgi verticalmente",
+    "alignObjects": "Allinea oggetti",
+    "alignObjectsLeft": "Allinea a sinistra",
+    "alignObjectsCenter": "Allinea al centro",
+    "alignObjectsRight": "Allinea a destra",
+    "alignObjectsTop": "Allinea in alto",
+    "alignObjectsMiddle": "Allinea al centro verticale",
+    "alignObjectsBottom": "Allinea in basso",
+    "distributeHorizontally": "Distribuisci orizzontalmente",
+    "distributeVertically": "Distribuisci verticalmente",
+    "group": "Raggruppa",
+    "ungroup": "Separa",
+    "shapeGeometry": "Dimensioni e posizione",
+    "duplicate": "Duplica",
+    "lineDash": "Tipo tratteggio",
+    "dashes": {
+      "solid": "Continua",
+      "dot": "Punto tondo",
+      "sysDot": "Punto quadrato",
+      "dash": "Trattino",
+      "sysDash": "Trattino corto",
+      "dashDot": "Trattino punto",
+      "lgDash": "Trattino lungo",
+      "lgDashDot": "Trattino lungo punto",
+      "lgDashDotDot": "Trattino lungo punto punto",
+      "sysDashDot": "Trattino corto punto",
+      "sysDashDotDot": "Trattino corto punto punto"
+    },
+    "arrows": "Frecce",
+    "arrowStyles": {
+      "none": "Nessuna freccia",
+      "end": "Freccia alla fine",
+      "start": "Freccia all’inizio",
+      "both": "Frecce a entrambe le estremità",
+      "stealth": "Freccia appuntita alla fine",
+      "open": "Freccia aperta alla fine",
+      "ovalStart": "Ovale all’inizio, freccia alla fine",
+      "diamonds": "Rombi a entrambe le estremità"
+    }
   },
   "slides": {
     "panelLabel": "Diapositive",
@@ -118,7 +164,8 @@
     "chartNoData": "Nessun dato",
     "slideWithTitle": "Diapositiva {current} di {total}: {title}",
     "objectSelected": "{name} selezionato",
-    "editingText": "Modifica di {name}"
+    "editingText": "Modifica di {name}",
+    "objectsSelected": "{count} oggetti selezionati"
   },
   "editor": {
     "appLabel": "Editor di diapositive di presentazione",
@@ -154,7 +201,11 @@
       "s": "Ridimensiona in basso",
       "sw": "Ridimensiona in basso a sinistra",
       "w": "Ridimensiona a sinistra"
-    }
+    },
+    "defaultLineName": "Linea",
+    "rotate": "Ruota",
+    "lineStart": "Sposta l’inizio della linea",
+    "lineEnd": "Sposta la fine della linea"
   },
   "presentation": {
     "label": "Presentazione con diapositive",
@@ -268,7 +319,9 @@
       "tableRequired": "Posizionare prima il cursore in una cella della tabella.",
       "lastSlide": "Non è possibile eliminare l’ultima diapositiva.",
       "listLevelBoundary": "Impossibile spostare ulteriormente i paragrafi in questa direzione.",
-      "rangeRequired": "Seleziona del testo oppure posiziona il cursore in un collegamento."
+      "rangeRequired": "Seleziona del testo oppure posiziona il cursore in un collegamento.",
+      "moreShapesRequired": "Seleziona prima altre forme.",
+      "groupRequired": "Seleziona prima un gruppo."
     },
     "cut": "Taglia",
     "copy": "Copia",

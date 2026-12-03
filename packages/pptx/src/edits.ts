@@ -15,7 +15,10 @@ import type {
   ValidationSuccess,
 } from '../../../shared/host-contracts/edits';
 import type {
+  ArrangeMode,
+  ArrangeRelative,
   HyperlinkTarget,
+  LineDraft,
   ParagraphAlignment,
   ParagraphPropertiesPatch,
   ShapeFill,
@@ -75,7 +78,8 @@ export interface PptxTextGuard {
  * One batch step. Insertion, replacement and deletion stay inside one paragraph; formatting,
  * alignment, paragraph properties and links may span paragraphs of one story. A step that sets
  * paragraph alignment or properties may not share a paragraph with another step of the batch. Geometry, fill and outline steps address shapes at
- * the top of a slide, and fill and outline only preset shapes.
+ * the top of a slide, and fill and outline only preset shapes. A step over several shapes may not
+ * share a shape with another step of the batch.
  */
 export type PptxEditStep =
   | {
@@ -134,7 +138,35 @@ export type PptxEditStep =
       stroke: ShapeStroke;
       /** The authored outline, as `snapshot()` reports it. */
       expect?: { outline: ShapeOutline | null };
-    };
+    }
+  | {
+      op: 'setShapeTransform';
+      /** Any shape of the slide, also inside a group. */
+      target: PptxShapeTarget;
+      /** Degrees clockwise, stored in 0..360. */
+      rotationDeg?: number;
+      flipH?: boolean;
+      flipV?: boolean;
+    }
+  | {
+      op: 'arrangeShapes';
+      target: PptxSlideTarget;
+      /** Top-level shapes. */
+      shapeIds: string[];
+      mode: ArrangeMode;
+      /** The slide for one shape and the shapes' own box for several, unless given. */
+      relative?: ArrangeRelative;
+    }
+  /** Two or more top-level shapes, not placeholders or tables; the receipt names the group. */
+  | { op: 'groupShapes'; target: PptxSlideTarget; shapeIds: string[] }
+  /** Top-level groups; the receipt names their children. */
+  | { op: 'ungroupShapes'; target: PptxSlideTarget; shapeIds: string[] }
+  /** Copies top-level shapes on top of the slide, moved by `dx`, `dy` EMU; the receipt names the copies. */
+  | { op: 'duplicateShapes'; target: PptxSlideTarget; shapeIds: string[]; dx?: number; dy?: number }
+  /** Removes shapes, top-level or inside groups. */
+  | { op: 'removeShapes'; target: PptxSlideTarget; shapeIds: string[] }
+  /** Draws a line on top of the slide; the receipt names it. */
+  | { op: 'addLine'; target: PptxSlideTarget; line: LineDraft };
 
 export interface PptxEditRequest {
   /** The version the targets were read at; a changed deck refuses with `stale-version`. */
@@ -173,6 +205,8 @@ export interface PptxEditReceipt {
   stepIndex: number;
   changed: boolean;
   target: PptxEditTarget;
+  /** The shapes a structural step made: a group, ungrouped children, copies or a line. */
+  shapeIds?: string[];
 }
 
 /** What one step would do at its resolved pre-batch target; it cannot be committed later. */

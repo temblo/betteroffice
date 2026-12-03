@@ -106,7 +106,53 @@
     "spaceBefore": "Abstand vor Absatz",
     "spaceAfter": "Abstand nach Absatz",
     "highlight": "Hervorheben",
-    "link": "Link"
+    "link": "Link",
+    "lineTool": "Linie",
+    "rotate": "Drehen",
+    "rotateRight": "Um 90° nach rechts drehen",
+    "rotateLeft": "Um 90° nach links drehen",
+    "rotation": "Drehung",
+    "flip": "Kippen",
+    "flipHorizontal": "Horizontal kippen",
+    "flipVertical": "Vertikal kippen",
+    "alignObjects": "Objekte ausrichten",
+    "alignObjectsLeft": "Linksbündig ausrichten",
+    "alignObjectsCenter": "Zentriert ausrichten",
+    "alignObjectsRight": "Rechtsbündig ausrichten",
+    "alignObjectsTop": "Oben ausrichten",
+    "alignObjectsMiddle": "Mittig ausrichten",
+    "alignObjectsBottom": "Unten ausrichten",
+    "distributeHorizontally": "Horizontal verteilen",
+    "distributeVertically": "Vertikal verteilen",
+    "group": "Gruppieren",
+    "ungroup": "Gruppierung aufheben",
+    "shapeGeometry": "Größe und Position",
+    "duplicate": "Duplizieren",
+    "lineDash": "Strichtyp",
+    "dashes": {
+      "solid": "Durchgezogen",
+      "dot": "Runder Punkt",
+      "sysDot": "Quadratischer Punkt",
+      "dash": "Strich",
+      "sysDash": "Kurzer Strich",
+      "dashDot": "Strich-Punkt",
+      "lgDash": "Langer Strich",
+      "lgDashDot": "Langer Strich-Punkt",
+      "lgDashDotDot": "Langer Strich-Punkt-Punkt",
+      "sysDashDot": "Kurzer Strich-Punkt",
+      "sysDashDotDot": "Kurzer Strich-Punkt-Punkt"
+    },
+    "arrows": "Pfeile",
+    "arrowStyles": {
+      "none": "Keine Pfeile",
+      "end": "Pfeil am Ende",
+      "start": "Pfeil am Anfang",
+      "both": "Pfeile an beiden Enden",
+      "stealth": "Spitzer Pfeil am Ende",
+      "open": "Offener Pfeil am Ende",
+      "ovalStart": "Oval am Anfang, Pfeil am Ende",
+      "diamonds": "Rauten an beiden Enden"
+    }
   },
   "slides": {
     "panelLabel": "Folien",
@@ -118,7 +164,8 @@
     "chartNoData": "Keine Daten",
     "slideWithTitle": "Folie {current} von {total}: {title}",
     "objectSelected": "{name} ausgewählt",
-    "editingText": "{name} wird bearbeitet"
+    "editingText": "{name} wird bearbeitet",
+    "objectsSelected": "{count} Objekte ausgewählt"
   },
   "editor": {
     "appLabel": "Folieneditor für Präsentationen",
@@ -154,7 +201,11 @@
       "s": "Größe unten ändern",
       "sw": "Größe unten links ändern",
       "w": "Größe links ändern"
-    }
+    },
+    "defaultLineName": "Linie",
+    "rotate": "Drehen",
+    "lineStart": "Linienanfang verschieben",
+    "lineEnd": "Linienende verschieben"
   },
   "presentation": {
     "label": "Präsentation",
@@ -268,7 +319,9 @@
       "tableRequired": "Setzen Sie den Cursor zuerst in eine Tabellenzelle.",
       "lastSlide": "Die letzte Folie kann nicht gelöscht werden.",
       "listLevelBoundary": "Die Absätze können nicht weiter in diese Richtung verschoben werden.",
-      "rangeRequired": "Markieren Sie Text, oder setzen Sie den Cursor in einen Link."
+      "rangeRequired": "Markieren Sie Text, oder setzen Sie den Cursor in einen Link.",
+      "moreShapesRequired": "Wählen Sie zuerst weitere Formen aus.",
+      "groupRequired": "Wählen Sie zuerst eine Gruppe aus."
     },
     "cut": "Ausschneiden",
     "copy": "Kopieren",

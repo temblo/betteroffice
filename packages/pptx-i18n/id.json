@@ -106,7 +106,53 @@
     "spaceBefore": "Spasi sebelum paragraf",
     "spaceAfter": "Spasi setelah paragraf",
     "highlight": "Sorot",
-    "link": "Tautan"
+    "link": "Tautan",
+    "lineTool": "Garis",
+    "rotate": "Putar",
+    "rotateRight": "Putar ke kanan 90°",
+    "rotateLeft": "Putar ke kiri 90°",
+    "rotation": "Rotasi",
+    "flip": "Balik",
+    "flipHorizontal": "Balik horizontal",
+    "flipVertical": "Balik vertikal",
+    "alignObjects": "Ratakan objek",
+    "alignObjectsLeft": "Rata kiri",
+    "alignObjectsCenter": "Rata tengah",
+    "alignObjectsRight": "Rata kanan",
+    "alignObjectsTop": "Rata atas",
+    "alignObjectsMiddle": "Rata tengah vertikal",
+    "alignObjectsBottom": "Rata bawah",
+    "distributeHorizontally": "Distribusikan horizontal",
+    "distributeVertically": "Distribusikan vertikal",
+    "group": "Kelompokkan",
+    "ungroup": "Pisahkan kelompok",
+    "shapeGeometry": "Ukuran dan posisi",
+    "duplicate": "Duplikat",
+    "lineDash": "Jenis garis putus",
+    "dashes": {
+      "solid": "Padat",
+      "dot": "Titik bulat",
+      "sysDot": "Titik persegi",
+      "dash": "Garis putus",
+      "sysDash": "Garis putus pendek",
+      "dashDot": "Garis putus titik",
+      "lgDash": "Garis putus panjang",
+      "lgDashDot": "Garis putus panjang titik",
+      "lgDashDotDot": "Garis putus panjang titik titik",
+      "sysDashDot": "Garis putus pendek titik",
+      "sysDashDotDot": "Garis putus pendek titik titik"
+    },
+    "arrows": "Panah",
+    "arrowStyles": {
+      "none": "Tanpa panah",
+      "end": "Panah di ujung akhir",
+      "start": "Panah di ujung awal",
+      "both": "Panah di kedua ujung",
+      "stealth": "Panah runcing di akhir",
+      "open": "Panah terbuka di akhir",
+      "ovalStart": "Oval di awal, panah di akhir",
+      "diamonds": "Belah ketupat di kedua ujung"
+    }
   },
   "slides": {
     "panelLabel": "Slide",
@@ -118,7 +164,8 @@
     "chartNoData": "Tidak ada data",
     "slideWithTitle": "Slide {current} dari {total}: {title}",
     "objectSelected": "{name} dipilih",
-    "editingText": "Mengedit {name}"
+    "editingText": "Mengedit {name}",
+    "objectsSelected": "{count} objek dipilih"
   },
   "editor": {
     "appLabel": "Editor slide presentasi",
@@ -154,7 +201,11 @@
       "s": "Ubah ukuran bawah",
       "sw": "Ubah ukuran kiri bawah",
       "w": "Ubah ukuran kiri"
-    }
+    },
+    "defaultLineName": "Garis",
+    "rotate": "Putar",
+    "lineStart": "Pindahkan awal garis",
+    "lineEnd": "Pindahkan akhir garis"
   },
   "presentation": {
     "label": "Presentasi slide",
@@ -268,7 +319,9 @@
       "tableRequired": "Letakkan kursor di sel tabel terlebih dahulu.",
       "lastSlide": "Slide terakhir tidak dapat dihapus.",
       "listLevelBoundary": "Paragraf tidak dapat bergerak lebih jauh ke arah tersebut.",
-      "rangeRequired": "Pilih teks, atau tempatkan kursor di dalam tautan."
+      "rangeRequired": "Pilih teks, atau tempatkan kursor di dalam tautan.",
+      "moreShapesRequired": "Pilih lebih banyak bentuk terlebih dahulu.",
+      "groupRequired": "Pilih grup terlebih dahulu."
     },
     "cut": "Potong",
     "copy": "Salin",

@@ -27,7 +27,9 @@ test('plugin navigation selects a group child without enabling parent mutations'
   });
   expect(value.client.state.selection).toMatchObject({ kind: 'object', shapeId: target.shapeId });
   expect(value.client.state.selection).toMatchObject({ canMove: false, canResize: false });
-  expect(value.client.state.editState.object).toBeNull();
+  expect(value.client.state.editState.object).toMatchObject({ formattable: false, order: null,
+    arrangement: { shapeIds: [target.shapeId], topLevelIds: [] } });
+  expect(value.client.state.selection).toMatchObject({ parentId: grouped.id });
   expect(value.api.commands!.getState('shapeFill', { color: '#ff0000' }).enabled).toBe(false);
   expect(value.api.commands!.getState('zOrder', { value: 'front' }).enabled).toBe(false);
 });

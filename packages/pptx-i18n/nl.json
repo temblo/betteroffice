@@ -106,7 +106,53 @@
     "spaceBefore": "Afstand vóór alinea",
     "spaceAfter": "Afstand na alinea",
     "highlight": "Markeren",
-    "link": "Link"
+    "link": "Link",
+    "lineTool": "Lijn",
+    "rotate": "Draaien",
+    "rotateRight": "90° rechtsom draaien",
+    "rotateLeft": "90° linksom draaien",
+    "rotation": "Draaiing",
+    "flip": "Spiegelen",
+    "flipHorizontal": "Horizontaal spiegelen",
+    "flipVertical": "Verticaal spiegelen",
+    "alignObjects": "Objecten uitlijnen",
+    "alignObjectsLeft": "Links uitlijnen",
+    "alignObjectsCenter": "Centreren",
+    "alignObjectsRight": "Rechts uitlijnen",
+    "alignObjectsTop": "Boven uitlijnen",
+    "alignObjectsMiddle": "Midden uitlijnen",
+    "alignObjectsBottom": "Onder uitlijnen",
+    "distributeHorizontally": "Horizontaal verdelen",
+    "distributeVertically": "Verticaal verdelen",
+    "group": "Groeperen",
+    "ungroup": "Groepering opheffen",
+    "shapeGeometry": "Grootte en positie",
+    "duplicate": "Dupliceren",
+    "lineDash": "Streepjestype",
+    "dashes": {
+      "solid": "Doorgetrokken",
+      "dot": "Ronde punt",
+      "sysDot": "Vierkante punt",
+      "dash": "Streep",
+      "sysDash": "Korte streep",
+      "dashDot": "Streep-punt",
+      "lgDash": "Lange streep",
+      "lgDashDot": "Lange streep-punt",
+      "lgDashDotDot": "Lange streep-punt-punt",
+      "sysDashDot": "Korte streep-punt",
+      "sysDashDotDot": "Korte streep-punt-punt"
+    },
+    "arrows": "Pijlen",
+    "arrowStyles": {
+      "none": "Geen pijlen",
+      "end": "Pijl aan het einde",
+      "start": "Pijl aan het begin",
+      "both": "Pijlen aan beide uiteinden",
+      "stealth": "Spitse pijl aan het einde",
+      "open": "Open pijl aan het einde",
+      "ovalStart": "Ovaal aan het begin, pijl aan het einde",
+      "diamonds": "Ruiten aan beide uiteinden"
+    }
   },
   "slides": {
     "panelLabel": "Dia's",
@@ -118,7 +164,8 @@
     "chartNoData": "Geen gegevens",
     "slideWithTitle": "Dia {current} van {total}: {title}",
     "objectSelected": "{name} geselecteerd",
-    "editingText": "{name} bewerken"
+    "editingText": "{name} bewerken",
+    "objectsSelected": "{count} objecten geselecteerd"
   },
   "editor": {
     "appLabel": "Editor voor presentatiedia's",
@@ -154,7 +201,11 @@
       "s": "Formaat wijzigen onder",
       "sw": "Formaat wijzigen linksonder",
       "w": "Formaat wijzigen links"
-    }
+    },
+    "defaultLineName": "Lijn",
+    "rotate": "Draaien",
+    "lineStart": "Begin van de lijn verplaatsen",
+    "lineEnd": "Einde van de lijn verplaatsen"
   },
   "presentation": {
     "label": "Diavoorstelling",
@@ -268,7 +319,9 @@
       "tableRequired": "Plaats de cursor eerst in een tabelcel.",
       "lastSlide": "De laatste dia kan niet worden verwijderd.",
       "listLevelBoundary": "De alinea's kunnen niet verder in die richting worden verplaatst.",
-      "rangeRequired": "Selecteer tekst of plaats de cursor in een link."
+      "rangeRequired": "Selecteer tekst of plaats de cursor in een link.",
+      "moreShapesRequired": "Selecteer eerst meer vormen.",
+      "groupRequired": "Selecteer eerst een groep."
     },
     "cut": "Knippen",
     "copy": "Kopiëren",

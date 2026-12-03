@@ -106,7 +106,53 @@
     "spaceBefore": "段前间距",
     "spaceAfter": "段后间距",
     "highlight": "突出显示",
-    "link": "链接"
+    "link": "链接",
+    "lineTool": "直线",
+    "rotate": "旋转",
+    "rotateRight": "向右旋转 90°",
+    "rotateLeft": "向左旋转 90°",
+    "rotation": "旋转角度",
+    "flip": "翻转",
+    "flipHorizontal": "水平翻转",
+    "flipVertical": "垂直翻转",
+    "alignObjects": "对齐对象",
+    "alignObjectsLeft": "左对齐",
+    "alignObjectsCenter": "水平居中",
+    "alignObjectsRight": "右对齐",
+    "alignObjectsTop": "顶端对齐",
+    "alignObjectsMiddle": "垂直居中",
+    "alignObjectsBottom": "底端对齐",
+    "distributeHorizontally": "横向分布",
+    "distributeVertically": "纵向分布",
+    "group": "组合",
+    "ungroup": "取消组合",
+    "shapeGeometry": "大小和位置",
+    "duplicate": "复制",
+    "lineDash": "短划线类型",
+    "dashes": {
+      "solid": "实线",
+      "dot": "圆点",
+      "sysDot": "方点",
+      "dash": "短划线",
+      "sysDash": "短虚线",
+      "dashDot": "点划线",
+      "lgDash": "长划线",
+      "lgDashDot": "长划线-点",
+      "lgDashDotDot": "长划线-点-点",
+      "sysDashDot": "短划线-点",
+      "sysDashDotDot": "短划线-点-点"
+    },
+    "arrows": "箭头",
+    "arrowStyles": {
+      "none": "无箭头",
+      "end": "末端箭头",
+      "start": "起点箭头",
+      "both": "两端箭头",
+      "stealth": "末端燕尾箭头",
+      "open": "末端开放箭头",
+      "ovalStart": "起点圆形，末端箭头",
+      "diamonds": "两端菱形"
+    }
   },
   "slides": {
     "panelLabel": "幻灯片",
@@ -118,7 +164,8 @@
     "chartNoData": "无数据",
     "slideWithTitle": "第 {current} 张幻灯片，共 {total} 张：{title}",
     "objectSelected": "已选择 {name}",
-    "editingText": "正在编辑 {name}"
+    "editingText": "正在编辑 {name}",
+    "objectsSelected": "已选择 {count} 个对象"
   },
   "editor": {
     "appLabel": "演示文稿幻灯片编辑器",
@@ -154,7 +201,11 @@
       "s": "调整底部大小",
       "sw": "调整左下大小",
       "w": "调整左侧大小"
-    }
+    },
+    "defaultLineName": "直线",
+    "rotate": "旋转",
+    "lineStart": "移动直线起点",
+    "lineEnd": "移动直线终点"
   },
   "presentation": {
     "label": "幻灯片放映",
@@ -268,7 +319,9 @@
       "tableRequired": "请先将光标放在表格单元格中。",
       "lastSlide": "无法删除最后一张幻灯片。",
       "listLevelBoundary": "段落无法再向该方向移动。",
-      "rangeRequired": "请选择文本，或将光标置于链接中。"
+      "rangeRequired": "请选择文本，或将光标置于链接中。",
+      "moreShapesRequired": "请先选择更多形状。",
+      "groupRequired": "请先选择一个组合。"
     },
     "cut": "剪切",
     "copy": "复制",

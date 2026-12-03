@@ -106,7 +106,53 @@
     "spaceBefore": "Odstęp przed akapitem",
     "spaceAfter": "Odstęp po akapicie",
     "highlight": "Wyróżnienie",
-    "link": "Link"
+    "link": "Link",
+    "lineTool": "Linia",
+    "rotate": "Obróć",
+    "rotateRight": "Obróć w prawo o 90°",
+    "rotateLeft": "Obróć w lewo o 90°",
+    "rotation": "Obrót",
+    "flip": "Przerzuć",
+    "flipHorizontal": "Przerzuć w poziomie",
+    "flipVertical": "Przerzuć w pionie",
+    "alignObjects": "Wyrównaj obiekty",
+    "alignObjectsLeft": "Wyrównaj do lewej",
+    "alignObjectsCenter": "Wyrównaj do środka",
+    "alignObjectsRight": "Wyrównaj do prawej",
+    "alignObjectsTop": "Wyrównaj do góry",
+    "alignObjectsMiddle": "Wyrównaj do środka w pionie",
+    "alignObjectsBottom": "Wyrównaj do dołu",
+    "distributeHorizontally": "Rozłóż w poziomie",
+    "distributeVertically": "Rozłóż w pionie",
+    "group": "Grupuj",
+    "ungroup": "Rozgrupuj",
+    "shapeGeometry": "Rozmiar i położenie",
+    "duplicate": "Duplikuj",
+    "lineDash": "Typ kreski",
+    "dashes": {
+      "solid": "Ciągła",
+      "dot": "Kropka okrągła",
+      "sysDot": "Kropka kwadratowa",
+      "dash": "Kreska",
+      "sysDash": "Krótka kreska",
+      "dashDot": "Kreska-kropka",
+      "lgDash": "Długa kreska",
+      "lgDashDot": "Długa kreska-kropka",
+      "lgDashDotDot": "Długa kreska-kropka-kropka",
+      "sysDashDot": "Krótka kreska-kropka",
+      "sysDashDotDot": "Krótka kreska-kropka-kropka"
+    },
+    "arrows": "Strzałki",
+    "arrowStyles": {
+      "none": "Bez strzałek",
+      "end": "Strzałka na końcu",
+      "start": "Strzałka na początku",
+      "both": "Strzałki na obu końcach",
+      "stealth": "Ostra strzałka na końcu",
+      "open": "Otwarta strzałka na końcu",
+      "ovalStart": "Owal na początku, strzałka na końcu",
+      "diamonds": "Romby na obu końcach"
+    }
   },
   "slides": {
     "panelLabel": "Slajdy",
@@ -118,7 +164,8 @@
     "chartNoData": "Brak danych",
     "slideWithTitle": "Slajd {current} z {total}: {title}",
     "objectSelected": "Zaznaczono: {name}",
-    "editingText": "Edytowanie: {name}"
+    "editingText": "Edytowanie: {name}",
+    "objectsSelected": "Zaznaczone obiekty: {count}"
   },
   "editor": {
     "appLabel": "Edytor slajdów prezentacji",
@@ -154,7 +201,11 @@
       "s": "Zmień rozmiar: dół",
       "sw": "Zmień rozmiar: dolny lewy róg",
       "w": "Zmień rozmiar: lewa strona"
-    }
+    },
+    "defaultLineName": "Linia",
+    "rotate": "Obróć",
+    "lineStart": "Przesuń początek linii",
+    "lineEnd": "Przesuń koniec linii"
   },
   "presentation": {
     "label": "Prezentacja slajdów",
@@ -268,7 +319,9 @@
       "tableRequired": "Najpierw umieść kursor w komórce tabeli.",
       "lastSlide": "Nie można usunąć ostatniego slajdu.",
       "listLevelBoundary": "Akapitów nie można przesunąć dalej w tym kierunku.",
-      "rangeRequired": "Zaznacz tekst lub umieść kursor w linku."
+      "rangeRequired": "Zaznacz tekst lub umieść kursor w linku.",
+      "moreShapesRequired": "Najpierw zaznacz więcej kształtów.",
+      "groupRequired": "Najpierw zaznacz grupę."
     },
     "cut": "Wytnij",
     "copy": "Kopiuj",

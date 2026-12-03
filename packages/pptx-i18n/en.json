@@ -106,7 +106,53 @@
     "spaceBefore": "Space before paragraph",
     "spaceAfter": "Space after paragraph",
     "highlight": "Highlight",
-    "link": "Link"
+    "link": "Link",
+    "lineTool": "Line",
+    "rotate": "Rotate",
+    "rotateRight": "Rotate right 90°",
+    "rotateLeft": "Rotate left 90°",
+    "rotation": "Rotation",
+    "flip": "Flip",
+    "flipHorizontal": "Flip horizontal",
+    "flipVertical": "Flip vertical",
+    "alignObjects": "Align objects",
+    "alignObjectsLeft": "Align left",
+    "alignObjectsCenter": "Align center",
+    "alignObjectsRight": "Align right",
+    "alignObjectsTop": "Align top",
+    "alignObjectsMiddle": "Align middle",
+    "alignObjectsBottom": "Align bottom",
+    "distributeHorizontally": "Distribute horizontally",
+    "distributeVertically": "Distribute vertically",
+    "group": "Group",
+    "ungroup": "Ungroup",
+    "shapeGeometry": "Size and position",
+    "duplicate": "Duplicate",
+    "lineDash": "Dash type",
+    "dashes": {
+      "solid": "Solid",
+      "dot": "Round dot",
+      "sysDot": "Square dot",
+      "dash": "Dash",
+      "sysDash": "Short dash",
+      "dashDot": "Dash dot",
+      "lgDash": "Long dash",
+      "lgDashDot": "Long dash dot",
+      "lgDashDotDot": "Long dash dot dot",
+      "sysDashDot": "Short dash dot",
+      "sysDashDotDot": "Short dash dot dot"
+    },
+    "arrows": "Arrows",
+    "arrowStyles": {
+      "none": "No arrows",
+      "end": "Arrow at end",
+      "start": "Arrow at start",
+      "both": "Arrows at both ends",
+      "stealth": "Stealth arrow at end",
+      "open": "Open arrow at end",
+      "ovalStart": "Oval start, arrow end",
+      "diamonds": "Diamonds at both ends"
+    }
   },
   "slides": {
     "panelLabel": "Slides",
@@ -118,7 +164,8 @@
     "chartNoData": "No data",
     "slideWithTitle": "Slide {current} of {total}: {title}",
     "objectSelected": "{name} selected",
-    "editingText": "Editing {name}"
+    "editingText": "Editing {name}",
+    "objectsSelected": "{count} objects selected"
   },
   "editor": {
     "appLabel": "Presentation slide editor",
@@ -154,7 +201,11 @@
       "s": "Resize bottom",
       "sw": "Resize bottom left",
       "w": "Resize left"
-    }
+    },
+    "defaultLineName": "Line",
+    "rotate": "Rotate",
+    "lineStart": "Move line start",
+    "lineEnd": "Move line end"
   },
   "presentation": {
     "label": "Slide presentation",
@@ -224,7 +275,9 @@
       "tableRequired": "Place the cursor in a table cell first.",
       "lastSlide": "The last slide cannot be deleted.",
       "listLevelBoundary": "The paragraphs cannot move further in that direction.",
-      "rangeRequired": "Select text, or place the cursor in a link."
+      "rangeRequired": "Select text, or place the cursor in a link.",
+      "moreShapesRequired": "Select more shapes first.",
+      "groupRequired": "Select a group first."
     },
     "cut": "Cut",
     "copy": "Copy",

@@ -20,9 +20,11 @@ export type PresentationCommandAccessResult = ReturnType<PresentationCommandAcce
 
 export type PresentationCommandMutationMethods = Pick<PresentationHandle,
   'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn' |
-  'setShapeFill' | 'setShapeStroke' | 'setShapeAdjust' | 'removeShape' | 'bringShapeToFront' |
+  'setShapeFill' | 'setShapeStroke' | 'setShapeAdjust' | 'removeShape' | 'setShapeTransforms' | 'arrangeShapes' |
+  'groupShapes' | 'ungroupShapes' | 'removeShapes' | 'duplicateShapes' | 'addLine' | 'bringShapeToFront' |
   'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal'>;
 export const PRESENTATION_COMMAND_MUTATIONS = ['insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn', 'setShapeFill', 'setShapeStroke', 'setShapeAdjust', 'removeShape',
+  'setShapeTransforms', 'arrangeShapes', 'groupShapes', 'ungroupShapes', 'removeShapes', 'duplicateShapes', 'addLine',
   'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward', 'insertSlide', 'deleteSlide', 'moveSlide', 'duplicateSlide', 'deleteSlides', 'moveSlides', 'duplicateSlides', 'setSlideNotes', 'addComment', 'replyToComment', 'setCommentStatus', 'setCommentPosition', 'removeComment', 'setCommentFlavor', 'propose', 'acceptProposal', 'rejectProposal'] as const satisfies readonly (keyof PresentationCommandMutationMethods)[];
 
 export type PresentationCommandMutation = { [K in keyof PresentationCommandMutationMethods]: {
@@ -58,6 +60,26 @@ export interface PresentationCommandObjectSelection extends Omit<PresentationCom
   canResize: boolean;
   aspectRatioLocked?: boolean;
   units: { x: number; y: number };
+  /** Degrees clockwise the shape is drawn turned by, its groups' included. */
+  rotationDeg?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  /** A straight line, resized by its two ends. */
+  line?: boolean;
+  /** The group holding the shape, when it is selected inside one. */
+  parentId?: string | null;
+  /** Every selected shape, this one first, when several are selected. */
+  members?: PresentationCommandObjectMember[];
+}
+
+/** One of several selected shapes. */
+export interface PresentationCommandObjectMember {
+  shapeId: string;
+  token: string;
+  bounds: ShapeRect;
+  rect: ShapeRect | null;
+  canMove: boolean;
+  rotationDeg?: number;
 }
 
 export type PresentationCommandSelected = PresentationCommandSelection | PresentationCommandObjectSelection;
@@ -106,9 +128,16 @@ export type PresentationCommandPayloads = {
   insertPicture: PresentationCommandInput & {
     slideId: string; name: string; rect: ShapeRect; contentType: string; bytes: ArrayBuffer;
   };
+  /**
+   * `toggle` adds the shape to the selection or takes it out, `add` adds it. A point inside the selected
+   * group with `enter` selects the group's shape under it. `shapeIds` selects those shapes, the first
+   * leading, `all` every shape of the slide, and `marquee` the top-level shapes it encloses, in canvas pixels.
+   */
   selectObject: PresentationCommandInput & {
     frame: PresentationCommandFrameTag;
-  } & ({ x: number; y: number; scale: number } | { shapeId: string });
+    mode?: 'replace' | 'toggle' | 'add';
+  } & ({ x: number; y: number; scale: number; enter?: boolean } | { shapeId: string } | { shapeIds: string[] }
+    | { all: true } | { marquee: ShapeRect });
   moveShape: PresentationCommandInput & {
     frame: PresentationCommandFrameTag;
   } & ({ target: PresentationCommandObjectTarget; x: number; y: number }
@@ -247,12 +276,56 @@ export interface PresentationCommandToolbarContext {
   echoRun?: 'before' | 'after' | null;
 }
 
+/** The selected shapes' geometry and structure; a `null` field differs across them. */
+export interface PresentationCommandArrangementState {
+  /** Every selected shape, the leading one first. */
+  shapeIds: string[];
+  /** Selected shapes at the top of the slide, in paint order. */
+  topLevelIds: string[];
+  /** EMU, in the shape's own coordinate space. */
+  x: number | null;
+  y: number | null;
+  width: number | null;
+  height: number | null;
+  rotation: number | null;
+  flipH: boolean | null;
+  flipV: boolean | null;
+  lockAspect: boolean | null;
+  dash: string | null;
+  headEnd: string | null;
+  tailEnd: string | null;
+  /** Two or more top-level shapes that may share a group. */
+  canGroup: boolean;
+  /** A selected top-level group. */
+  canUngroup: boolean;
+  /** Every selected shape may be turned and flipped. */
+  canTransform: boolean;
+  /** Each selected shape, in `shapeIds` order. */
+  items: PresentationCommandArrangedShape[];
+}
+
+/** One selected shape's own geometry. */
+export interface PresentationCommandArrangedShape {
+  shapeId: string;
+  /** EMU in its parent's coordinate space; `null` while it has no geometry of its own. */
+  rect: ShapeRect | null;
+  rotation: number;
+  flipH: boolean;
+  flipV: boolean;
+  lockAspect: boolean;
+  group: boolean;
+  topLevel: boolean;
+  /** Fill and outline apply: a preset shape at the top of the slide. */
+  formattable: boolean;
+}
+
 export interface PresentationCommandEditState {
   readOnly: boolean;
   notes?: { slideId: string; text: string } | null;
   proposals?: import('../proposals').Proposal[];
   object?: { formattable: boolean; geometry: string | null; fill: string | null; stroke: string | null;
-    strokeWidth: number | null; adjustments: Record<string, number>; order: { index: number; count: number } | null } | null;
+    strokeWidth: number | null; adjustments: Record<string, number>; order: { index: number; count: number } | null;
+    arrangement?: PresentationCommandArrangementState } | null;
   canUndo: boolean;
   canRedo: boolean;
   toolbar: PresentationCommandToolbarContext;

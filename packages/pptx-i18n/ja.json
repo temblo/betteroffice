@@ -106,7 +106,53 @@
     "spaceBefore": "段落前の間隔",
     "spaceAfter": "段落後の間隔",
     "highlight": "蛍光ペン",
-    "link": "リンク"
+    "link": "リンク",
+    "lineTool": "線",
+    "rotate": "回転",
+    "rotateRight": "右へ 90 度回転",
+    "rotateLeft": "左へ 90 度回転",
+    "rotation": "回転角度",
+    "flip": "反転",
+    "flipHorizontal": "左右反転",
+    "flipVertical": "上下反転",
+    "alignObjects": "オブジェクトの配置",
+    "alignObjectsLeft": "左揃え",
+    "alignObjectsCenter": "左右中央揃え",
+    "alignObjectsRight": "右揃え",
+    "alignObjectsTop": "上揃え",
+    "alignObjectsMiddle": "上下中央揃え",
+    "alignObjectsBottom": "下揃え",
+    "distributeHorizontally": "左右に整列",
+    "distributeVertically": "上下に整列",
+    "group": "グループ化",
+    "ungroup": "グループ解除",
+    "shapeGeometry": "サイズと位置",
+    "duplicate": "複製",
+    "lineDash": "実線/点線",
+    "dashes": {
+      "solid": "実線",
+      "dot": "丸点線",
+      "sysDot": "角点線",
+      "dash": "破線",
+      "sysDash": "短破線",
+      "dashDot": "一点鎖線",
+      "lgDash": "長破線",
+      "lgDashDot": "長一点鎖線",
+      "lgDashDotDot": "長二点鎖線",
+      "sysDashDot": "短一点鎖線",
+      "sysDashDotDot": "短二点鎖線"
+    },
+    "arrows": "矢印",
+    "arrowStyles": {
+      "none": "矢印なし",
+      "end": "終点に矢印",
+      "start": "始点に矢印",
+      "both": "両端に矢印",
+      "stealth": "終点に鋭い矢印",
+      "open": "終点に開いた矢印",
+      "ovalStart": "始点に円、終点に矢印",
+      "diamonds": "両端にひし形"
+    }
   },
   "slides": {
     "panelLabel": "スライド",
@@ -118,7 +164,8 @@
     "chartNoData": "データなし",
     "slideWithTitle": "{total} 枚中 {current} 枚目のスライド：{title}",
     "objectSelected": "{name} を選択しました",
-    "editingText": "{name} を編集中"
+    "editingText": "{name} を編集中",
+    "objectsSelected": "{count} 個のオブジェクトを選択中"
   },
   "editor": {
     "appLabel": "プレゼンテーション スライド エディター",
@@ -154,7 +201,11 @@
       "s": "下辺のサイズ変更",
       "sw": "左下のサイズ変更",
       "w": "左辺のサイズ変更"
-    }
+    },
+    "defaultLineName": "線",
+    "rotate": "回転",
+    "lineStart": "線の始点を移動",
+    "lineEnd": "線の終点を移動"
   },
   "presentation": {
     "label": "スライド ショー",
@@ -268,7 +319,9 @@
       "tableRequired": "先に表のセル内にカーソルを置いてください。",
       "lastSlide": "最後のスライドは削除できません。",
       "listLevelBoundary": "段落をその方向にさらに移動できません。",
-      "rangeRequired": "テキストを選択するか、カーソルをリンク内に置いてください。"
+      "rangeRequired": "テキストを選択するか、カーソルをリンク内に置いてください。",
+      "moreShapesRequired": "先に図形をさらに選択してください。",
+      "groupRequired": "先にグループを選択してください。"
     },
     "cut": "切り取り",
     "copy": "コピー",

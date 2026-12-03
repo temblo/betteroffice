@@ -8,6 +8,8 @@ import { usePeerlessCommandBinding } from '../commands/usePeerlessCommandBinding
 import { PptxCommandContext } from '../commands/PptxCommandProvider';
 import type { PptxCommandStore } from '../commands/types';
 import { usePeerlessInsertion, peerlessInsertionOrigin, type PeerlessInsertionOrigin } from './usePeerlessInsertion';
+import { usePeerlessArrangeGestures, type PeerlessArrangePreviewStore } from './usePeerlessArrangeGestures';
+import { peerlessArrangeCommand } from './peerlessArrangeCommands';
 import { PeerlessImagePicker } from './PeerlessImagePicker';
 import { fitSlideScale, type SlideFit } from '../fitSlideScale';
 import type { PptxAsyncEditorInternalProps } from '../PptxEditor';
@@ -33,7 +35,6 @@ import { peerlessClipboard } from './peerlessClipboard';
 import { PeerlessReview, type PeerlessReviewState } from './PeerlessReview';
 import { peerlessExportPng } from './peerlessFrameSource';
 import { PeerlessPresence } from './PeerlessPresence';
-import { peerlessObjectCommand } from './peerlessObjectCommands';
 import { createPeerlessReplica, retirePeerlessReplica } from './peerlessCollaboration';
 import { navigatePeerlessSlide } from './peerlessNavigation';
 import { peerlessHistoryKey } from './peerlessHistory';
@@ -46,7 +47,7 @@ import { usePeerlessPresentation, type PeerlessPresentation } from './usePeerles
 import { createPeerlessEditorApi, notifyingSaveApi, type PptxAsyncEditorApi } from './createPeerlessEditorApi';
 import { createPeerlessHostView, type PeerlessHostView } from './peerlessHostView';
 import { usePeerlessTextSelection } from './usePeerlessTextSelection';
-import { PeerlessResizeHandles, PeerlessShapeOverlay } from './PeerlessShapeOverlay';
+import { PeerlessMarquee, PeerlessResizeHandles, PeerlessShapeOverlay } from './PeerlessShapeOverlay';
 import { PlaceholderGuides } from '../components/PlaceholderGuides';
 import { usePeerlessShapeGestures, type PeerlessShapePreviewStore } from './usePeerlessShapeGestures';
 import { usePeerlessContextMenu } from './usePeerlessContextMenu';
@@ -118,7 +119,7 @@ function PeerlessPlaceholderGuides({ displayList, scale, preview, selectedShapeI
     hiddenShapeId={activePreview ? selectedShapeId : null} />;
 }
 
-function Overlays({ run, commands, inputRef, canvas, preview, insertion, editor, onError }: { run: PeerlessPresentation; commands: PptxCommandStore; inputRef: RefObject<HTMLTextAreaElement | null>; canvas: RefObject<HTMLCanvasElement | null>; preview: PeerlessShapePreviewStore; insertion: ShapeRect | null; editor: RefObject<HTMLDivElement | null>; onError(error: Error): void }) {
+function Overlays({ run, commands, inputRef, canvas, preview, arrange, insertion, editor, onError }: { run: PeerlessPresentation; commands: PptxCommandStore; inputRef: RefObject<HTMLTextAreaElement | null>; canvas: RefObject<HTMLCanvasElement | null>; preview: PeerlessShapePreviewStore; arrange: PeerlessArrangePreviewStore; insertion: ShapeRect | null; editor: RefObject<HTMLDivElement | null>; onError(error: Error): void }) {
   const { t } = useTranslation();
   const snapshot = useSyncExternalStore(run.subscribeVisual, run.getVisualSnapshot, run.getVisualSnapshot);
   const isComposing = () => Boolean(run.store.getSnapshot().composition);
@@ -158,7 +159,9 @@ function Overlays({ run, commands, inputRef, canvas, preview, insertion, editor,
     <PeerlessSlideAnnouncer slideKey={confirmed.frame.slideId} scope={editor}
       slideText={title ? t('a11y.slideWithTitle', { ...counter, title }) : slideLabel}
       selectionKey={onSlide ? `${onSlide.kind === 'object' ? 'object' : 'text'}:${onSlide.shapeId}` : ''}
-      selectionText={!onSlide ? null : t(onSlide.kind === 'object' ? 'a11y.objectSelected' : 'a11y.editingText', { name: objectName })} />
+      selectionText={!onSlide ? null : onSlide.kind === 'object' && onSlide.members
+        ? t('a11y.objectsSelected', { count: onSlide.members.length })
+        : t(onSlide.kind === 'object' ? 'a11y.objectSelected' : 'a11y.editingText', { name: objectName })} />
     <div style={{ position: 'absolute', left: 0, top: 0, pointerEvents: 'none',
       width: confirmed.displayList.width, height: confirmed.displayList.height,
       transform: `scale(${fit.scale})`, transformOrigin: '0 0' }}>
@@ -170,7 +173,8 @@ function Overlays({ run, commands, inputRef, canvas, preview, insertion, editor,
       selectedShapeId={onSlide?.kind === 'object' ? onSlide.shapeId : null}
       editingShapeId={onSlide && onSlide.kind !== 'object' ? onSlide.shapeId : null} />}
     {!insertion && view.selection?.kind === 'object' && <PeerlessShapeOverlay selection={view.selection} preview={preview}
-      scale={fit.scale} readOnly={view.editState.readOnly || composing} />}
+      arrange={arrange} scale={fit.scale} readOnly={view.editState.readOnly || composing} />}
+    <PeerlessMarquee arrange={arrange} scale={fit.scale} />
     {!composing && !insertion && edited && selected && selected.kind !== 'object' &&
       <PeerlessResizeHandles bounds={edited} scale={fit.scale}
         readOnly={view.editState.readOnly} canResize={canResizeEdited} />}
@@ -306,6 +310,7 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
     if (pictureOrigin.current) picker.current?.click();
   }, [presentation]);
   const shapes = usePeerlessShapeGestures(selectable ? presentation?.store ?? null : null, { canvas, presentation });
+  const arrange = usePeerlessArrangeGestures(selectable ? presentation?.store ?? null : null, { canvas, presentation });
   const clearPressCursor = (stage: HTMLDivElement, pointerId: number) => {
     if (pointerId !== capturedPointer.current?.pointerId) return;
     stage.style.cursor = '';
@@ -372,7 +377,7 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
       const press = capturedPointer.current;
       if (press?.pointerId !== pointerId) return;
       insertion.onPointerCancel(press);
-      if (!shapes.onPointerCancel(press)) selection.onPointerCancel(press);
+      if (!arrange.onPointerCancel(press) && !shapes.onPointerCancel(press)) selection.onPointerCancel(press);
       if (stage.current) clearPressCursor(stage.current, pointerId);
     },
   });
@@ -448,6 +453,33 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
       {plugins.managed && <PluginDock host={plugins.host} placement="left" activations={plugins.activations.filter((entry) => entry.plugin.panel?.placement === 'left')} available={available} />}
       <div ref={stage} role="application" aria-label={t('editor.appLabel')} tabIndex={0}
         aria-readonly={Boolean(props.readOnly || failure)} style={styles.stage}
+        onKeyDownCapture={(event) => {
+          if (event.target instanceof Element && event.target.closest('[role="menu"], [data-testid="pptx-slide-mirror"]')) return;
+          if (pluginEventStore(event.nativeEvent) || inPluginChrome(event.target)) return;
+          if (!presentation?.current || review.diff || !selectable) return;
+          const view = presentation.store.getSnapshot();
+          if (view.composition || view.selection?.kind !== 'object' || view.selection.slideId !== view.confirmed?.frame.slideId ||
+            view.pending.some((record) => record.intent.kind === 'activateSlide')) return;
+          const step = ARROW_STEPS[event.key];
+          if (step && !event.metaKey) {
+            event.preventDefault();
+            if (!presentation.inputEnabled || view.editState.readOnly) return;
+            const distance = event.ctrlKey || event.altKey ? NUDGE_FINE_EMU : NUDGE_EMU;
+            void peerlessArrangeCommand(presentation, { kind: 'move', dx: step.x * distance, dy: step.y * distance }).catch(() => {});
+            return;
+          }
+          if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a') {
+            event.preventDefault();
+            selectAllShapes(presentation);
+            return;
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            arrange.cancel();
+            void presentation.store.dispatch({ kind: 'setSelection', payload: { selection: null,
+              inputTime: event.timeStamp, undoGroup: 'selection' } }).catch(() => {});
+          }
+        }}
         onKeyDown={(event) => {
           if (event.target instanceof Element && event.target.closest('[role="menu"], [data-testid="pptx-slide-mirror"]')) return;
           if (pluginEventStore(event.nativeEvent) || inPluginChrome(event.target)) return;
@@ -457,13 +489,14 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
           if (event.target === event.currentTarget && (event.ctrlKey || event.metaKey) && !event.altKey &&
             !event.shiftKey && event.key.toLowerCase() === 'a') {
             event.preventDefault();
+            if (presentation?.current && !review.diff && selectable) selectAllShapes(presentation);
             return;
           }
           if (!presentation?.current || review.diff) return;
           const selected = presentation.store.getSnapshot().selection;
           if ((event.key === 'Delete' || event.key === 'Backspace') && selected?.kind === 'object') {
             event.preventDefault();
-            if (presentation.inputEnabled) void peerlessObjectCommand(presentation, { kind: 'remove' }).catch(() => {});
+            if (presentation.inputEnabled) void commands.execute('deleteObject', null).catch(() => {});
             return;
           }
           if (!isKeyReleasedFromInput(event.nativeEvent)) peerlessHistoryKey(event, presentation.store);
@@ -496,7 +529,7 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
           const geometryCursor = insertion.tool === 'select' ? shapes.geometryCursor(event) : null;
           const cursor = geometryCursor === null ? 'crosshair' : shapes.cursorAt(event, geometryCursor);
           const overHandle = Boolean((event.target as HTMLElement).dataset?.pptxResize);
-          if (!insertion.onPointerDown(event) && !shapes.onPointerDown(event)) selection.onPointerDown(event);
+          if (!insertion.onPointerDown(event) && !arrange.onPointerDown(event) && !shapes.onPointerDown(event)) selection.onPointerDown(event);
           contextMenu.press.start(event);
           if (!event.currentTarget.hasPointerCapture?.(event.pointerId)) return;
           capturedPointer.current = event;
@@ -525,7 +558,7 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
           if (pluginEventStore(event.nativeEvent) || inPluginChrome(event.target) || review.diff || !selectable) return;
           const cursor = insertion.tool === 'select' ? shapes.hoverCursor(event) : null;
           if (cursor && canvas.current) canvas.current.style.cursor = cursor;
-          if (!insertion.onPointerMove(event) && !shapes.onPointerMove(event)) selection.onPointerMove(event);
+          if (!insertion.onPointerMove(event) && !arrange.onPointerMove(event) && !shapes.onPointerMove(event)) selection.onPointerMove(event);
         }}
         onPointerLeave={clearStalePressCursor}
         onPointerUp={(event) => {
@@ -533,7 +566,8 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
           contextMenu.press.end(event.pointerId);
           clearPressCursor(event.currentTarget, event.pointerId);
           if (endTouch(event.pointerId)) return;
-          if (!pluginEventStore(event.nativeEvent) && !inPluginChrome(event.target) && !review.diff && selectable && !insertion.onPointerUp(event) && !shapes.onPointerUp(event)) selection.onPointerUp(event);
+          if (!pluginEventStore(event.nativeEvent) && !inPluginChrome(event.target) && !review.diff && selectable && !insertion.onPointerUp(event) &&
+            !arrange.onPointerUp(event) && !shapes.onPointerUp(event)) selection.onPointerUp(event);
         }}
         onPointerCancel={(event) => {
           clearStalePressCursor(event);
@@ -542,7 +576,7 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
           if (endTouch(event.pointerId)) return;
           if (pluginEventStore(event.nativeEvent) || inPluginChrome(event.target)) return;
           insertion.onPointerCancel(event);
-          if (!shapes.onPointerCancel(event)) selection.onPointerCancel(event);
+          if (!arrange.onPointerCancel(event) && !shapes.onPointerCancel(event)) selection.onPointerCancel(event);
         }}
         onLostPointerCapture={(event) => {
           if (touches.current.has(event.pointerId) && event.currentTarget.hasPointerCapture?.(event.pointerId)) return;
@@ -552,7 +586,7 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
           if (endTouch(event.pointerId)) return;
           if (pluginEventStore(event.nativeEvent) || inPluginChrome(event.target)) return;
           insertion.onPointerCancel(event);
-          if (!shapes.onLostPointerCapture(event)) selection.onLostPointerCapture(event);
+          if (!arrange.onPointerCancel(event) && !shapes.onLostPointerCapture(event)) selection.onLostPointerCapture(event);
         }}>
         <div ref={slideFrame} style={styles.slideFrame}>
         <canvas ref={canvas} style={presentation && !empty && !failure ? styles.slideCanvas : styles.canvas} data-testid="pptx-slide-canvas"
@@ -560,10 +594,15 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
         {insertion.preview && <div data-testid="pptx-insertion-preview" style={{ position: 'absolute', pointerEvents: 'none',
           left: insertion.preview.x * insertionScale, top: insertion.preview.y * insertionScale,
           width: insertion.preview.width * insertionScale, height: insertion.preview.height * insertionScale, border: '1px dashed #2563eb' }} />}
+        {insertion.line && <svg data-testid="pptx-line-preview" style={{ position: 'absolute', left: 0, top: 0, width: 1, height: 1,
+          overflow: 'visible', pointerEvents: 'none' }}>
+          <line x1={insertion.line.start.x * insertionScale} y1={insertion.line.start.y * insertionScale}
+            x2={insertion.line.end.x * insertionScale} y2={insertion.line.end.y * insertionScale} stroke="#2563eb" strokeWidth={2} />
+        </svg>}
         {plugins.managed && <PluginOverlays host={plugins.host} activations={plugins.activations} layerRef={plugins.layerRef} claimPointerEvents />}
         {presentation && !failure && props.collaboration?.presence && <PeerlessPresence run={presentation} presence={props.collaboration.presence}
           list={props.presenceList !== false} />}
-        {presentation && !review.diff && <Overlays run={presentation} commands={commands} inputRef={inputRef} canvas={canvas} preview={shapes.preview}
+        {presentation && !review.diff && <Overlays run={presentation} commands={commands} inputRef={inputRef} canvas={canvas} preview={shapes.preview} arrange={arrange.preview}
           insertion={insertion.echo?.rect ?? null} editor={editor} onError={(error) => callbacks.current.onError?.(error)} />}
         </div>
       </div>
@@ -583,6 +622,21 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
 }
 
 const noProposals: Proposal[] = [];
+
+const ARROW_STEPS: Record<string, { x: number; y: number }> = {
+  ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+};
+/** A tenth of an inch, and a point with Ctrl or Alt held. */
+const NUDGE_EMU = 91_440;
+const NUDGE_FINE_EMU = 12_700;
+
+function selectAllShapes(run: PeerlessPresentation): void {
+  const confirmed = run.getVisualSnapshot()?.view.confirmed;
+  if (!confirmed || !run.selectionEnabled) return;
+  const { slideId, slideRevision, coversThroughSeq, documentEpoch, incarnation } = confirmed.frame;
+  void run.store.dispatch({ kind: 'selectObject', payload: { frame: { slideId, slideRevision, coversThroughSeq, documentEpoch, incarnation },
+    all: true, inputTime: performance.now(), undoGroup: 'selection' } }).catch(() => {});
+}
 
 const styles: Record<string, CSSProperties> = {
   editor: { position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0,

@@ -1,4 +1,4 @@
-import type { HyperlinkTarget, ParagraphAlignment, PptxEditRefusal } from '@betteroffice/pptx';
+import type { ArrangeMode, HyperlinkTarget, LineDash, LineEndType, ParagraphAlignment, PptxEditRefusal } from '@betteroffice/pptx';
 import type { TranslationKey } from '@betteroffice/pptx-i18n';
 import type { CommandReason, CommandState } from '../../../../shared/host-contracts/commands';
 import type { PluginCommandResult } from '../../../../shared/host-contracts/plugins';
@@ -36,6 +36,40 @@ export type PptxNumberScheme = string;
  * @experimental
  */
 export type PptxLineSpacing = { multiple: number } | { points: number };
+
+/**
+ * Where selected shapes line up: an edge or center, or even gaps between three or more.
+ * @experimental
+ */
+export type PptxAlignment = ArrangeMode;
+
+/**
+ * The selection's geometry in points and degrees, as a Format panel shows it.
+ * @experimental
+ */
+export type PptxShapeGeometry = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  lockAspect: boolean;
+};
+
+/**
+ * The selection's geometry; a `null` field differs across the selected shapes.
+ * @experimental
+ */
+export type PptxShapeGeometryValue = { [K in keyof PptxShapeGeometry]: PptxShapeGeometry[K] | null };
+
+/**
+ * The ends of a line; `none` draws no arrow.
+ * @experimental
+ */
+export type PptxLineEnds = {
+  start: LineEndType;
+  end: LineEndType;
+};
 
 /**
  * Arguments of every PPTX editor command, keyed by command id.
@@ -92,6 +126,22 @@ export interface PptxCommandArgs {
   /** An adjustment of the selected shape, as a fraction of its range. */
   shapeAdjustment: { name: string; value: number };
   zOrder: { value: PptxZOrderMove };
+  /** Turns each selected shape by `by` degrees clockwise, or to `to` degrees. */
+  rotate: { by: number } | { to: number };
+  /** Flips each selected shape in place. */
+  flip: { axis: 'horizontal' | 'vertical' };
+  /** Against the slide for one shape, the selection's box for several; distributing needs three. */
+  align: { value: PptxAlignment };
+  /** Groups the selected shapes, two or more at the top of the slide. */
+  group: null;
+  /** Ungroups the selected groups. */
+  ungroup: null;
+  /** Sets any of the selection's position and size in points, rotation in degrees and aspect lock. */
+  shapeGeometry: Partial<PptxShapeGeometry>;
+  /** Copies the selected shapes, slightly offset, and selects the copies. */
+  duplicate: null;
+  shapeStrokeDash: { dash: LineDash };
+  shapeArrows: { value: PptxLineEnds };
   save: null;
   exportPng: null;
   slideshow: null;
@@ -130,6 +180,11 @@ export type PptxSelectCommandId =
   | 'tool'
   | 'shapeStrokeWidth'
   | 'shapeAdjustment'
+  | 'rotate'
+  | 'flip'
+  | 'align'
+  | 'shapeStrokeDash'
+  | 'shapeArrows'
   | 'zoom'
   | 'proposalSelect';
 
@@ -189,6 +244,19 @@ export interface PptxCommandValues {
   /** The shape's primary adjustment; `null` when it has none. */
   shapeAdjustment: { name: string; value: number } | null;
   zOrder: null;
+  /** Degrees; `null` when the selected shapes differ. */
+  rotate: number | null;
+  /** Whether the selected shapes are flipped; `null` per axis when they differ. */
+  flip: { horizontal: boolean | null; vertical: boolean | null };
+  align: null;
+  group: null;
+  ungroup: null;
+  shapeGeometry: PptxShapeGeometryValue;
+  duplicate: null;
+  /** `null` when the selected shapes differ. */
+  shapeStrokeDash: LineDash | null;
+  /** `null` when the selected shapes differ. */
+  shapeArrows: PptxLineEnds | null;
   save: null;
   exportPng: null;
   slideshow: null;
@@ -230,6 +298,10 @@ export type PptxCommandDisabledCode =
   | 'list-level-boundary'
   /** A link needs selected text, or a caret inside a link. */
   | 'range-required'
+  /** Grouping needs two shapes, and distributing within the selection three. */
+  | 'more-shapes-required'
+  /** Ungrouping needs a selected group. */
+  | 'group-required'
   | 'review-active'
   /** The canvas diff of a proposal has not painted yet; reported by the canvas review control. */
   | 'preview-pending'

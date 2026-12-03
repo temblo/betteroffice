@@ -106,7 +106,53 @@
     "spaceBefore": "التباعد قبل الفقرة",
     "spaceAfter": "التباعد بعد الفقرة",
     "highlight": "تمييز",
-    "link": "رابط"
+    "link": "رابط",
+    "lineTool": "خط",
+    "rotate": "تدوير",
+    "rotateRight": "تدوير لليمين بزاوية 90°",
+    "rotateLeft": "تدوير لليسار بزاوية 90°",
+    "rotation": "الدوران",
+    "flip": "قلب",
+    "flipHorizontal": "قلب أفقي",
+    "flipVertical": "قلب عمودي",
+    "alignObjects": "محاذاة الكائنات",
+    "alignObjectsLeft": "محاذاة لليسار",
+    "alignObjectsCenter": "محاذاة للوسط",
+    "alignObjectsRight": "محاذاة لليمين",
+    "alignObjectsTop": "محاذاة للأعلى",
+    "alignObjectsMiddle": "محاذاة للمنتصف",
+    "alignObjectsBottom": "محاذاة للأسفل",
+    "distributeHorizontally": "توزيع أفقي",
+    "distributeVertically": "توزيع عمودي",
+    "group": "تجميع",
+    "ungroup": "فك التجميع",
+    "shapeGeometry": "الحجم والموضع",
+    "duplicate": "تكرار",
+    "lineDash": "نوع الشرطة",
+    "dashes": {
+      "solid": "متصل",
+      "dot": "نقطة دائرية",
+      "sysDot": "نقطة مربعة",
+      "dash": "شرطة",
+      "sysDash": "شرطة قصيرة",
+      "dashDot": "شرطة ونقطة",
+      "lgDash": "شرطة طويلة",
+      "lgDashDot": "شرطة طويلة ونقطة",
+      "lgDashDotDot": "شرطة طويلة ونقطتان",
+      "sysDashDot": "شرطة قصيرة ونقطة",
+      "sysDashDotDot": "شرطة قصيرة ونقطتان"
+    },
+    "arrows": "الأسهم",
+    "arrowStyles": {
+      "none": "بلا أسهم",
+      "end": "سهم في النهاية",
+      "start": "سهم في البداية",
+      "both": "أسهم في الطرفين",
+      "stealth": "سهم حاد في النهاية",
+      "open": "سهم مفتوح في النهاية",
+      "ovalStart": "شكل بيضاوي في البداية وسهم في النهاية",
+      "diamonds": "معينات في الطرفين"
+    }
   },
   "slides": {
     "panelLabel": "الشرائح",
@@ -118,7 +164,8 @@
     "chartNoData": "لا توجد بيانات",
     "slideWithTitle": "الشريحة {current} من {total}: {title}",
     "objectSelected": "تم تحديد {name}",
-    "editingText": "جارٍ تحرير {name}"
+    "editingText": "جارٍ تحرير {name}",
+    "objectsSelected": "تم تحديد {count} من الكائنات"
   },
   "editor": {
     "appLabel": "محرر شرائح العرض التقديمي",
@@ -154,7 +201,11 @@
       "s": "تغيير حجم الأسفل",
       "sw": "تغيير حجم الزاوية السفلية اليسرى",
       "w": "تغيير حجم اليسار"
-    }
+    },
+    "defaultLineName": "خط",
+    "rotate": "تدوير",
+    "lineStart": "نقل بداية الخط",
+    "lineEnd": "نقل نهاية الخط"
   },
   "presentation": {
     "label": "عرض الشرائح",
@@ -268,7 +319,9 @@
       "tableRequired": "ضع المؤشر في خلية جدول أولاً.",
       "lastSlide": "لا يمكن حذف الشريحة الأخيرة.",
       "listLevelBoundary": "لا يمكن نقل الفقرات أكثر في هذا الاتجاه.",
-      "rangeRequired": "حدد نصًا، أو ضع المؤشر داخل رابط."
+      "rangeRequired": "حدد نصًا، أو ضع المؤشر داخل رابط.",
+      "moreShapesRequired": "حدد مزيدًا من الأشكال أولًا.",
+      "groupRequired": "حدد مجموعة أولًا."
     },
     "cut": "قص",
     "copy": "نسخ",

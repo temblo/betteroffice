@@ -106,7 +106,53 @@
     "spaceBefore": "Espacement avant le paragraphe",
     "spaceAfter": "Espacement après le paragraphe",
     "highlight": "Surligner",
-    "link": "Lien"
+    "link": "Lien",
+    "lineTool": "Ligne",
+    "rotate": "Faire pivoter",
+    "rotateRight": "Faire pivoter de 90° à droite",
+    "rotateLeft": "Faire pivoter de 90° à gauche",
+    "rotation": "Rotation",
+    "flip": "Retourner",
+    "flipHorizontal": "Retourner horizontalement",
+    "flipVertical": "Retourner verticalement",
+    "alignObjects": "Aligner les objets",
+    "alignObjectsLeft": "Aligner à gauche",
+    "alignObjectsCenter": "Centrer",
+    "alignObjectsRight": "Aligner à droite",
+    "alignObjectsTop": "Aligner en haut",
+    "alignObjectsMiddle": "Aligner au milieu",
+    "alignObjectsBottom": "Aligner en bas",
+    "distributeHorizontally": "Distribuer horizontalement",
+    "distributeVertically": "Distribuer verticalement",
+    "group": "Grouper",
+    "ungroup": "Dissocier",
+    "shapeGeometry": "Taille et position",
+    "duplicate": "Dupliquer",
+    "lineDash": "Type de tiret",
+    "dashes": {
+      "solid": "Trait plein",
+      "dot": "Point rond",
+      "sysDot": "Point carré",
+      "dash": "Tiret",
+      "sysDash": "Tiret court",
+      "dashDot": "Tiret-point",
+      "lgDash": "Tiret long",
+      "lgDashDot": "Tiret long-point",
+      "lgDashDotDot": "Tiret long-point-point",
+      "sysDashDot": "Tiret court-point",
+      "sysDashDotDot": "Tiret court-point-point"
+    },
+    "arrows": "Flèches",
+    "arrowStyles": {
+      "none": "Aucune flèche",
+      "end": "Flèche à la fin",
+      "start": "Flèche au début",
+      "both": "Flèches aux deux extrémités",
+      "stealth": "Flèche furtive à la fin",
+      "open": "Flèche ouverte à la fin",
+      "ovalStart": "Ovale au début, flèche à la fin",
+      "diamonds": "Losanges aux deux extrémités"
+    }
   },
   "slides": {
     "panelLabel": "Diapositives",
@@ -118,7 +164,8 @@
     "chartNoData": "Aucune donnée",
     "slideWithTitle": "Diapositive {current} sur {total}: {title}",
     "objectSelected": "{name} sélectionné",
-    "editingText": "Modification de {name}"
+    "editingText": "Modification de {name}",
+    "objectsSelected": "{count} objets sélectionnés"
   },
   "editor": {
     "appLabel": "Éditeur de diapositives de présentation",
@@ -154,7 +201,11 @@
       "s": "Redimensionner en bas",
       "sw": "Redimensionner en bas à gauche",
       "w": "Redimensionner à gauche"
-    }
+    },
+    "defaultLineName": "Ligne",
+    "rotate": "Faire pivoter",
+    "lineStart": "Déplacer le début de la ligne",
+    "lineEnd": "Déplacer la fin de la ligne"
   },
   "presentation": {
     "label": "Présentation",
@@ -268,7 +319,9 @@
       "tableRequired": "Placez d’abord le curseur dans une cellule du tableau.",
       "lastSlide": "Impossible de supprimer la dernière diapositive.",
       "listLevelBoundary": "Les paragraphes ne peuvent pas aller plus loin dans cette direction.",
-      "rangeRequired": "Sélectionnez du texte ou placez le curseur dans un lien."
+      "rangeRequired": "Sélectionnez du texte ou placez le curseur dans un lien.",
+      "moreShapesRequired": "Sélectionnez d’abord davantage de formes.",
+      "groupRequired": "Sélectionnez d’abord un groupe."
     },
     "cut": "Couper",
     "copy": "Copier",

@@ -3,7 +3,8 @@ import type { PptxEditStep } from '../edits';
 import type { ProposalEdit } from '../proposals';
 import { presentationMetadata, type PresentationHandle } from '../wasm/loader';
 import type { PresentationCommandMutation } from './commandProtocol';
-import { findTopLevelShape } from './commandShapes';
+import { findShape, findTopLevelShape } from './commandShapes';
+import type { ArrangeMode, ArrangeRelative, LineDraft, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeTransformEntry, SlideSnapshot } from '../types';
 
 export function prepareCommandOperation(handle: PresentationHandle, mutation: PresentationCommandMutation): (() => unknown) | null {
   if (!mutation || !Array.isArray(mutation.args) || mutation.args.length > (mutation.method === 'insertTableColumn' ? 6 : 5)) return null;
@@ -241,8 +242,12 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
     return args.length === 2 && Number.isSafeInteger(index) && index >= 0 && index <= snapshot.slides.length
       ? () => handle.duplicateSlide(slide.id, index) : null;
   }
-  const shape = findTopLevelShape(slide, args[1]);
-  if (!shape || shape.id !== args[1]) return null;
+  const arranged = prepareArrangement(handle, slide, mutation, text);
+  if (arranged !== undefined) return arranged;
+  const shapeId = args[1];
+  if (typeof shapeId !== 'string') return null;
+  const shape = findTopLevelShape(slide, shapeId);
+  if (!shape || shape.id !== shapeId) return null;
   switch (method) {
     case 'setShapeFill': {
       const color = args[2];
@@ -250,9 +255,7 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
     }
     case 'setShapeStroke': {
       const stroke = args[2];
-      return shape.kind === 'shape' && stroke && (stroke.color === undefined || typeof stroke.color === 'string' && /^#[0-9a-f]{6}$/i.test(stroke.color)) &&
-        (stroke.widthPt === undefined || Number.isFinite(stroke.widthPt) && stroke.widthPt >= 0 && stroke.widthPt <= 1584)
-        ? () => handle.setShapeStroke(slide.id, shape.id, stroke) : null;
+      return shape.kind === 'shape' && validStroke(stroke) ? () => handle.setShapeStroke(slide.id, shape.id, stroke) : null;
     }
     case 'setShapeAdjust': {
       const adjustments = args[2];
@@ -268,4 +271,99 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
     case 'sendShapeBackward': return () => handle.sendShapeBackward(slide.id, shape.id);
     default: return null;
   }
+}
+
+const ARRANGE_MODES = new Set(['alignLeft', 'alignCenter', 'alignRight', 'alignTop', 'alignMiddle', 'alignBottom',
+  'distributeHorizontally', 'distributeVertically']);
+const LINE_DASHES = new Set(['solid', 'dot', 'dash', 'lgDash', 'dashDot', 'lgDashDot', 'lgDashDotDot', 'sysDash', 'sysDot',
+  'sysDashDot', 'sysDashDotDot']);
+const LINE_ENDS = new Set(['none', 'triangle', 'stealth', 'diamond', 'oval', 'arrow']);
+const MAX_ARRANGED_SHAPES = 1000;
+
+function plainObject(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).every((key) => keys.includes(key)));
+}
+
+function validStroke(stroke: unknown): stroke is ShapeStroke {
+  if (!plainObject(stroke, ['color', 'widthPt', 'dash', 'headEnd', 'tailEnd'])) return false;
+  const { color, widthPt, dash, headEnd, tailEnd } = stroke;
+  return (color === undefined || typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) &&
+    (widthPt === undefined || typeof widthPt === 'number' && Number.isFinite(widthPt) && widthPt >= 0 && widthPt <= 1000) &&
+    (dash === undefined || typeof dash === 'string' && LINE_DASHES.has(dash)) &&
+    [headEnd, tailEnd].every((end) => end === undefined || typeof end === 'string' && LINE_ENDS.has(end));
+}
+
+function validPoint(value: unknown): value is { x: number; y: number } {
+  return plainObject(value, ['x', 'y']) && Number.isSafeInteger(value.x) && Number.isSafeInteger(value.y);
+}
+
+function validRect(value: unknown): value is ShapeRect {
+  return plainObject(value, ['x', 'y', 'width', 'height']) &&
+    ['x', 'y', 'width', 'height'].every((key) => Number.isSafeInteger(value[key])) &&
+    (value.width as number) >= 0 && (value.height as number) >= 0;
+}
+
+/** The invocation of an arrangement method, `null` for a refused one, `undefined` for other methods. */
+function prepareArrangement(handle: PresentationHandle, slide: SlideSnapshot, mutation: PresentationCommandMutation,
+  text: (value: unknown, limit?: number) => value is string): (() => unknown) | null | undefined {
+  const { method, args } = mutation;
+  const ids = (value: unknown, topLevel: boolean): value is string[] => Array.isArray(value) && value.length > 0 &&
+    value.length <= MAX_ARRANGED_SHAPES && new Set(value).size === value.length &&
+    value.every((id) => typeof id === 'string' && (topLevel ? slide.shapes.some((shape) => shape.id === id)
+      : findShape(slide.shapes, id) !== null));
+  const top = (id: string) => slide.shapes.find((shape) => shape.id === id)!;
+  switch (method) {
+    case 'setShapeTransforms': {
+      const entries: unknown = args[1];
+      if (args.length !== 2 || !Array.isArray(entries) ||
+        !ids(entries.map((entry: { shapeId?: unknown }) => entry?.shapeId), false)) return null;
+      const valid = entries.every((entry) => plainObject(entry, ['shapeId', 'rect', 'rotationDeg', 'flipH', 'flipV', 'aspectRatioLocked']) &&
+        (entry.rect === undefined || validRect(entry.rect)) &&
+        (entry.rotationDeg === undefined || typeof entry.rotationDeg === 'number' && Number.isFinite(entry.rotationDeg)) &&
+        ['flipH', 'flipV', 'aspectRatioLocked'].every((key) => entry[key] === undefined || typeof entry[key] === 'boolean'));
+      return valid ? () => handle.setShapeTransforms(slide.id, entries as ShapeTransformEntry[]) : null;
+    }
+    case 'arrangeShapes': {
+      const [, shapeIds, mode, relative] = args as unknown[];
+      if (args.length < 3 || args.length > 4 || !ids(shapeIds, true) || typeof mode !== 'string' || !ARRANGE_MODES.has(mode) ||
+        relative !== undefined && relative !== 'slide' && relative !== 'selection') return null;
+      const against = relative ?? (shapeIds.length === 1 ? 'slide' : 'selection');
+      if (mode.startsWith('distribute') && against === 'selection' && shapeIds.length < 3) return null;
+      return () => handle.arrangeShapes(slide.id, shapeIds, mode as ArrangeMode, relative as ArrangeRelative | undefined);
+    }
+    case 'groupShapes': {
+      const shapeIds: unknown = args[1];
+      if (args.length !== 2 || !ids(shapeIds, true) || shapeIds.length < 2 ||
+        shapeIds.some((id) => !groupable(top(id)))) return null;
+      return () => handle.groupShapes(slide.id, shapeIds);
+    }
+    case 'ungroupShapes': {
+      const shapeIds: unknown = args[1];
+      return args.length === 2 && ids(shapeIds, true) && shapeIds.every((id) => top(id).kind === 'group')
+        ? () => handle.ungroupShapes(slide.id, shapeIds) : null;
+    }
+    case 'removeShapes': {
+      const shapeIds: unknown = args[1];
+      return args.length === 2 && ids(shapeIds, false) ? () => handle.removeShapes(slide.id, shapeIds) : null;
+    }
+    case 'duplicateShapes': {
+      const [, shapeIds, dx, dy] = args as unknown[];
+      return args.length === 4 && ids(shapeIds, true) && Number.isSafeInteger(dx) && Number.isSafeInteger(dy)
+        ? () => handle.duplicateShapes(slide.id, shapeIds, dx as number, dy as number) : null;
+    }
+    case 'addLine': {
+      const draft: unknown = args[1];
+      if (args.length !== 2 || !plainObject(draft, ['name', 'start', 'end', 'stroke']) || !text(draft.name, 1024) ||
+        !validPoint(draft.start) || !validPoint(draft.end) || draft.start.x === draft.end.x && draft.start.y === draft.end.y ||
+        draft.stroke !== undefined && !validStroke(draft.stroke)) return null;
+      return () => handle.addLine(slide.id, draft as unknown as LineDraft);
+    }
+    default: return undefined;
+  }
+}
+
+/** Whether PowerPoint lets the shape join a group: not a placeholder or a table. */
+export function groupable(shape: ShapeSnapshot): boolean {
+  return !shape.placeholder && !(shape.kind === 'graphicFrame' && (shape.graphic as { type?: string } | null)?.type === 'table');
 }

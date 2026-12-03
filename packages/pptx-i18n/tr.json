@@ -106,7 +106,53 @@
     "spaceBefore": "Paragraf öncesi boşluk",
     "spaceAfter": "Paragraf sonrası boşluk",
     "highlight": "Vurgula",
-    "link": "Bağlantı"
+    "link": "Bağlantı",
+    "lineTool": "Çizgi",
+    "rotate": "Döndür",
+    "rotateRight": "90° sağa döndür",
+    "rotateLeft": "90° sola döndür",
+    "rotation": "Döndürme",
+    "flip": "Çevir",
+    "flipHorizontal": "Yatay çevir",
+    "flipVertical": "Dikey çevir",
+    "alignObjects": "Nesneleri hizala",
+    "alignObjectsLeft": "Sola hizala",
+    "alignObjectsCenter": "Ortaya hizala",
+    "alignObjectsRight": "Sağa hizala",
+    "alignObjectsTop": "Üste hizala",
+    "alignObjectsMiddle": "Ortala (dikey)",
+    "alignObjectsBottom": "Alta hizala",
+    "distributeHorizontally": "Yatay dağıt",
+    "distributeVertically": "Dikey dağıt",
+    "group": "Grupla",
+    "ungroup": "Grubu çöz",
+    "shapeGeometry": "Boyut ve konum",
+    "duplicate": "Çoğalt",
+    "lineDash": "Kesik çizgi türü",
+    "dashes": {
+      "solid": "Düz",
+      "dot": "Yuvarlak nokta",
+      "sysDot": "Kare nokta",
+      "dash": "Tire",
+      "sysDash": "Kısa tire",
+      "dashDot": "Tire nokta",
+      "lgDash": "Uzun tire",
+      "lgDashDot": "Uzun tire nokta",
+      "lgDashDotDot": "Uzun tire nokta nokta",
+      "sysDashDot": "Kısa tire nokta",
+      "sysDashDotDot": "Kısa tire nokta nokta"
+    },
+    "arrows": "Oklar",
+    "arrowStyles": {
+      "none": "Ok yok",
+      "end": "Sonda ok",
+      "start": "Başta ok",
+      "both": "İki uçta ok",
+      "stealth": "Sonda sivri ok",
+      "open": "Sonda açık ok",
+      "ovalStart": "Başta oval, sonda ok",
+      "diamonds": "İki uçta eşkenar dörtgen"
+    }
   },
   "slides": {
     "panelLabel": "Slaytlar",
@@ -118,7 +164,8 @@
     "chartNoData": "Veri yok",
     "slideWithTitle": "{total} slayttan {current}. slayt: {title}",
     "objectSelected": "{name} seçildi",
-    "editingText": "{name} düzenleniyor"
+    "editingText": "{name} düzenleniyor",
+    "objectsSelected": "{count} nesne seçildi"
   },
   "editor": {
     "appLabel": "Sunu slayt düzenleyicisi",
@@ -154,7 +201,11 @@
       "s": "Alttan yeniden boyutlandır",
       "sw": "Sol alttan yeniden boyutlandır",
       "w": "Soldan yeniden boyutlandır"
-    }
+    },
+    "defaultLineName": "Çizgi",
+    "rotate": "Döndür",
+    "lineStart": "Çizginin başını taşı",
+    "lineEnd": "Çizginin sonunu taşı"
   },
   "presentation": {
     "label": "Slayt gösterisi",
@@ -268,7 +319,9 @@
       "tableRequired": "Önce imleci bir tablo hücresine yerleştirin.",
       "lastSlide": "Son slayt silinemez.",
       "listLevelBoundary": "Paragraflar bu yönde daha fazla hareket edemez.",
-      "rangeRequired": "Metin seçin veya imleci bir bağlantının içine yerleştirin."
+      "rangeRequired": "Metin seçin veya imleci bir bağlantının içine yerleştirin.",
+      "moreShapesRequired": "Önce daha fazla şekil seçin.",
+      "groupRequired": "Önce bir grup seçin."
     },
     "cut": "Kes",
     "copy": "Kopyala",

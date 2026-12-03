@@ -53,8 +53,9 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
    */
   paintThumbnail(slideId: string, canvas: HTMLCanvasElement, cssWidth: number): Promise<void>;
   /**
-   * Goes to the slide and selects the shapes; an empty list clears the selection. The editor
-   * selects one shape at a time, so more than one id rejects with `invalid-arguments`.
+   * Goes to the slide and selects the shapes, the first leading; an empty list clears the selection.
+   * Shapes selected together share a parent: the slide, or one group. Repeated ids reject with
+   * `invalid-arguments`.
    * @experimental
    */
   selectShapes(slideId: string, shapeIds: readonly string[]): Promise<void>;
@@ -152,8 +153,10 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
   };
   const selectShapes = async (slideId: string, shapeIds: readonly string[]): Promise<void> => {
     run.require();
-    if (typeof slideId !== 'string' || !Array.isArray(shapeIds) || shapeIds.length > 1 ||
-      shapeIds.some((id) => typeof id !== 'string')) throw new PptxCommandAdmissionError('invalid-arguments');
+    if (typeof slideId !== 'string' || !Array.isArray(shapeIds) || shapeIds.length > 1000 ||
+      shapeIds.some((id) => typeof id !== 'string') || new Set(shapeIds).size !== shapeIds.length) {
+      throw new PptxCommandAdmissionError('invalid-arguments');
+    }
     if (!allowsSelection()) throw new PptxCommandAdmissionError('read-only');
     admit();
     if (!run.client.state.slides.some((slide) => slide.id === slideId)) throw new PptxCommandAdmissionError('target-changed');
@@ -169,13 +172,16 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
     if (confirmed?.frame.slideId !== slideId) throw new PptxCommandAdmissionError('target-changed');
     const shapeId = shapeIds[0];
     const { slideRevision, coversThroughSeq, documentEpoch, incarnation } = confirmed.frame;
+    const frame = { slideId, slideRevision, coversThroughSeq, documentEpoch, incarnation };
     const ack = await run.store.dispatch(shapeId === undefined
       ? { kind: 'setSelection', payload: { selection: null, inputTime: performance.now(), undoGroup: 'selection' } }
-      : { kind: 'selectObject', payload: { frame: { slideId, slideRevision, coversThroughSeq, documentEpoch, incarnation },
-        shapeId, inputTime: performance.now(), undoGroup: 'selection' } }, caller);
+      : { kind: 'selectObject', payload: { frame, ...(shapeIds.length > 1 ? { shapeIds: [...shapeIds] } : { shapeId }),
+        inputTime: performance.now(), undoGroup: 'selection' } }, caller);
     run.require();
+    const selected = ack.selection?.kind === 'object'
+      ? ack.selection.members?.map((member) => member.shapeId) ?? [ack.selection.shapeId] : [];
     if (ack.outcomes.some((outcome) => outcome.status === 'refused' || outcome.status === 'cancelled') ||
-      shapeId !== undefined && (ack.selection?.kind !== 'object' || ack.selection.shapeId !== shapeId)) {
+      shapeId !== undefined && (selected.length !== shapeIds.length || shapeIds.some((id) => !selected.includes(id)))) {
       throw new PptxCommandAdmissionError('target-changed');
     }
     await installed();

@@ -83,6 +83,12 @@ import type {
   ShapeRect,
   ShapeStroke,
   ShapeStrokeReceipt,
+  ShapeTransformEntry,
+  ShapeTransformReceipt,
+  ShapesReceipt,
+  ArrangeMode,
+  ArrangeRelative,
+  LineDraft,
   ShapeZOrderReceipt,
   SlideDisplayList,
   SlideReceipt,
@@ -294,6 +300,23 @@ export interface PresentationHandle extends CollaborationReplica {
     adjustments: Record<string, number>
   ): ShapeAdjustReceipt;
   removeShape(slideId: string, shapeId: string): ShapeReceipt;
+  /** Sets the rectangle, rotation, flips or aspect lock of shapes, also inside groups. One undo step. */
+  setShapeTransforms(slideId: string, entries: readonly ShapeTransformEntry[]): ShapeTransformReceipt;
+  /**
+   * Aligns or distributes top-level shapes: against the slide for one shape and the shapes' own box for
+   * several, unless `relative` says otherwise. Distributing within the shapes needs three.
+   */
+  arrangeShapes(slideId: string, shapeIds: readonly string[], mode: ArrangeMode, relative?: ArrangeRelative): ShapeTransformReceipt;
+  /** Groups two or more top-level shapes where the topmost of them was; they keep where they draw. */
+  groupShapes(slideId: string, shapeIds: readonly string[]): ShapeReceipt;
+  /** Replaces top-level groups by their children, which keep where they draw. */
+  ungroupShapes(slideId: string, shapeIds: readonly string[]): ShapesReceipt;
+  /** Removes shapes, top-level or inside groups. One undo step. */
+  removeShapes(slideId: string, shapeIds: readonly string[]): ShapesReceipt;
+  /** Copies top-level shapes with their text and children on top of the slide, moved by `dx`, `dy` EMU. */
+  duplicateShapes(slideId: string, shapeIds: readonly string[], dx: number, dy: number): ShapesReceipt;
+  /** Draws a straight line, saved as a connector. */
+  addLine(slideId: string, draft: LineDraft): ShapeReceipt;
   /** Moves a shape to the top of its slide's paint order (drawn last). */
   bringShapeToFront(slideId: string, shapeId: string): ShapeZOrderReceipt;
   /** Moves a shape to the bottom of its slide's paint order (drawn first). */
@@ -370,7 +393,8 @@ const replayMethods = [
   'setParagraphProperties', 'setTextLink', 'insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn',
   'insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'setSlideNotes', 'setSlideLayout', 'addTextBox', 'addShape', 'addPicture',
   'removeShape', 'moveShape', 'resizeShape', 'setShapeRect', 'setShapeFill', 'setShapeStroke',
-  'setShapeAdjust', 'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward',
+  'setShapeAdjust', 'setShapeTransforms', 'arrangeShapes', 'groupShapes', 'ungroupShapes', 'removeShapes',
+  'duplicateShapes', 'addLine', 'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward',
   'addComment', 'replyToComment', 'setCommentStatus', 'setCommentPosition', 'removeComment',
   'setCommentFlavor', 'propose', 'acceptProposal', 'rejectProposal', 'applyEdits',
   'addUndoBoundary', 'undo', 'redo',
@@ -1289,6 +1313,30 @@ function openPresentationInternal(
         () => doc.removeShapeJson(JSON.stringify({ slideId, shapeId })),
         true
       );
+    },
+    setShapeTransforms(slideId, entries): ShapeTransformReceipt {
+      return jsonWasmCall(() => doc.setShapeTransformsJson(JSON.stringify({ slideId, entries })), true);
+    },
+    arrangeShapes(slideId, shapeIds, mode, relative): ShapeTransformReceipt {
+      return jsonWasmCall(
+        () => doc.arrangeShapesJson(JSON.stringify({ slideId, shapeIds, mode, ...(relative ? { relative } : {}) })),
+        true
+      );
+    },
+    groupShapes(slideId, shapeIds): ShapeReceipt {
+      return jsonWasmCall(() => doc.groupShapesJson(JSON.stringify({ slideId, shapeIds })), true);
+    },
+    ungroupShapes(slideId, shapeIds): ShapesReceipt {
+      return jsonWasmCall(() => doc.ungroupShapesJson(JSON.stringify({ slideId, shapeIds })), true);
+    },
+    removeShapes(slideId, shapeIds): ShapesReceipt {
+      return jsonWasmCall(() => doc.removeShapesJson(JSON.stringify({ slideId, shapeIds })), true);
+    },
+    duplicateShapes(slideId, shapeIds, dx, dy): ShapesReceipt {
+      return jsonWasmCall(() => doc.duplicateShapesJson(JSON.stringify({ slideId, shapeIds, dx, dy })), true);
+    },
+    addLine(slideId, draft): ShapeReceipt {
+      return jsonWasmCall(() => doc.addLineJson(JSON.stringify({ slideId, draft })), true);
     },
     bringShapeToFront(slideId, shapeId): ShapeZOrderReceipt {
       return jsonWasmCall(

@@ -106,7 +106,53 @@
     "spaceBefore": "अनुच्छेद से पहले स्थान",
     "spaceAfter": "अनुच्छेद के बाद स्थान",
     "highlight": "हाइलाइट",
-    "link": "लिंक"
+    "link": "लिंक",
+    "lineTool": "रेखा",
+    "rotate": "घुमाएँ",
+    "rotateRight": "दाएँ 90° घुमाएँ",
+    "rotateLeft": "बाएँ 90° घुमाएँ",
+    "rotation": "घुमाव",
+    "flip": "पलटें",
+    "flipHorizontal": "क्षैतिज पलटें",
+    "flipVertical": "लंबवत पलटें",
+    "alignObjects": "ऑब्जेक्ट संरेखित करें",
+    "alignObjectsLeft": "बाएँ संरेखित करें",
+    "alignObjectsCenter": "मध्य में संरेखित करें",
+    "alignObjectsRight": "दाएँ संरेखित करें",
+    "alignObjectsTop": "ऊपर संरेखित करें",
+    "alignObjectsMiddle": "बीच में संरेखित करें",
+    "alignObjectsBottom": "नीचे संरेखित करें",
+    "distributeHorizontally": "क्षैतिज रूप से वितरित करें",
+    "distributeVertically": "लंबवत रूप से वितरित करें",
+    "group": "समूहित करें",
+    "ungroup": "समूह हटाएँ",
+    "shapeGeometry": "आकार और स्थिति",
+    "duplicate": "प्रतिलिपि बनाएँ",
+    "lineDash": "डैश प्रकार",
+    "dashes": {
+      "solid": "ठोस",
+      "dot": "गोल बिंदु",
+      "sysDot": "वर्गाकार बिंदु",
+      "dash": "डैश",
+      "sysDash": "छोटा डैश",
+      "dashDot": "डैश बिंदु",
+      "lgDash": "लंबा डैश",
+      "lgDashDot": "लंबा डैश बिंदु",
+      "lgDashDotDot": "लंबा डैश बिंदु बिंदु",
+      "sysDashDot": "छोटा डैश बिंदु",
+      "sysDashDotDot": "छोटा डैश बिंदु बिंदु"
+    },
+    "arrows": "तीर",
+    "arrowStyles": {
+      "none": "कोई तीर नहीं",
+      "end": "अंत में तीर",
+      "start": "शुरुआत में तीर",
+      "both": "दोनों सिरों पर तीर",
+      "stealth": "अंत में नुकीला तीर",
+      "open": "अंत में खुला तीर",
+      "ovalStart": "शुरुआत में अंडाकार, अंत में तीर",
+      "diamonds": "दोनों सिरों पर हीरा"
+    }
   },
   "slides": {
     "panelLabel": "स्लाइड",
@@ -118,7 +164,8 @@
     "chartNoData": "कोई डेटा नहीं",
     "slideWithTitle": "कुल {total} में से स्लाइड {current}: {title}",
     "objectSelected": "{name} चयनित",
-    "editingText": "{name} संपादित किया जा रहा है"
+    "editingText": "{name} संपादित किया जा रहा है",
+    "objectsSelected": "{count} ऑब्जेक्ट चुने गए"
   },
   "editor": {
     "appLabel": "प्रस्तुति स्लाइड संपादक",
@@ -154,7 +201,11 @@
       "s": "नीचे आकार बदलें",
       "sw": "नीचे बाईं ओर आकार बदलें",
       "w": "बाईं ओर आकार बदलें"
-    }
+    },
+    "defaultLineName": "रेखा",
+    "rotate": "घुमाएँ",
+    "lineStart": "रेखा की शुरुआत खिसकाएँ",
+    "lineEnd": "रेखा का अंत खिसकाएँ"
   },
   "presentation": {
     "label": "स्लाइड प्रस्तुति",
@@ -268,7 +319,9 @@
       "tableRequired": "पहले कर्सर को तालिका के किसी कक्ष में रखें।",
       "lastSlide": "अंतिम स्लाइड हटाई नहीं जा सकती।",
       "listLevelBoundary": "अनुच्छेद उस दिशा में और आगे नहीं जा सकते।",
-      "rangeRequired": "टेक्स्ट चुनें, या कर्सर को किसी लिंक में रखें।"
+      "rangeRequired": "टेक्स्ट चुनें, या कर्सर को किसी लिंक में रखें।",
+      "moreShapesRequired": "पहले और आकार चुनें।",
+      "groupRequired": "पहले एक समूह चुनें।"
     },
     "cut": "काटें",
     "copy": "कॉपी करें",

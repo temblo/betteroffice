@@ -28,9 +28,10 @@ describe('resolvePptxShortcuts', () => {
   });
 
   test('commands without arguments can be given a chord', () => {
-    const { owners, issues } = resolvePptxShortcuts({ duplicateSlide: 'Mod+D', slideshow: 'F5' }, { mac: false });
+    const { owners, issues } = resolvePptxShortcuts({ duplicateSlide: 'Mod+Alt+D', slideshow: 'F5' }, { mac: false });
     expect(issues).toEqual([]);
-    expect(owners.get('Mod+d')).toBe('duplicateSlide');
+    expect(owners.get('Mod+Alt+d')).toBe('duplicateSlide');
+    expect(owners.get('Mod+d')).toBe('duplicate');
     expect(owners.get('f5')).toBe('slideshow');
   });
 

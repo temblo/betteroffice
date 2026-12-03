@@ -15,6 +15,7 @@ import { commitComposition, hitConfirmedGeometry } from '../worker/peerlessViewS
 import { peerlessHistory } from '../worker/peerlessHistory';
 import { peerlessClipboard, peerlessPaste } from '../worker/peerlessClipboard';
 import { peerlessObjectCommand } from '../worker/peerlessObjectCommands';
+import { peerlessArrangeCommand } from '../worker/peerlessArrangeCommands';
 import { peerlessDeleteSlide, peerlessInsertSlide } from '../worker/peerlessSlideCommands';
 import { slideLayoutChoices } from '../slideLayouts';
 import { createPptxCommandController, PptxCommandAdmissionError, type PptxCommandBinding, type PptxCommandOrigin } from './createPptxCommandStore';
@@ -29,7 +30,8 @@ interface Origin extends PptxCommandOrigin { run: PeerlessPresentation; slideId:
 const supported = new Set<PptxCommandId>(['bold', 'italic', 'underline', 'strikethrough', 'fontFamily', 'fontSize', 'fontSizeStep',
   'cut', 'copy', 'paste', 'pasteAsPlainText', 'deleteObject', 'deleteSlide', 'duplicateSlide', 'tableInsert', 'tableDelete',
   'textColor', 'alignment', 'bulletList', 'numberedList', 'listLevel', 'lineSpacing', 'spaceBefore', 'spaceAfter',
-  'highlight', 'link', 'tool', 'insertImage', 'save', 'undo', 'redo', 'shapeFill', 'shapeStrokeColor', 'shapeStrokeWidth', 'shapeAdjustment', 'zOrder', 'insertSlide', 'zoom', 'proposalsPanel', 'proposalSelect', 'proposalDiff', 'proposalAccept', 'proposalReject', 'slideshow', 'exportPng']);
+  'highlight', 'link', 'tool', 'insertImage', 'save', 'undo', 'redo', 'shapeFill', 'shapeStrokeColor', 'shapeStrokeWidth', 'shapeAdjustment', 'zOrder', 'insertSlide',
+  'rotate', 'flip', 'align', 'group', 'ungroup', 'shapeGeometry', 'duplicate', 'shapeStrokeDash', 'shapeArrows', 'zoom', 'proposalsPanel', 'proposalSelect', 'proposalDiff', 'proposalAccept', 'proposalReject', 'slideshow', 'exportPng']);
 
 const IMMEDIATE = new Set<PptxCommandId>(['tool', 'insertImage', 'cut', 'copy', 'paste', 'pasteAsPlainText']);
 
@@ -135,7 +137,19 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
               throw error;
             }
           }
-          case 'deleteObject': operation = peerlessObjectCommand(run, { kind: 'remove' }); break;
+          case 'deleteObject': operation = env.shape?.arrangement && env.shape.arrangement.shapeIds.length > 1 || !env.shape?.order
+            ? peerlessArrangeCommand(run, { kind: 'remove' }) : peerlessObjectCommand(run, { kind: 'remove' }); break;
+          case 'rotate': operation = peerlessArrangeCommand(run, { kind: 'rotate', args: args as PptxCommandArgs['rotate'] }); break;
+          case 'flip': operation = peerlessArrangeCommand(run, { kind: 'flip', axis: (args as PptxCommandArgs['flip']).axis }); break;
+          case 'align': operation = peerlessArrangeCommand(run, { kind: 'align', value: (args as PptxCommandArgs['align']).value }); break;
+          case 'group': case 'ungroup': case 'duplicate': operation = peerlessArrangeCommand(run, { kind: id }); break;
+          case 'shapeGeometry': operation = peerlessArrangeCommand(run, { kind: 'geometry', args: args as PptxCommandArgs['shapeGeometry'] }); break;
+          case 'shapeStrokeDash': operation = peerlessArrangeCommand(run, { kind: 'stroke', stroke: { dash: (args as PptxCommandArgs['shapeStrokeDash']).dash } }); break;
+          case 'shapeArrows': {
+            const { start, end } = (args as PptxCommandArgs['shapeArrows']).value;
+            operation = peerlessArrangeCommand(run, { kind: 'stroke', stroke: { headEnd: start, tailEnd: end } });
+            break;
+          }
           case 'deleteSlide': operation = peerlessDeleteSlide(run, env.slide!.id); break;
           case 'duplicateSlide': {
             const slide = run.client.state.slides.find((slide) => slide.id === env.slide!.id)!;

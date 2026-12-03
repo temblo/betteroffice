@@ -309,7 +309,8 @@ test('slide groups change the deck in one command and leave in one undo', async 
     error instanceof PptxCommandAdmissionError ? error.code : error);
   expect(await code(value.api.moveSlides([first], 9))).toBe('invalid-arguments');
   expect(await code(value.api.deleteSlides([first, first]))).toBe('invalid-arguments');
-  expect(await code(value.api.selectShapes(first, [value.box.shapeId!, 'other']))).toBe('invalid-arguments');
+  expect(await code(value.api.selectShapes(first, [value.box.shapeId!, value.box.shapeId!]))).toBe('invalid-arguments');
+  expect(await code(value.api.selectShapes(first, [value.box.shapeId!, 'other']))).toBe('target-changed');
   expect(await code(value.api.duplicateSlides(['gone']))).toBe('target-changed');
   expect(await code(value.api.deleteSlides(ids()))).toBe('last-slide');
   expect(ids()).toEqual([first, second, ...copies]);

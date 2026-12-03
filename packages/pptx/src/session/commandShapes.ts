@@ -18,8 +18,38 @@ export function findTopLevelShape(slide: SlideSnapshot, shapeId: string): ShapeS
   return null;
 }
 
+/** A straight line or straight connector, which may have no width or no height. */
+export function isLineShape(shape: ShapeSnapshot): boolean {
+  return shape.kind === 'shape' && (shape.geometry === 'line' || shape.geometry === 'straightConnector1');
+}
+
+/** The shapes from the top of the slide down to `shapeId`. */
+export function shapePath(shapes: ShapeSnapshot[], shapeId: string): ShapeSnapshot[] | null {
+  for (const shape of shapes) {
+    if (shape.id === shapeId) return [shape];
+    const below = shapePath(shape.children, shapeId);
+    if (below) return [shape, ...below];
+  }
+  return null;
+}
+
+/** How the last shape of `path` is drawn turned and flipped, its groups composed in. */
+export function drawnOrientation(path: readonly ShapeSnapshot[]): { rotationDeg: number; flipH: boolean; flipV: boolean } {
+  let rotation = 0;
+  let flipH = false;
+  let flipV = false;
+  for (const shape of path) {
+    const own = shape.inherited?.rotationDeg ?? shape.rotationDeg;
+    rotation += flipH !== flipV ? -own : own;
+    flipH = flipH !== (shape.inherited?.flipH ?? shape.flipH);
+    flipV = flipV !== (shape.inherited?.flipV ?? shape.flipV);
+  }
+  return { rotationDeg: ((rotation % 360) + 360) % 360, flipH, flipV };
+}
+
 export function effectiveShapeRect(shape: ShapeSnapshot): ShapeRect | null {
-  if (shape.width > 0 && shape.height > 0) {
+  if (shape.width > 0 && shape.height > 0 ||
+    isLineShape(shape) && shape.width >= 0 && shape.height >= 0 && shape.width + shape.height > 0) {
     return { x: shape.x, y: shape.y, width: shape.width, height: shape.height };
   }
   const inherited = shape.inherited;
@@ -36,10 +66,7 @@ export function canMoveShape(shape: ShapeSnapshot): boolean {
   return effectiveShapeRect(shape) !== null;
 }
 
+/** Turned and flipped shapes resize along their own axes. */
 export function canResizeShape(shape: ShapeSnapshot): boolean {
-  const degrees = shape.inherited?.rotationDeg ?? shape.rotationDeg;
-  const rotation = ((degrees % 360) + 360) % 360;
-  const flipH = shape.inherited?.flipH ?? shape.flipH;
-  const flipV = shape.inherited?.flipV ?? shape.flipV;
-  return canMoveShape(shape) && rotation === 0 && !flipH && !flipV;
+  return canMoveShape(shape);
 }

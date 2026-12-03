@@ -6,6 +6,7 @@ import { shapePresetFromTool, type PptxEditorTool } from '../components/toolbarT
 import { useTranslation } from '../i18n';
 import { slidePoint, type SlidePoint } from '../interactions';
 import { setPeerlessGestureActive } from './peerlessViewStore';
+import { invokePeerless } from './peerlessObjectCommands';
 import type { PeerlessPresentation } from './usePeerlessPresentation';
 
 export interface PeerlessInsertionOrigin { run: PeerlessPresentation; slideId: string }
@@ -48,6 +49,14 @@ export const peerlessImagePreparation = {
   },
 };
 
+/** `end` turned to the nearest 45 degree step around `start`, keeping its length. */
+export function snapLine(start: SlidePoint, end: SlidePoint): SlidePoint {
+  const length = Math.hypot(end.x - start.x, end.y - start.y);
+  const step = Math.PI / 4;
+  const angle = Math.round(Math.atan2(end.y - start.y, end.x - start.x) / step) * step;
+  return { x: start.x + Math.cos(angle) * length, y: start.y + Math.sin(angle) * length };
+}
+
 export function peerlessInsertionOrigin(run: PeerlessPresentation | null): PeerlessInsertionOrigin | null {
   const slideId = run?.store.getSnapshot().confirmed?.frame.slideId;
   return run?.inputEnabled && slideId ? { run, slideId } : null;
@@ -81,6 +90,7 @@ export function usePeerlessInsertion(run: PeerlessPresentation | null, canvas: R
   const { t } = useTranslation();
   const [tool, updateTool] = useState<PptxEditorTool>('select');
   const [preview, setPreview] = useState<ShapeRect | null>(null);
+  const [line, setLine] = useState<{ start: SlidePoint; end: SlidePoint } | null>(null);
   const [echo, setEcho] = useState<TextBoxEcho | null>(null);
   const pending = useRef<TextBoxEcho | null>(null);
   const gesture = useRef<{ origin: PeerlessInsertionOrigin; start: SlidePoint; end: SlidePoint;
@@ -91,6 +101,7 @@ export function usePeerlessInsertion(run: PeerlessPresentation | null, canvas: R
     gesture.current = null;
     current?.element.releasePointerCapture?.(current.pointerId);
     setPreview(null);
+    setLine(null);
     pending.current = null;
     setEcho(null);
   }, []);
@@ -136,10 +147,12 @@ export function usePeerlessInsertion(run: PeerlessPresentation | null, canvas: R
   const onPointerMove = (event: PointerEvent<HTMLElement>): boolean => {
     const current = gesture.current;
     if (!current || current.pointerId !== event.pointerId) return false;
-    const end = point(event);
+    const at = point(event);
+    const end = at && current.tool === 'line' && event.shiftKey ? snapLine(current.start, at) : at;
     if (end) {
       current.end = end;
-      setPreview({ x: Math.min(current.start.x, end.x), y: Math.min(current.start.y, end.y),
+      if (current.tool === 'line') setLine({ start: current.start, end });
+      else setPreview({ x: Math.min(current.start.x, end.x), y: Math.min(current.start.y, end.y),
         width: Math.abs(current.start.x - end.x), height: Math.abs(current.start.y - end.y) });
     }
     return true;
@@ -147,11 +160,24 @@ export function usePeerlessInsertion(run: PeerlessPresentation | null, canvas: R
   const onPointerUp = (event: PointerEvent<HTMLElement>): boolean => {
     const current = gesture.current;
     if (!current || current.pointerId !== event.pointerId) return false;
-    const end = point(event) ?? current.end;
+    const at = point(event);
+    const end = at && current.tool === 'line' && event.shiftKey ? snapLine(current.start, at) : at ?? current.end;
     cancel();
     try { requireOrigin(current.origin); } catch { return true; }
     const frame = current.origin.run.store.getSnapshot().confirmed!.displayList;
     const size = current.origin.run.client.state.size;
+    if (current.tool === 'line') {
+      const drawn = Math.hypot(end.x - current.start.x, end.y - current.start.y) >= 6;
+      const tip = drawn ? end : { x: Math.min(frame.width, current.start.x + frame.width * 0.22), y: current.start.y };
+      const emu = (value: SlidePoint) => ({ x: Math.round(value.x * size.width / frame.width), y: Math.round(value.y * size.height / frame.height) });
+      const [start, finish] = [emu(current.start), emu(tip)];
+      updateTool('select');
+      if (start.x !== finish.x || start.y !== finish.y) {
+        void invokePeerless(current.origin.run, { method: 'addLine', args: [current.origin.slideId,
+          { name: t('objects.defaultLineName'), start, end: finish }] }).catch(() => {});
+      }
+      return true;
+    }
     const dragged = Math.abs(end.x - current.start.x) >= 6 || Math.abs(end.y - current.start.y) >= 6;
     const textbox = current.tool === 'textBox';
     const width = dragged ? Math.abs(end.x - current.start.x) : frame.width * (textbox ? 0.36 : 0.22);
@@ -185,6 +211,6 @@ export function usePeerlessInsertion(run: PeerlessPresentation | null, canvas: R
     }, clear);
     return true;
   };
-  return { tool, preview, echo: echo?.origin.run === run ? echo : null, setTool, cancel, onPointerDown, onPointerMove, onPointerUp,
+  return { tool, preview, line, echo: echo?.origin.run === run ? echo : null, setTool, cancel, onPointerDown, onPointerMove, onPointerUp,
     onPointerCancel: (event: PointerEvent<HTMLElement>) => { if (gesture.current?.pointerId === event.pointerId) cancel(); } };
 }

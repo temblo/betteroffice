@@ -106,7 +106,53 @@
     "spaceBefore": "Espacio antes del párrafo",
     "spaceAfter": "Espacio después del párrafo",
     "highlight": "Resaltar",
-    "link": "Vínculo"
+    "link": "Vínculo",
+    "lineTool": "Línea",
+    "rotate": "Girar",
+    "rotateRight": "Girar 90° a la derecha",
+    "rotateLeft": "Girar 90° a la izquierda",
+    "rotation": "Giro",
+    "flip": "Voltear",
+    "flipHorizontal": "Voltear horizontalmente",
+    "flipVertical": "Voltear verticalmente",
+    "alignObjects": "Alinear objetos",
+    "alignObjectsLeft": "Alinear a la izquierda",
+    "alignObjectsCenter": "Alinear al centro",
+    "alignObjectsRight": "Alinear a la derecha",
+    "alignObjectsTop": "Alinear arriba",
+    "alignObjectsMiddle": "Alinear al medio",
+    "alignObjectsBottom": "Alinear abajo",
+    "distributeHorizontally": "Distribuir horizontalmente",
+    "distributeVertically": "Distribuir verticalmente",
+    "group": "Agrupar",
+    "ungroup": "Desagrupar",
+    "shapeGeometry": "Tamaño y posición",
+    "duplicate": "Duplicar",
+    "lineDash": "Tipo de guion",
+    "dashes": {
+      "solid": "Sólido",
+      "dot": "Punto redondo",
+      "sysDot": "Punto cuadrado",
+      "dash": "Guion",
+      "sysDash": "Guion corto",
+      "dashDot": "Guion y punto",
+      "lgDash": "Guion largo",
+      "lgDashDot": "Guion largo y punto",
+      "lgDashDotDot": "Guion largo, punto, punto",
+      "sysDashDot": "Guion corto y punto",
+      "sysDashDotDot": "Guion corto, punto, punto"
+    },
+    "arrows": "Flechas",
+    "arrowStyles": {
+      "none": "Sin flechas",
+      "end": "Flecha al final",
+      "start": "Flecha al inicio",
+      "both": "Flechas en ambos extremos",
+      "stealth": "Flecha furtiva al final",
+      "open": "Flecha abierta al final",
+      "ovalStart": "Óvalo al inicio, flecha al final",
+      "diamonds": "Rombos en ambos extremos"
+    }
   },
   "slides": {
     "panelLabel": "Diapositivas",
@@ -118,7 +164,8 @@
     "chartNoData": "Sin datos",
     "slideWithTitle": "Diapositiva {current} de {total}: {title}",
     "objectSelected": "{name} seleccionado",
-    "editingText": "Editando {name}"
+    "editingText": "Editando {name}",
+    "objectsSelected": "{count} objetos seleccionados"
   },
   "editor": {
     "appLabel": "Editor de diapositivas de presentación",
@@ -154,7 +201,11 @@
       "s": "Cambiar el tamaño desde abajo",
       "sw": "Cambiar el tamaño desde la esquina inferior izquierda",
       "w": "Cambiar el tamaño desde la izquierda"
-    }
+    },
+    "defaultLineName": "Línea",
+    "rotate": "Girar",
+    "lineStart": "Mover el inicio de la línea",
+    "lineEnd": "Mover el final de la línea"
   },
   "presentation": {
     "label": "Presentación de diapositivas",
@@ -268,7 +319,9 @@
       "tableRequired": "Coloque primero el cursor en una celda de la tabla.",
       "lastSlide": "No se puede eliminar la última diapositiva.",
       "listLevelBoundary": "Los párrafos no pueden moverse más en esa dirección.",
-      "rangeRequired": "Selecciona texto o coloca el cursor en un vínculo."
+      "rangeRequired": "Selecciona texto o coloca el cursor en un vínculo.",
+      "moreShapesRequired": "Selecciona más formas primero.",
+      "groupRequired": "Selecciona un grupo primero."
     },
     "cut": "Cortar",
     "copy": "Copiar",
