@@ -37,9 +37,10 @@ use crate::{
     SlideSnapshot, TextAutofitMode, TextInsets, TransformReceipt,
 };
 
-const SCHEMA_VERSION: f64 = 2.6;
+const SCHEMA_VERSION: f64 = 2.7;
 /// Versions [`migrate_doc`] can carry forward. Anything else is unreadable.
-const MIGRATABLE_SCHEMA_VERSIONS: [f64; 8] = [1.0, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5, SCHEMA_VERSION];
+const MIGRATABLE_SCHEMA_VERSIONS: [f64; 9] =
+    [1.0, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, SCHEMA_VERSION];
 const MAX_GEOMETRY: i64 = 1_000_000_000_000_000;
 const MAX_SHAPE_DEPTH: usize = 128;
 const EMU_PER_POINT: f64 = 12_700.0;
@@ -3112,9 +3113,19 @@ pub(crate) fn snapshot_shape<T: ReadTxn>(
             .get(txn, &key)
             .and_then(|value| value.cast::<TextRef>().ok())
             .ok_or_else(|| EditError::InvalidState(format!("missing story {story_id}")))?;
-        snapshot
-            .text_stories
-            .push(snapshot_story(&story, txn, &story_id)?);
+        let mut story = snapshot_story(&story, txn, &story_id)?;
+        for run in story
+            .paragraphs
+            .iter_mut()
+            .flat_map(|paragraph| &mut paragraph.runs)
+        {
+            if let Some(crate::RunLink::Slide { slide_id }) = &run.link
+                && slide_ref(txn, slide_id).is_err()
+            {
+                run.link = Some(crate::RunLink::None);
+            }
+        }
+        snapshot.text_stories.push(story);
     }
     for child_id in tree.children(shape_id) {
         snapshot.children.push(snapshot_shape(

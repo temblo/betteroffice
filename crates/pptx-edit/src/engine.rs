@@ -255,6 +255,7 @@ struct SetTextLinkArgs {
     story_id: String,
     start: u32,
     end: u32,
+    #[serde(deserialize_with = "crate::batch::nullable")]
     link: Option<crate::HyperlinkTarget>,
 }
 
@@ -1746,6 +1747,19 @@ mod tests {
         ] {
             assert!(matches!(result, Err(error) if error.message.contains("unknown field `lIns`")));
         }
+    }
+
+    #[test]
+    fn a_link_call_names_its_link_or_null() {
+        let document = Document::open_collaborative(DECK, 91.0, TEST_HOST).unwrap();
+        let read = envelope(&document.read_content_json("{}").unwrap());
+        let story = read["stories"][0]["storyId"].as_str().unwrap().to_owned();
+        let missing = json!({"storyId": story, "start": 0, "end": 1}).to_string();
+        assert!(
+            matches!(document.set_text_link_json(&missing), Err(error) if error.message.contains("missing field `link`"))
+        );
+        let removed = json!({"storyId": story, "start": 0, "end": 1, "link": null}).to_string();
+        assert!(document.set_text_link_json(&removed).is_ok());
     }
 
     #[test]

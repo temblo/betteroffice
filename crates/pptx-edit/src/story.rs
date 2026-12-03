@@ -248,7 +248,7 @@ pub(crate) fn import_source_numbering_restarts(
 }
 
 /// A paragraph's own properties, kept on the pilcrow that ends it.
-pub(crate) const PARAGRAPH_PROPERTY_KEYS: [&str; 10] = [
+pub(crate) const PARAGRAPH_PROPERTY_KEYS: [&str; 11] = [
     "alignment",
     "level",
     "bulletJson",
@@ -259,7 +259,45 @@ pub(crate) const PARAGRAPH_PROPERTY_KEYS: [&str; 10] = [
     LINE_SPACING,
     SPACE_BEFORE,
     SPACE_AFTER,
+    LIST,
 ];
+
+/// A paragraph's level, marker and indents as one value, which a list edit writes whole so
+/// concurrent list edits keep one edit's marker and indents together. It outranks the
+/// separate `level`, `bulletJson`, `bulletFontJson`, `marginLeft` and `indent` keys.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ListState {
+    pub level: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bullet: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<pptx_parse::BulletFont>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margin_left: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indent: Option<i64>,
+}
+
+impl ListState {
+    pub(crate) fn of(paragraph: &ParagraphSnapshot) -> Self {
+        Self {
+            level: paragraph.level,
+            bullet: paragraph.bullet_json.clone(),
+            font: paragraph.bullet_font.clone(),
+            margin_left: paragraph.margin_left,
+            indent: paragraph.indent,
+        }
+    }
+
+    fn apply(self, paragraph: &mut ParagraphSnapshot) {
+        paragraph.level = self.level;
+        paragraph.bullet_json = self.bullet;
+        paragraph.bullet_font = self.font;
+        paragraph.margin_left = self.margin_left;
+        paragraph.indent = self.indent;
+    }
+}
 
 pub(crate) const BULLET_FONT: &str = "bulletFontJson";
 pub(crate) const MARGIN_LEFT: &str = "marginLeft";
@@ -269,6 +307,7 @@ pub(crate) const SPACE_BEFORE: &str = "spaceBefore";
 pub(crate) const SPACE_AFTER: &str = "spaceAfter";
 pub(crate) const LINK: &str = "link";
 pub(crate) const HIGHLIGHT: &str = "highlight";
+pub(crate) const LIST: &str = "listJson";
 
 fn append_pilcrow(
     story: &TextRef,
@@ -719,6 +758,14 @@ impl DeckSession {
         let marker = selected_pilcrows(&story, &txn, story_id, paragraph_start, paragraph_start)
             .pop()
             .ok_or_else(|| EditError::InvalidState("missing replacement paragraph".into()))?;
+        if marker.contains_key(&txn, LIST) {
+            let list = ListState::of(properties);
+            if map_json::<_, ListState>(&marker, &txn, LIST).as_ref() != Some(&list) {
+                let json = serde_json::to_string(&list)
+                    .map_err(|error| EditError::Json(error.to_string()))?;
+                marker.insert(&mut txn, LIST, json);
+            }
+        }
         let level = f64::from(properties.level);
         if map_number(&marker, &txn, "level") != Some(level) {
             marker.insert(&mut txn, "level", level);
@@ -1583,7 +1630,7 @@ pub(crate) fn snapshot_story<T: ReadTxn>(
                         link: None,
                     });
                 }
-                paragraphs.push(ParagraphSnapshot {
+                let mut paragraph = ParagraphSnapshot {
                     source_paragraphs: sources
                         .iter()
                         .map(|source| ParagraphSource {
@@ -1611,7 +1658,11 @@ pub(crate) fn snapshot_story<T: ReadTxn>(
                     space_before: map_json(map, txn, SPACE_BEFORE),
                     space_after: map_json(map, txn, SPACE_AFTER),
                     runs: std::mem::take(&mut runs),
-                });
+                };
+                if let Some(list) = map_json::<_, ListState>(map, txn, LIST) {
+                    list.apply(&mut paragraph);
+                }
+                paragraphs.push(paragraph);
             }
             _ => {}
         }

@@ -166,7 +166,7 @@ pub enum TargetEdge {
 }
 
 /// A required field that may be `null`.
-fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+pub(crate) fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
     Option::deserialize(deserializer)
@@ -1065,10 +1065,14 @@ fn patch_changes(
                     || strike_changed
                     || differs(&style.spacing_pt, &patch.spacing_pt)
                     || differs(&style.baseline_pct, &patch.baseline_pct)
-                    || patch
-                        .highlight
-                        .as_ref()
-                        .is_some_and(|highlight| *highlight != style.highlight))
+                    || patch.highlight.as_ref().is_some_and(|highlight| {
+                        match (highlight.as_deref(), style.highlight.as_deref()) {
+                            (Some(patched), Some(current)) => {
+                                !patched.eq_ignore_ascii_case(current)
+                            }
+                            (patched, current) => patched != current,
+                        }
+                    }))
             {
                 return true;
             }
@@ -1327,6 +1331,7 @@ fn plan_paragraph_properties(
 }
 
 fn plan_link(
+    session: &DeckSession,
     deck: &Deck<'_>,
     index: u32,
     target: &TextTarget,
@@ -1347,19 +1352,28 @@ fn plan_link(
             deck.slide(slide_id, &requested)?;
         }
     }
-    let wanted = link.clone().map_or(RunLink::None, RunLink::from);
-    let mut offset = 0;
-    let mut changes = false;
-    for paragraph in &selection.view.story.paragraphs {
-        for run in &paragraph.runs {
-            let (from, to) = (offset, offset + units(&run.text) as u32);
-            offset = to;
-            if from < end && start < to && run.link.as_ref() != Some(&wanted) {
-                changes = true;
+    let changes = match link {
+        Some(link) => {
+            let wanted = RunLink::from(link.clone());
+            let mut offset = 0;
+            let mut changes = false;
+            for paragraph in &selection.view.story.paragraphs {
+                for run in &paragraph.runs {
+                    let (from, to) = (offset, offset + units(&run.text) as u32);
+                    offset = to;
+                    if from < end && start < to && run.link.as_ref() != Some(&wanted) {
+                        changes = true;
+                    }
+                }
+                offset += 1;
             }
+            changes
         }
-        offset += 1;
-    }
+        None => !session
+            .linked_segments(&selection.view.story.id, start, end)
+            .map_err(|error| invalid(error, &requested))?
+            .is_empty(),
+    };
     let effect = changes.then(|| Effect::Link {
         start,
         end,
@@ -1904,7 +1918,7 @@ fn plan_step(
             target,
             link,
             expect,
-        } => plan_link(deck, index, target, link, expect.as_ref()),
+        } => plan_link(session, deck, index, target, link, expect.as_ref()),
         EditStep::SetSlideNotes {
             target,
             text,

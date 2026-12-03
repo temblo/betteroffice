@@ -1948,6 +1948,7 @@ fn patch_linked_slide(
     let mut prefixes = Prefixes::from_root(root);
     let mut links = Vec::new();
     shape_write_links(shapes, &mut links);
+    let writes_links = !links.is_empty();
     prefixes.links = link_relationships(links.into_iter(), part, slide_paths, sink, budget)?;
     if let Some(background) = background {
         let common = root
@@ -1972,6 +1973,9 @@ fn patch_linked_slide(
         budget,
     )?;
     drop_dangling_connections(tree);
+    if writes_links {
+        drop_unused_link_relationships(root, &prefixes, part, sink, budget)?;
+    }
     Ok(())
 }
 
@@ -2406,6 +2410,55 @@ fn drop_dangling_connections(tree: &mut XmlElement) {
         .filter_map(|element| element.attribute("id").map(str::to_owned))
         .collect();
     retain_connections(tree, &mut |id| ids.contains(id).then(|| id.to_owned()));
+}
+
+/// Removes the slide's hyperlink and slide relationships that nothing in it names any more.
+fn drop_unused_link_relationships(
+    root: &XmlElement,
+    prefixes: &Prefixes,
+    part: &str,
+    sink: &mut PartSink<'_>,
+    budget: &mut ParseBudget<'_>,
+) -> Result<(), PptxError> {
+    if prefixes.relationship.is_empty() {
+        return Ok(());
+    }
+    let relationships_path = slide_relationships_path(part);
+    let Some(bytes) = sink.current(&relationships_path) else {
+        return Ok(());
+    };
+    fn collect(element: &XmlElement, prefix: &str, out: &mut HashSet<String>) {
+        for (name, value) in &element.attributes {
+            if name
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with(':'))
+            {
+                out.insert(value.clone());
+            }
+        }
+        for child in element.child_elements() {
+            collect(child, prefix, out);
+        }
+    }
+    let mut referenced = HashSet::new();
+    collect(root, &prefixes.relationship, &mut referenced);
+    let mut relationships = parse_xml(&bytes, &relationships_path, budget)?;
+    let count = relationships.children.len();
+    relationships.children.retain(|child| match child {
+        XmlNode::Element(element) if element.local_name() == "Relationship" => {
+            !matches!(
+                element.attribute("Type"),
+                Some(HYPERLINK_RELATIONSHIP_TYPE | SLIDE_RELATIONSHIP_TYPE)
+            ) || element
+                .attribute("Id")
+                .is_some_and(|id| referenced.contains(id))
+        }
+        _ => true,
+    });
+    if relationships.children.len() != count {
+        sink.store(&relationships_path, serialize_xml(&relationships));
+    }
+    Ok(())
 }
 
 fn group_element(
@@ -3627,16 +3680,23 @@ fn apply_link(base: &mut XmlElement, link: Option<&LinkWrite>, prefixes: &Prefix
     let position = base.children.iter().position(
         |child| matches!(child, XmlNode::Element(element) if element.local_name() == "hlinkClick"),
     );
-    base.children.retain(
-        |child| !matches!(child, XmlNode::Element(element) if element.local_name() == "hlinkClick"),
-    );
+    let mut previous = None;
+    base.children.retain_mut(|child| match child {
+        XmlNode::Element(element) if element.local_name() == "hlinkClick" => {
+            previous.get_or_insert_with(|| std::mem::replace(element, XmlElement::new("")));
+            false
+        }
+        _ => true,
+    });
     let Some(id) = prefixes.links.get(link) else {
         return;
     };
-    let mut element = XmlElement::new(prefixes.drawing("hlinkClick"))
-        .with_attribute(prefixes.relationship("id"), id.clone());
+    let mut element = previous.unwrap_or_else(|| XmlElement::new(prefixes.drawing("hlinkClick")));
+    element.set_attribute(prefixes.relationship("id"), id.clone());
     if matches!(link, LinkWrite::Slide(_)) {
         element.set_attribute("action", SLIDE_JUMP_ACTION);
+    } else {
+        element.attributes.remove("action");
     }
     let position = position.unwrap_or_else(|| {
         base.children

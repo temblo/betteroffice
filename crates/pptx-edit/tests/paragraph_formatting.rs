@@ -786,29 +786,31 @@ fn a_peer_update_with_junk_paragraph_values_is_refused() {
     let source = deck();
     let session = DeckSession::open(&source, 701).unwrap();
     let ids = ids(&session);
-    let doc = Doc::with_client_id(702);
-    doc.transact_mut()
-        .apply_update(Update::decode_v1(&session.encode_state_as_update_v1()).unwrap())
-        .unwrap();
-    {
-        let mut txn = doc.transact_mut();
-        let stories = txn.get_map("pptx:stories").unwrap();
-        let Some(Out::YText(story)) = stories.get(&txn, &ids.links) else {
-            panic!("missing story");
-        };
-        story.format(
-            &mut txn,
-            0,
-            3,
-            yrs::types::Attrs::from([("link".into(), yrs::Any::from("url:javascript:x"))]),
-        );
+    for (client, link) in [(702, "url:javascript:x"), (703, "url:ms-msdt:/id")] {
+        let doc = Doc::with_client_id(client);
+        doc.transact_mut()
+            .apply_update(Update::decode_v1(&session.encode_state_as_update_v1()).unwrap())
+            .unwrap();
+        {
+            let mut txn = doc.transact_mut();
+            let stories = txn.get_map("pptx:stories").unwrap();
+            let Some(Out::YText(story)) = stories.get(&txn, &ids.links) else {
+                panic!("missing story");
+            };
+            story.format(
+                &mut txn,
+                0,
+                3,
+                yrs::types::Attrs::from([("link".into(), yrs::Any::from(link))]),
+            );
+        }
+        let update = doc
+            .transact()
+            .encode_state_as_update_v1(&yrs::StateVector::default());
+        let before = session.story(&ids.links).unwrap();
+        assert!(session.apply_update_v1(&update).is_err(), "{link}");
+        assert_eq!(session.story(&ids.links).unwrap(), before);
     }
-    let update = doc
-        .transact()
-        .encode_state_as_update_v1(&yrs::StateVector::default());
-    let before = session.story(&ids.links).unwrap();
-    assert!(session.apply_update_v1(&update).is_err());
-    assert_eq!(session.story(&ids.links).unwrap(), before);
 }
 
 #[test]
@@ -847,5 +849,379 @@ fn a_whole_story_range_reaches_every_paragraph() {
                 &ParagraphPropertiesPatch::default()
             )
             .is_err()
+    );
+}
+
+#[test]
+fn two_list_steps_on_one_paragraph_are_refused_as_overlapping() {
+    let source = deck();
+    let session = DeckSession::open(&source, 514).unwrap();
+    let ids = ids(&session);
+    let before = session.story(&ids.links).unwrap();
+    let request = edit_request(
+        &session,
+        json!([
+            {"op": "setParagraphProperties", "target": range(&ids, &session, &ids.links, 0, 1),
+             "properties": {"level": 1}},
+            {"op": "setParagraphProperties", "target": range(&ids, &session, &ids.links, 0, 20),
+             "properties": {"level": 0}},
+        ]),
+    );
+    let refusal = session.apply_edits(&request).unwrap().unwrap_err();
+    let failure = serde_json::to_value(&refusal).unwrap();
+    assert_eq!(failure["failure"]["code"], "overlapping-steps", "{failure}");
+    assert_eq!(session.story(&ids.links).unwrap(), before);
+}
+
+#[test]
+fn links_only_open_web_mail_and_phone_addresses() {
+    let source = deck();
+    let session = DeckSession::open(&source, 515).unwrap();
+    let ids = ids(&session);
+    for href in [
+        "https://example.com",
+        "HTTP://example.com",
+        "mailto:someone@example.com",
+        "tel:+15551234",
+    ] {
+        session
+            .set_text_link(
+                &ctx(),
+                &ids.links,
+                0,
+                5,
+                Some(&HyperlinkTarget::Url { href: href.into() }),
+            )
+            .unwrap_or_else(|error| panic!("{href}: {error}"));
+    }
+    for href in [
+        "ms-msdt:/id",
+        "search-ms:query=x",
+        "smb://host/share",
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "ftp://example.com",
+    ] {
+        assert!(
+            matches!(
+                session.set_text_link(
+                    &ctx(),
+                    &ids.links,
+                    0,
+                    5,
+                    Some(&HyperlinkTarget::Url { href: href.into() })
+                ),
+                Err(EditError::InvalidText(_))
+            ),
+            "{href} is refused"
+        );
+        let request = edit_request(
+            &session,
+            json!([{"op": "setTextLink", "target": range(&ids, &session, &ids.links, 0, 5),
+                    "link": {"kind": "url", "href": href}}]),
+        );
+        assert!(session.apply_edits(&request).unwrap().is_err(), "{href}");
+    }
+}
+
+#[test]
+fn a_link_to_a_deleted_slide_reads_and_saves_as_plain_text() {
+    let source = deck();
+    let session = DeckSession::open(&source, 516).unwrap();
+    let ids = ids(&session);
+    let copy = session.duplicate_slide(&ctx(), &ids.slide, 1).unwrap();
+    session
+        .set_text_link(
+            &ctx(),
+            &ids.links,
+            21,
+            27,
+            Some(&HyperlinkTarget::Slide {
+                slide_id: copy.slide_id.clone(),
+            }),
+        )
+        .unwrap();
+    let linked = |session: &DeckSession| {
+        let snapshot = session.snapshot().unwrap();
+        snapshot.slides[0]
+            .shapes
+            .iter()
+            .flat_map(|shape| &shape.text_stories)
+            .find(|story| story.id == ids.links)
+            .unwrap()
+            .paragraphs[1]
+            .runs[0]
+            .link
+            .clone()
+    };
+    assert!(matches!(linked(&session), Some(RunLink::Slide { .. })));
+    session.add_undo_barrier();
+    session.delete_slide(&ctx(), &copy.slide_id).unwrap();
+    assert_eq!(linked(&session), Some(RunLink::None));
+    let saved = session.save().unwrap();
+    let body = source_body(&saved, "Links");
+    assert!(
+        body.paragraphs[1]
+            .runs
+            .iter()
+            .all(|run| run.properties.hyperlink_relationship_id.is_none())
+    );
+    assert!(session.undo());
+    assert!(matches!(linked(&session), Some(RunLink::Slide { .. })));
+}
+
+#[test]
+fn removing_links_from_text_without_any_changes_nothing() {
+    let source = deck();
+    let session = DeckSession::open(&source, 517).unwrap();
+    let ids = ids(&session);
+    let before = session.story(&ids.links).unwrap();
+    let length = before.length;
+    let request = edit_request(
+        &session,
+        json!([{"op": "setTextLink", "target": range(&ids, &session, &ids.links, 21, length - 1),
+                "link": null}]),
+    );
+    let application = session.apply_edits(&request).unwrap().unwrap();
+    assert!(!application.applied);
+    session
+        .set_text_link(&ctx(), &ids.links, 21, length - 1, None)
+        .unwrap();
+    session
+        .set_text_link(&ctx(), &ids.links, 0, 5, None)
+        .unwrap();
+    assert_eq!(session.story(&ids.links).unwrap(), before);
+    assert_eq!(
+        common::paragraph_deck::slide_xml(&session.save().unwrap()),
+        common::paragraph_deck::slide_xml(&source)
+    );
+    session
+        .set_text_link(&ctx(), &ids.links, 0, 14, None)
+        .unwrap();
+    let story = session.story(&ids.links).unwrap();
+    assert!(
+        story.paragraphs[0]
+            .runs
+            .iter()
+            .any(|run| run.text.contains("our site") && run.link == Some(RunLink::None))
+    );
+}
+
+fn hyperlink_targets(bytes: &[u8]) -> Vec<String> {
+    let package = pptx_parse::parse_pptx(bytes).unwrap();
+    let mut targets: Vec<String> = package
+        .relationships
+        .get(SLIDE)
+        .into_iter()
+        .flatten()
+        .filter(|relationship| relationship.relationship_type.ends_with("/hyperlink"))
+        .map(|relationship| relationship.target.clone())
+        .collect();
+    targets.sort();
+    targets
+}
+
+#[test]
+fn replaced_and_removed_links_leave_no_relationship_behind() {
+    let source = deck();
+    assert_eq!(hyperlink_targets(&source), ["https://example.com/source"]);
+    let session = DeckSession::open(&source, 518).unwrap();
+    let ids = ids(&session);
+    session
+        .set_text_link(
+            &ctx(),
+            &ids.links,
+            6,
+            14,
+            Some(&HyperlinkTarget::Url {
+                href: "https://example.com/new".into(),
+            }),
+        )
+        .unwrap();
+    assert_eq!(
+        hyperlink_targets(&session.save().unwrap()),
+        ["https://example.com/new"]
+    );
+    session
+        .set_text_link(&ctx(), &ids.links, 0, 20, None)
+        .unwrap();
+    assert!(hyperlink_targets(&session.save().unwrap()).is_empty());
+}
+
+#[test]
+fn a_replaced_link_keeps_its_tooltip() {
+    let mut parts: std::collections::BTreeMap<String, Vec<u8>> = ooxml_opc::unzip_parts(&deck())
+        .unwrap()
+        .into_iter()
+        .collect();
+    let xml = String::from_utf8(parts[SLIDE].clone()).unwrap().replace(
+        r#"<a:hlinkClick r:id="rId9"/>"#,
+        r#"<a:hlinkClick r:id="rId9" tooltip="Our site"/>"#,
+    );
+    parts.insert(SLIDE.to_owned(), xml.into_bytes());
+    let source = ooxml_opc::rezip_parts(&parts.into_iter().collect::<Vec<_>>()).unwrap();
+    let session = DeckSession::open(&source, 519).unwrap();
+    let ids = ids(&session);
+    session
+        .set_text_link(
+            &ctx(),
+            &ids.links,
+            6,
+            14,
+            Some(&HyperlinkTarget::Slide {
+                slide_id: ids.slide.clone(),
+            }),
+        )
+        .unwrap();
+    let saved = common::paragraph_deck::slide_xml(&session.save().unwrap());
+    let start = saved.find("<a:hlinkClick").unwrap();
+    let element = &saved[start..start + saved[start..].find("/>").unwrap()];
+    assert!(element.contains(r#"tooltip="Our site""#), "{element}");
+    assert!(
+        element.contains(r#"action="ppaction://hlinksldjump""#),
+        "{element}"
+    );
+    assert!(!element.contains("rId9"), "{element}");
+}
+
+#[test]
+fn a_highlight_in_another_letter_case_is_no_change() {
+    let source = deck();
+    let session = DeckSession::open(&source, 520).unwrap();
+    let ids = ids(&session);
+    let request = edit_request(
+        &session,
+        json!([{"op": "formatText", "target": range(&ids, &session, &ids.links, 14, 20),
+                "patch": {"highlight": "#ffff00"}}]),
+    );
+    let application = session.apply_edits(&request).unwrap().unwrap();
+    assert!(!application.applied);
+    assert!(!application.receipts[0].changed);
+}
+
+fn list_replicas(left_client: u64, right_client: u64) -> (DeckSession, DeckSession) {
+    let source = deck();
+    let left = DeckSession::open(&source, left_client).unwrap();
+    left.set_collaborative().unwrap();
+    let seed = left.encode_state_as_update_v1();
+    let right = DeckSession::open_from_update_with_source(&seed, &source, right_client).unwrap();
+    right.set_collaborative().unwrap();
+    (left, right)
+}
+
+/// A visible marker hangs and no marker sits flush, as each list edit leaves a paragraph.
+fn assert_consistent_list(session: &DeckSession, story_id: &str) -> pptx_edit::ParagraphSnapshot {
+    let snapshot = session.snapshot().unwrap();
+    let slide = &snapshot.slides[0];
+    let shape = slide
+        .shapes
+        .iter()
+        .find(|shape| shape.text_stories.iter().any(|story| story.id == story_id))
+        .unwrap();
+    let paragraph = session
+        .story_formatting(&slide.id, &shape.id, story_id)
+        .unwrap()
+        .paragraphs
+        .remove(0);
+    let marker = paragraph
+        .bullet_json
+        .as_deref()
+        .map(|json| serde_json::from_str::<Bullet>(json).unwrap())
+        .filter(|bullet| *bullet != Bullet::None);
+    let indent = paragraph.indent.unwrap_or_default();
+    assert_eq!(
+        marker.is_some(),
+        indent < 0,
+        "marker {marker:?} with margin {:?} and indent {indent}",
+        paragraph.margin_left
+    );
+    paragraph
+}
+
+#[test]
+fn concurrent_list_edits_leave_each_paragraph_a_consistent_list() {
+    for (left_client, right_client) in [(611, 612), (614, 613)] {
+        let (left, right) = list_replicas(left_client, right_client);
+        let ids = ids(&left);
+        left.set_paragraph_properties(&ctx(), &ids.links, 0, 0, &bullet("•", None))
+            .unwrap();
+        right
+            .set_paragraph_properties(
+                &ctx(),
+                &ids.links,
+                0,
+                0,
+                &ParagraphPropertiesPatch {
+                    bullet: Some(None),
+                    ..ParagraphPropertiesPatch::default()
+                },
+            )
+            .unwrap();
+        sync(&left, &right);
+        sync(&right, &left);
+        assert_eq!(
+            left.story(&ids.links).unwrap(),
+            right.story(&ids.links).unwrap()
+        );
+        assert_consistent_list(&left, &ids.links);
+
+        left.set_paragraph_properties(
+            &ctx(),
+            &ids.body,
+            0,
+            0,
+            &ParagraphPropertiesPatch {
+                bullet: Some(None),
+                ..ParagraphPropertiesPatch::default()
+            },
+        )
+        .unwrap();
+        right
+            .set_paragraph_properties(&ctx(), &ids.body, 0, 0, &bullet("■", None))
+            .unwrap();
+        sync(&left, &right);
+        sync(&right, &left);
+        assert_eq!(
+            left.story(&ids.body).unwrap(),
+            right.story(&ids.body).unwrap()
+        );
+        assert_consistent_list(&right, &ids.body);
+        assert_eq!(left.save().unwrap(), right.save().unwrap());
+    }
+}
+
+#[test]
+fn a_level_step_shifts_an_own_margin_by_the_levels_own_margins() {
+    let mut parts: std::collections::BTreeMap<String, Vec<u8>> = ooxml_opc::unzip_parts(&deck())
+        .unwrap()
+        .into_iter()
+        .collect();
+    let xml = String::from_utf8(parts[SLIDE].clone()).unwrap().replacen(
+        r#"<a:pPr lvl="0" /><a:r><a:rPr /><a:t>First level"#,
+        r#"<a:pPr lvl="0" marL="300000" indent="-200000"/><a:r><a:rPr /><a:t>First level"#,
+        1,
+    );
+    parts.insert(SLIDE.to_owned(), xml.into_bytes());
+    let source = ooxml_opc::rezip_parts(&parts.into_iter().collect::<Vec<_>>()).unwrap();
+    let session = DeckSession::open(&source, 521).unwrap();
+    let ids = ids(&session);
+    session
+        .set_paragraph_properties(
+            &ctx(),
+            &ids.body,
+            0,
+            0,
+            &ParagraphPropertiesPatch {
+                level_delta: Some(1),
+                ..ParagraphPropertiesPatch::default()
+            },
+        )
+        .unwrap();
+    let first = &session.story(&ids.body).unwrap().paragraphs[0];
+    assert_eq!(first.level, 1);
+    assert_eq!(
+        (first.margin_left, first.indent),
+        (Some(300_000 + 685_800 - 342_900), Some(-200_000)),
+        "the layout's levels step by 342900 EMU"
     );
 }

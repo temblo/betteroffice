@@ -6,11 +6,11 @@ use yrs::types::text::{Diff, YChange};
 use yrs::{Any, Map, Out, Text, Transact};
 
 use crate::model::validate_xml_text;
-use crate::paragraph::{ParagraphCascade, effective_paragraph};
+use crate::paragraph::{ParagraphCascade, effective_paragraph, source_paragraph};
 use crate::story::{
-    BULLET_FONT, INDENT, LINE_SPACING, LINK, MARGIN_LEFT, SPACE_AFTER, SPACE_BEFORE,
-    check_text_bounds, out_len, paragraph_projections, paragraph_text_segments, selects_paragraph,
-    text_in_range,
+    BULLET_FONT, INDENT, LINE_SPACING, LINK, LIST, ListState, MARGIN_LEFT, SPACE_AFTER,
+    SPACE_BEFORE, check_text_bounds, out_len, paragraph_projections, paragraph_text_segments,
+    selects_paragraph, text_in_range,
 };
 use crate::{
     DeckSession, EditCtx, EditError, EditResult, HyperlinkTarget, LineSpacingValue,
@@ -212,9 +212,27 @@ fn json<T: serde::Serialize>(value: &T) -> EditResult<Any> {
 /// One paragraph key a property edit writes; `None` removes it.
 type KeyWrite = (usize, &'static str, Option<Any>);
 
-/// The paragraph's own values after `patch`, as pilcrow keys that change.
+/// The left margin each list level's styles give, without what a paragraph declares itself.
+fn level_margins(cascade: &ParagraphCascade<'_>) -> Vec<Option<i64>> {
+    let stripped = cascade.primary.map(|body| pptx_parse::TextBody {
+        paragraphs: Vec::new(),
+        ..body.clone()
+    });
+    let styles = ParagraphCascade {
+        primary: stripped.as_ref(),
+        ..*cascade
+    };
+    (0..=MAX_LIST_LEVEL)
+        .map(|level| styles.properties(usize::MAX, level, None).margin_left)
+        .collect()
+}
+
+/// The paragraph's own values after `patch`, as pilcrow keys that change. A change to the
+/// level, marker or indents writes them together as one list state.
 fn paragraph_writes(
     cascade: &ParagraphCascade<'_>,
+    margins: &[Option<i64>],
+    story_id: &str,
     index: usize,
     paragraph: &ParagraphSnapshot,
     patch: &ParagraphPropertiesPatch,
@@ -228,16 +246,29 @@ fn paragraph_writes(
     if level != paragraph.level {
         let before = effective_paragraph(cascade, index, paragraph);
         next.level = level;
-        let own_margin = paragraph.margin_left.is_some()
-            || cascade
-                .primary
-                .and_then(|body| body.paragraphs.get(index))
-                .is_some_and(|source| source.properties.margin_left.is_some());
-        if own_margin {
-            let shift = LEVEL_STEP_EMU * (i64::from(level) - i64::from(paragraph.level));
-            next.margin_left =
-                Some((before.margin_left.unwrap_or_default() + shift).clamp(0, MAX_MARGIN_EMU));
-            next.indent = Some(before.indent.unwrap_or_default());
+        let source = cascade
+            .primary
+            .and_then(|body| source_paragraph(body, story_id, &paragraph.id))
+            .map(|source| &source.properties);
+        let own_margin = paragraph
+            .margin_left
+            .or_else(|| source.and_then(|source| source.margin_left));
+        if let Some(margin) = own_margin {
+            let shift = match (
+                margins.get(level as usize).copied().flatten(),
+                margins.get(paragraph.level as usize).copied().flatten(),
+            ) {
+                (Some(after), Some(before)) if after != before => after - before,
+                _ => LEVEL_STEP_EMU * (i64::from(level) - i64::from(paragraph.level)),
+            };
+            next.margin_left = Some((margin + shift).clamp(0, MAX_MARGIN_EMU));
+            next.indent = Some(
+                paragraph
+                    .indent
+                    .or_else(|| source.and_then(|source| source.indent))
+                    .or(before.indent)
+                    .unwrap_or_default(),
+            );
         }
     }
     if let Some(change) = list_change(patch) {
@@ -282,26 +313,9 @@ fn paragraph_writes(
         next.space_after = Some(LineSpacing::Points { value });
     }
     let mut writes = Vec::new();
-    if next.level != paragraph.level {
-        writes.push((index, "level", Some(Any::Number(f64::from(next.level)))));
-    }
-    if next.bullet_json != paragraph.bullet_json {
-        writes.push((index, "bulletJson", next.bullet_json.clone().map(Any::from)));
-    }
-    if next.bullet_font != paragraph.bullet_font {
-        writes.push((
-            index,
-            BULLET_FONT,
-            next.bullet_font.as_ref().map(json).transpose()?,
-        ));
-    }
-    for (key, before, after) in [
-        (MARGIN_LEFT, paragraph.margin_left, next.margin_left),
-        (INDENT, paragraph.indent, next.indent),
-    ] {
-        if before != after {
-            writes.push((index, key, after.map(|value| Any::Number(value as f64))));
-        }
+    let list = ListState::of(&next);
+    if list != ListState::of(paragraph) {
+        writes.push((index, LIST, Some(json(&list)?)));
     }
     for (key, before, after) in [
         (LINE_SPACING, paragraph.line_spacing, next.line_spacing),
@@ -361,10 +375,17 @@ impl DeckSession {
         }
         let (slide_id, shape_id) = self.story_owner(story_id)?;
         self.with_story_cascade(&slide_id, &shape_id, story_id, |cascade, _| {
+            let margins = if patch.level.is_some() || patch.level_delta.is_some() {
+                level_margins(cascade)
+            } else {
+                Vec::new()
+            };
             let mut writes = Vec::new();
             for index in touched_paragraphs(&story, start, end) {
                 writes.extend(paragraph_writes(
                     cascade,
+                    &margins,
+                    story_id,
                     index,
                     &story.paragraphs[index],
                     patch,
@@ -412,6 +433,72 @@ impl DeckSession {
         })
     }
 
+    /// The parts of `start..end` that carry a link, an edit's or the source file's: what
+    /// removing links rewrites.
+    pub(crate) fn linked_segments(
+        &self,
+        story_id: &str,
+        start: u32,
+        end: u32,
+    ) -> EditResult<Vec<(u32, u32)>> {
+        let story = self.story(story_id)?;
+        let (slide_id, shape_id) = self.story_owner(story_id)?;
+        self.with_story_cascade(&slide_id, &shape_id, story_id, |cascade, _| {
+            let mut segments: Vec<(u32, u32)> = Vec::new();
+            let mut add = |from: u32, to: u32| {
+                let (from, to) = (from.max(start), to.min(end));
+                if from >= to {
+                    return;
+                }
+                match segments.last_mut() {
+                    Some(last) if last.1 >= from => last.1 = last.1.max(to),
+                    _ => segments.push((from, to)),
+                }
+            };
+            let mut offset = 0;
+            for paragraph in &story.paragraphs {
+                let paragraph_start = offset;
+                let mut spans = Vec::new();
+                for run in &paragraph.runs {
+                    let run_end = offset + units(&run.text);
+                    if matches!(run.link, Some(RunLink::Url { .. } | RunLink::Slide { .. })) {
+                        spans.push((offset, run_end));
+                    }
+                    offset = run_end;
+                }
+                let text: String = paragraph.runs.iter().map(|run| run.text.as_str()).collect();
+                if let Some(source) = cascade.primary.and_then(|body| {
+                    crate::paragraph::source_paragraph(body, story_id, &paragraph.id)
+                }) {
+                    let linked = |run: &pptx_parse::TextRun| {
+                        run.properties.hyperlink_relationship_id.is_some()
+                            || run.properties.hyperlink_action.is_some()
+                    };
+                    let source_text: String =
+                        source.runs.iter().map(|run| run.text.as_str()).collect();
+                    if source_text == text {
+                        let mut source_offset = paragraph_start;
+                        for run in &source.runs {
+                            let run_end = source_offset + units(&run.text);
+                            if linked(run) {
+                                spans.push((source_offset, run_end));
+                            }
+                            source_offset = run_end;
+                        }
+                    } else if source.runs.iter().any(linked) {
+                        spans.push((paragraph_start, offset));
+                    }
+                }
+                spans.sort_unstable();
+                for (from, to) in spans {
+                    add(from, to);
+                }
+                offset += 1;
+            }
+            Ok(segments)
+        })
+    }
+
     /// Links the text of the range to an address or a slide of the deck, or
     /// with `None` removes every link from it, including links the source
     /// file declares.
@@ -433,18 +520,32 @@ impl DeckSession {
         if start >= end {
             return Err(invalid("a link covers at least one character"));
         }
+        let removals = match target {
+            Some(_) => None,
+            None => Some(self.linked_segments(story_id, start, end)?),
+        };
         let value = link_any(&target.cloned().map_or(RunLink::None, RunLink::from));
         let mut txn = self.transact_for(context);
         let story = self.story_mut(&txn, story_id)?;
         check_text_bounds(&story, &txn, start, end)?;
         let text = text_in_range(&story, &txn, start, end);
         for (_, segment_start, segment_end) in paragraph_text_segments(&story, &txn, start, end) {
-            story.format(
-                &mut txn,
-                segment_start,
-                segment_end - segment_start,
-                Attrs::from([(Arc::from(LINK), value.clone())]),
-            );
+            let pieces = match &removals {
+                Some(removals) => removals
+                    .iter()
+                    .map(|(from, to)| ((*from).max(segment_start), (*to).min(segment_end)))
+                    .filter(|(from, to)| from < to)
+                    .collect(),
+                None => vec![(segment_start, segment_end)],
+            };
+            for (from, to) in pieces {
+                story.format(
+                    &mut txn,
+                    from,
+                    to - from,
+                    Attrs::from([(Arc::from(LINK), value.clone())]),
+                );
+            }
         }
         Ok(TextReceipt {
             story_id: story_id.to_owned(),
@@ -453,6 +554,10 @@ impl DeckSession {
             text,
         })
     }
+}
+
+fn units(text: &str) -> u32 {
+    text.encode_utf16().count() as u32
 }
 
 fn scheme(href: &str) -> Option<&str> {
@@ -465,7 +570,7 @@ fn scheme(href: &str) -> Option<&str> {
     .then_some(scheme)
 }
 
-/// An absolute address of a scheme a slide may open.
+/// A web, mail or phone address, the schemes the slideshow opens, or a slide of the deck.
 pub(crate) fn validate_link_target(target: &HyperlinkTarget) -> EditResult<()> {
     match target {
         HyperlinkTarget::Url { href } => {
@@ -485,13 +590,10 @@ pub(crate) fn validate_link_target(target: &HyperlinkTarget) -> EditResult<()> {
             }
             validate_xml_text(href)?;
             match scheme(href).map(str::to_ascii_lowercase).as_deref() {
-                None => Err(invalid(
-                    "a link address starts with its scheme, such as https:",
+                Some("http" | "https" | "mailto" | "tel") => Ok(()),
+                _ => Err(invalid(
+                    "a link address starts with http:, https:, mailto: or tel:",
                 )),
-                Some("javascript" | "vbscript" | "data" | "file") => Err(invalid(
-                    "links to scripts, data and local files are refused",
-                )),
-                Some(_) => Ok(()),
             }
         }
         HyperlinkTarget::Slide { slide_id } => {
@@ -561,6 +663,23 @@ pub(crate) fn valid_paragraph_key(key: &str, value: &Any) -> bool {
             }),
         MARGIN_LEFT | INDENT => matches!(value, Any::Number(number)
             if number.is_finite() && number.fract() == 0.0 && number.abs() <= MAX_MARGIN_EMU as f64),
+        LIST => text(value)
+            .and_then(|json| serde_json::from_str::<ListState>(&json).ok())
+            .is_some_and(|list| {
+                list.level <= MAX_LIST_LEVEL
+                    && list
+                        .bullet
+                        .as_deref()
+                        .is_none_or(|json| serde_json::from_str::<Bullet>(json).is_ok())
+                    && list.font.is_none_or(|font| match font {
+                        BulletFont::FollowText => true,
+                        BulletFont::Typeface(font) => validate_font(&font).is_ok(),
+                    })
+                    && [list.margin_left, list.indent]
+                        .into_iter()
+                        .flatten()
+                        .all(|value| value.abs() <= MAX_MARGIN_EMU)
+            }),
         LINE_SPACING | SPACE_BEFORE | SPACE_AFTER => text(value)
             .and_then(|json| serde_json::from_str::<LineSpacing>(&json).ok())
             .is_some_and(|spacing| match spacing {

@@ -37,3 +37,9 @@ pub fn deck() -> Vec<u8> {
     );
     ooxml_opc::rezip_parts(&parts.into_iter().collect::<Vec<_>>()).unwrap()
 }
+
+pub fn slide_xml(bytes: &[u8]) -> String {
+    let parts: BTreeMap<String, Vec<u8>> =
+        ooxml_opc::unzip_parts(bytes).unwrap().into_iter().collect();
+    String::from_utf8(parts[SLIDE].clone()).unwrap()
+}
