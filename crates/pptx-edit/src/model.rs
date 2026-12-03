@@ -734,6 +734,20 @@ pub enum ArrangeMode {
     DistributeVertically,
 }
 
+/// Where `reorder_shapes` moves shapes in their slide's paint order.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ZOrder {
+    /// On top of every other shape, keeping their own order.
+    Front,
+    /// Each one step above the next shape that does not move.
+    Forward,
+    /// Each one step below the next shape that does not move.
+    Backward,
+    /// Under every other shape, keeping their own order.
+    Back,
+}
+
 /// What shapes align or distribute against.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

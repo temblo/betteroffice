@@ -29,7 +29,7 @@ use crate::{
     ArrangeMode, ArrangeRelative, DeckSession, DeckSnapshot, EditCtx, EditError, EditResult,
     HyperlinkTarget, LineDraft, MAX_UPDATE_BYTES, ParagraphPropertiesPatch, RunLink, ShapeKind,
     ShapeRect, ShapeSnapshot, ShapeStroke, ShapeTransformEntry, StorySnapshot, TextStyle,
-    TextStylePatch,
+    TextStylePatch, ZOrder,
 };
 
 const MAX_STEPS: usize = 128;
@@ -359,6 +359,12 @@ pub enum EditStep {
         target: SlideTarget,
         shape_ids: Vec<String>,
     },
+    /// Moves top-level shapes in the slide's paint order together.
+    ReorderShapes {
+        target: SlideTarget,
+        shape_ids: Vec<String>,
+        order: ZOrder,
+    },
     /// Draws a line on top of the slide; the receipt names it.
     AddLine {
         target: SlideTarget,
@@ -654,6 +660,7 @@ enum Effect {
     Ungroup(Vec<String>),
     Duplicate(Vec<String>, i64, i64),
     Remove(Vec<String>),
+    Reorder(Vec<String>, ZOrder),
     Line(LineDraft),
 }
 
@@ -1435,7 +1442,17 @@ fn plan_background(
     ))
 }
 
-/// A shape that geometry, fill and outline steps may address.
+/// A shape of the slide, at its top or inside a group, that fill, outline and adjustment
+/// steps may address.
+fn slide_shape<'a>(
+    deck: &Deck<'a>,
+    target: &ShapeTarget,
+    requested: &EditTarget,
+) -> Result<&'a ShapeSnapshot, EditFailure> {
+    Ok(deck.shape(target, requested)?.1)
+}
+
+/// A shape that geometry steps may address.
 fn top_level_shape<'a>(
     deck: &Deck<'a>,
     target: &ShapeTarget,
@@ -1444,7 +1461,7 @@ fn top_level_shape<'a>(
     let (_, shape, top_level) = deck.shape(target, requested)?;
     if !top_level {
         return Err(unsupported(
-            "geometry, fill and outline steps address shapes at the top of a slide",
+            "geometry steps address shapes at the top of a slide",
             requested,
         ));
     }
@@ -1508,7 +1525,7 @@ fn plan_fill(
     expect: Option<&FillGuard>,
 ) -> Result<Planned, EditFailure> {
     let requested = EditTarget::Shape(target.clone());
-    let shape = top_level_shape(deck, target, &requested)?;
+    let shape = slide_shape(deck, target, &requested)?;
     if let Some(guard) = expect
         && guard.fill.as_deref() != shape.fill.as_ref()
     {
@@ -1538,7 +1555,7 @@ fn plan_stroke(
     expect: Option<&OutlineGuard>,
 ) -> Result<Planned, EditFailure> {
     let requested = EditTarget::Shape(target.clone());
-    let shape = top_level_shape(deck, target, &requested)?;
+    let shape = slide_shape(deck, target, &requested)?;
     if let Some(guard) = expect
         && guard.outline.as_deref() != shape.outline.as_ref()
     {
@@ -1705,6 +1722,29 @@ fn plan_structure(deck: &Deck<'_>, index: u32, step: &EditStep) -> Result<Planne
                 .map_err(|error| invalid(error, &requested))?;
             let effect = (!moves.is_empty())
                 .then(|| Effect::Arrange(shape_ids.clone(), *mode, Some(relative)));
+            Ok(Planned::structural(
+                index,
+                target,
+                subtrees(&shapes),
+                effect,
+            ))
+        }
+        EditStep::ReorderShapes {
+            target,
+            shape_ids,
+            order,
+        } => {
+            let requested = EditTarget::Slide(target.clone());
+            let shapes = top_level_list(deck, target, shape_ids, &requested)?;
+            let top: Vec<String> = deck
+                .slide(&target.slide_id, &requested)?
+                .shapes
+                .iter()
+                .map(|shape| shape.id.clone())
+                .collect();
+            let moved = shapes.iter().map(|shape| shape.id.as_str()).collect();
+            let effect = (crate::arrange::reordered(&top, &moved, *order) != top)
+                .then(|| Effect::Reorder(shape_ids.clone(), *order));
             Ok(Planned::structural(
                 index,
                 target,
@@ -1895,7 +1935,7 @@ fn plan_step(
             adjustments,
         } => {
             let requested = EditTarget::Shape(target.clone());
-            let shape = top_level_shape(deck, target, &requested)?;
+            let shape = slide_shape(deck, target, &requested)?;
             require_preset(shape, &requested)?;
             if shape.geometry == "custom" {
                 return Err(unsupported(
@@ -1947,6 +1987,7 @@ fn plan_step(
         | EditStep::UngroupShapes { .. }
         | EditStep::DuplicateShapes { .. }
         | EditStep::RemoveShapes { .. }
+        | EditStep::ReorderShapes { .. }
         | EditStep::AddLine { .. } => plan_structure(deck, index, step),
     }
 }
@@ -2032,6 +2073,9 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, V
             }
             Some(Effect::Remove(ids)) => {
                 stage.remove_shapes(&context, slide, ids)?;
+            }
+            Some(Effect::Reorder(ids, order)) => {
+                stage.reorder_shapes(&context, slide, ids, *order)?;
             }
             Some(Effect::Line(line)) => {
                 return Ok(vec![stage.add_line(&context, slide, line)?.shape_id]);

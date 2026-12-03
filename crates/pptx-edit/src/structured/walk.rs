@@ -158,6 +158,7 @@ struct SlideEntry {
 /// What a slide's shapes are read against.
 struct SlideContext<'a> {
     slide: &'a SlideSnapshot,
+    tree: &'a crate::deck::ShapeTree,
     theme: &'a Theme,
     presentation: &'a Presentation,
     parents: SlideParents<'a>,
@@ -500,7 +501,7 @@ impl<T: ReadTxn> Walker<'_, T> {
         }
         let SlideParts {
             snapshot,
-            shape_ids,
+            tree,
             theme,
         } = slide_parts(slides, self.package, self.txn, &entry.id)?;
         let anchor = PptxAnchor::Slide {
@@ -554,6 +555,7 @@ impl<T: ReadTxn> Walker<'_, T> {
             .and_then(|(path, _)| self.package.slide_source(path));
         let context = SlideContext {
             slide: &snapshot,
+            tree: &tree,
             theme: &theme,
             presentation: &self.package.presentation,
             parents: SlideParents::resolve(
@@ -579,7 +581,7 @@ impl<T: ReadTxn> Walker<'_, T> {
             hidden: false,
         };
         self.hidden_shapes = 0;
-        self.shapes(&mut record.shapes, &shape_ids, &context, &level, 0)?;
+        self.shapes(&mut record.shapes, &tree.top, &context, &level, 0)?;
         if self.hidden_shapes > 0 {
             self.diagnose(
                 ExportDiagnosticCode::HiddenContentExcluded,
@@ -678,8 +680,9 @@ impl<T: ReadTxn> Walker<'_, T> {
             let ShapeParts {
                 snapshot: shape,
                 story_ids,
-                child_ids,
+                ..
             } = shape_parts(&self.shapes, self.txn, shape_id, Some(context.theme))?;
+            let child_ids = context.tree.children(shape_id);
             let node = seeded
                 .and_then(|position| level.nodes?.get(position))
                 .filter(|node| node.id() == shape.source_id);
@@ -767,7 +770,7 @@ impl<T: ReadTxn> Walker<'_, T> {
                     };
                     self.shapes(
                         &mut record.children,
-                        &child_ids,
+                        child_ids,
                         context,
                         &children,
                         depth + 1,

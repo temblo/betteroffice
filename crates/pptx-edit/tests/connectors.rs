@@ -182,3 +182,81 @@ fn legacy_nested_and_trailing_connectors_survive_save_and_child_edits() {
     assert_eq!(snapshot.slides[0].shapes[0].children.len(), 4);
     assert_eq!(snapshot.slides[0].shapes[0].children[3].children.len(), 1);
 }
+
+fn connectors(xml: &str) -> Vec<&str> {
+    xml.match_indices("<p:cxnSp>")
+        .map(|(start, _)| {
+            let end = start + xml[start..].find("</p:cxnSp>").unwrap() + "</p:cxnSp>".len();
+            &xml[start..end]
+        })
+        .collect()
+}
+
+fn shape_id_named(xml: &str, name: &str) -> Vec<String> {
+    xml.match_indices(&format!("\" name=\"{name}\""))
+        .map(|(end, _)| {
+            let start = xml[..end].rfind("id=\"").unwrap() + 4;
+            xml[start..end].to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn removing_a_joined_shape_drops_the_connector_end_on_it() {
+    let session = DeckSession::open(SOURCE, 30).unwrap();
+    let (slide_id, before) = shape_named(&session, "Before");
+    session
+        .remove_shapes(&context(), &slide_id, &[before.id])
+        .unwrap();
+    let saved = slide_xml(&session.save().unwrap());
+    let written = connector(&saved);
+    assert!(!written.contains("<a:stCxn"), "{written}");
+    assert!(written.contains(r#"<a:endCxn id="4" idx="2"/>"#));
+}
+
+#[test]
+fn a_duplicated_connector_drops_ends_on_shapes_it_was_not_copied_with() {
+    let session = DeckSession::open(SOURCE, 31).unwrap();
+    let (slide_id, line) = shape_named(&session, "Straight Arrow Connector 2");
+    session
+        .duplicate_shapes(&context(), &slide_id, &[line.id], 10, 10)
+        .unwrap();
+    let saved = slide_xml(&session.save().unwrap());
+    let written = connectors(&saved);
+    assert_eq!(written.len(), 2);
+    assert!(written[0].contains(r#"<a:stCxn id="2" idx="1"/><a:endCxn id="4" idx="2"/>"#));
+    assert!(!written[1].contains("Cxn id="), "{}", written[1]);
+}
+
+#[test]
+fn a_duplicated_group_joins_its_connector_to_the_copies() {
+    let mut parts = parts(SOURCE);
+    let xml = String::from_utf8(parts[SLIDE].clone()).unwrap();
+    let start = xml.find("<p:sp>").unwrap();
+    let end = xml.find("</p:spTree>").unwrap();
+    let grouped = format!(
+        "{}<p:grpSp><p:nvGrpSpPr><p:cNvPr id=\"5\" name=\"Joined\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"952500\" cy=\"1143000\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"952500\" cy=\"1143000\"/></a:xfrm></p:grpSpPr>{}</p:grpSp>{}",
+        &xml[..start],
+        &xml[start..end],
+        &xml[end..]
+    );
+    parts.insert(SLIDE.to_owned(), grouped.into_bytes());
+    let source = ooxml_opc::rezip_parts(&parts.into_iter().collect::<Vec<_>>()).unwrap();
+    let session = DeckSession::open(&source, 32).unwrap();
+    let (slide_id, group) = shape_named(&session, "Joined");
+    session
+        .duplicate_shapes(&context(), &slide_id, &[group.id], 10, 10)
+        .unwrap();
+    let saved = slide_xml(&session.save().unwrap());
+    let before = shape_id_named(&saved, "Before");
+    let after = shape_id_named(&saved, "After");
+    assert_eq!((before.len(), after.len()), (2, 2));
+    assert_ne!(before[0], before[1]);
+    let written = connectors(&saved);
+    assert_eq!(written.len(), 2);
+    assert!(written[1].contains(&format!(
+        r#"<a:stCxn id="{}" idx="1"/><a:endCxn id="{}" idx="2"/>"#,
+        before[1], after[1]
+    )));
+    assert!(written[0].contains(r#"<a:stCxn id="2" idx="1"/><a:endCxn id="4" idx="2"/>"#));
+}

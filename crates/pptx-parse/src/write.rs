@@ -1970,7 +1970,9 @@ fn patch_linked_slide(
         elements,
         sink,
         budget,
-    )
+    )?;
+    drop_dangling_connections(tree);
+    Ok(())
 }
 
 /// Inserts, replaces or removes the slide's `p:bg` declaration.
@@ -2341,7 +2343,11 @@ impl DetachedWriter<'_, '_, '_> {
             }
             ShapeWrite::Copy { path, patch } => {
                 let mut element = self.taken(at(path))?;
-                renumber_shapes(&mut element, self.next_shape_id, self.part)?;
+                let mut renumbered = HashMap::new();
+                renumber_shapes(&mut element, self.next_shape_id, self.part, &mut renumbered)?;
+                retain_connections(&mut element, &mut |id| {
+                    renumbered.get(id).map(u32::to_string)
+                });
                 self.patch(&mut element, patch)?;
                 Ok(element)
             }
@@ -2349,21 +2355,57 @@ impl DetachedWriter<'_, '_, '_> {
     }
 }
 
-/// Gives every shape in `element` a fresh `cNvPr` id.
+/// Gives every shape in `element` a fresh `cNvPr` id, noting each old id's new one.
 fn renumber_shapes(
     element: &mut XmlElement,
     next_shape_id: &mut Option<u32>,
     part: &str,
+    renumbered: &mut HashMap<String, u32>,
 ) -> Result<(), PptxError> {
     if element.local_name() == "cNvPr" {
-        element.set_attribute("id", alloc_shape_id(next_shape_id, part)?.to_string());
+        let id = alloc_shape_id(next_shape_id, part)?;
+        if let Some(old) = element.attribute("id") {
+            renumbered.insert(old.to_owned(), id);
+        }
+        element.set_attribute("id", id.to_string());
     }
     for child in &mut element.children {
         if let XmlNode::Element(child) = child {
-            renumber_shapes(child, next_shape_id, part)?;
+            renumber_shapes(child, next_shape_id, part, renumbered)?;
         }
     }
     Ok(())
+}
+
+/// Points each connector end in `element` at the shape `target` gives for its id, and drops
+/// the ends `target` has no shape for.
+fn retain_connections(element: &mut XmlElement, target: &mut impl FnMut(&str) -> Option<String>) {
+    element.children.retain_mut(|child| {
+        let XmlNode::Element(child) = child else {
+            return true;
+        };
+        if matches!(child.local_name(), "stCxn" | "endCxn") {
+            return match child.attribute("id").and_then(&mut *target) {
+                Some(id) => {
+                    child.set_attribute("id", id);
+                    true
+                }
+                None => false,
+            };
+        }
+        retain_connections(child, target);
+        true
+    });
+}
+
+/// Drops connector ends that name a shape the slide no longer has.
+fn drop_dangling_connections(tree: &mut XmlElement) {
+    let ids: HashSet<String> = tree
+        .descendants_named("cNvPr")
+        .into_iter()
+        .filter_map(|element| element.attribute("id").map(str::to_owned))
+        .collect();
+    retain_connections(tree, &mut |id| ids.contains(id).then(|| id.to_owned()));
 }
 
 fn group_element(

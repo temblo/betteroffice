@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, HashSet};
 use ooxml_diff::{DiffKind, DiffLimits, LimitFallback};
 use pptx_parse::PptxPackage;
 use serde::{Deserialize, Serialize};
-use yrs::{ArrayRef, Map, MapRef, ReadTxn, Transact};
+use yrs::{Map, MapRef, ReadTxn, Transact};
 
 use crate::comments::{snapshot_comments, snapshot_flavor};
 use crate::deck::{
@@ -426,7 +426,8 @@ fn scoped_capture<T: ReadTxn>(
     let slide = slide_ref(txn, slide_id)?;
     match shape_id {
         Some(shape_id) => {
-            if !shape_in_tree(txn, &slide_shape_order(&slide, txn)?, shape_id)? {
+            let tree = crate::deck::slide_shape_tree(txn, slide_id)?;
+            if !tree.contains(shape_id) {
                 return Err(EditError::ShapeNotFound(shape_id.to_owned()));
             }
             let source_part_path = map_string(&slide, txn, "sourcePartPath");
@@ -446,7 +447,7 @@ fn scoped_capture<T: ReadTxn>(
                 &required_map(txn, crate::STORIES)?,
                 txn,
                 shape_id,
-                &mut HashSet::new(),
+                &tree,
                 Some(&theme),
                 &context.source_nodes_by_id(),
             )?;
@@ -512,31 +513,6 @@ pub(crate) fn story_owner<T: ReadTxn>(
         }
     }
     Ok(None)
-}
-
-/// Whether `shape_id` is reachable from the slide's shape order — the scoped
-/// equivalent of `find_shape` over a materialized slide.
-fn shape_in_tree<T: ReadTxn>(txn: &T, order: &ArrayRef, shape_id: &str) -> EditResult<bool> {
-    let shapes = required_map(txn, SHAPES)?;
-    let mut pending = live_shape_order(order, txn)?;
-    pending.reverse();
-    let mut seen = HashSet::new();
-    while let Some(id) = pending.pop() {
-        if id == shape_id {
-            return Ok(true);
-        }
-        if !seen.insert(id.clone()) {
-            continue;
-        }
-        let shape = shapes
-            .get(txn, &id)
-            .and_then(|value| value.cast::<MapRef>().ok())
-            .ok_or_else(|| EditError::InvalidState(format!("missing shape {id}")))?;
-        let mut children = map_string_array(&shape, txn, "children")?;
-        children.reverse();
-        pending.extend(children);
-    }
-    Ok(false)
 }
 
 #[derive(Clone, Debug, PartialEq)]

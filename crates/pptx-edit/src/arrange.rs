@@ -9,20 +9,18 @@ use yrs::types::text::YChange;
 use yrs::{Array, In, Map, MapPrelim, MapRef, Out, ReadTxn, Text, TextRef, Transact};
 
 use crate::deck::{
-    insert_child_rect, live_entry, live_shape_order, map_bool, map_number, map_string,
-    map_string_array, optional_json, required_i64, required_map, required_string, shape_rect,
-    slide_ref, slide_shape_order, string_array, string_array_ref, stroked_outline,
-    validate_coordinate,
+    ShapeTree, insert_child_rect, live_entry, map_bool, map_number, map_string, map_string_array,
+    optional_json, required_i64, required_map, required_string, shape_rect, slide_ref,
+    slide_shape_order, string_array, string_array_ref, stroked_outline, validate_coordinate,
 };
 use crate::{
     ArrangeMode, ArrangeRelative, DeckSession, EditCtx, EditError, EditResult, LineDraft, META,
     SHAPES, STORIES, ShapeGeometry, ShapeGeometryChange, ShapeReceipt, ShapeRect,
-    ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt,
+    ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ZOrder,
 };
 
 /// Shapes one arrangement may address.
 pub const MAX_ARRANGED_SHAPES: usize = 1_000;
-const MAX_DEPTH: usize = 128;
 const MAX_GEOMETRY: i64 = 1_000_000_000_000_000;
 
 pub(crate) fn is_line_geometry(geometry: &str) -> bool {
@@ -230,6 +228,72 @@ pub(crate) fn arrange_offsets(
         .collect())
 }
 
+/// The shapes a removal deletes outright, in paint order: the listed ones and every group
+/// all of whose children go, without those inside another removed shape.
+fn removal_roots(tree: &ShapeTree, shape_ids: &[String]) -> Vec<String> {
+    let mut removed: HashSet<&str> = shape_ids.iter().map(String::as_str).collect();
+    loop {
+        let emptied: Vec<&str> = tree
+            .children
+            .iter()
+            .filter(|(id, children)| {
+                !removed.contains(id.as_str())
+                    && !children.is_empty()
+                    && children
+                        .iter()
+                        .all(|child| removed.contains(child.as_str()))
+            })
+            .map(|(id, _)| id.as_str())
+            .collect();
+        if emptied.is_empty() {
+            break;
+        }
+        removed.extend(emptied);
+    }
+    let mut roots = Vec::new();
+    let mut stack: Vec<&String> = tree.top.iter().rev().collect();
+    while let Some(id) = stack.pop() {
+        if removed.contains(id.as_str()) {
+            roots.push(id.clone());
+        } else {
+            stack.extend(tree.children(id).iter().rev());
+        }
+    }
+    roots
+}
+
+/// The paint order `top` takes once `moved` go where `order` puts them.
+pub(crate) fn reordered(top: &[String], moved: &HashSet<&str>, order: ZOrder) -> Vec<String> {
+    let (selected, others): (Vec<String>, Vec<String>) = top
+        .iter()
+        .cloned()
+        .partition(|id| moved.contains(id.as_str()));
+    match order {
+        ZOrder::Front => others.into_iter().chain(selected).collect(),
+        ZOrder::Back => selected.into_iter().chain(others).collect(),
+        ZOrder::Forward => {
+            let mut next = top.to_vec();
+            for index in (0..next.len().saturating_sub(1)).rev() {
+                if moved.contains(next[index].as_str()) && !moved.contains(next[index + 1].as_str())
+                {
+                    next.swap(index, index + 1);
+                }
+            }
+            next
+        }
+        ZOrder::Backward => {
+            let mut next = top.to_vec();
+            for index in 1..next.len() {
+                if moved.contains(next[index].as_str()) && !moved.contains(next[index - 1].as_str())
+                {
+                    next.swap(index, index - 1);
+                }
+            }
+            next
+        }
+    }
+}
+
 /// The union of visual boxes, rounded outward.
 pub(crate) fn group_rect(bounds: &[[f64; 4]]) -> ShapeRect {
     let x0 = bounds.iter().map(|b| b[0]).fold(f64::MAX, f64::min).floor();
@@ -296,34 +360,8 @@ fn write_geometry(
     }
 }
 
-/// Every live shape of a slide, top-level ones first in paint order, with its parent.
-pub(crate) struct SlideTree {
-    pub top: Vec<String>,
-    pub parents: HashMap<String, Option<String>>,
-}
-
-pub(crate) fn slide_tree<T: ReadTxn>(txn: &T, slide_id: &str) -> EditResult<SlideTree> {
-    let slide = slide_ref(txn, slide_id)?;
-    let top = live_shape_order(&slide_shape_order(&slide, txn)?, txn)?;
-    let shapes = required_map(txn, SHAPES)?;
-    let mut parents = HashMap::new();
-    let mut stack: Vec<(String, Option<String>, usize)> =
-        top.iter().rev().map(|id| (id.clone(), None, 0)).collect();
-    while let Some((id, parent, depth)) = stack.pop() {
-        if depth >= MAX_DEPTH || parents.contains_key(&id) {
-            return Err(EditError::InvalidState(format!(
-                "shape {id} is nested too deeply or twice"
-            )));
-        }
-        let Some(shape) = live_entry(&shapes, txn, &id) else {
-            continue;
-        };
-        for child in map_string_array(&shape, txn, "children")?.into_iter().rev() {
-            stack.push((child, Some(id.clone()), depth + 1));
-        }
-        parents.insert(id, parent);
-    }
-    Ok(SlideTree { top, parents })
+pub(crate) fn slide_tree<T: ReadTxn>(txn: &T, slide_id: &str) -> EditResult<ShapeTree> {
+    crate::deck::slide_shape_tree(txn, slide_id)
 }
 
 fn unique_ids(ids: &[String]) -> EditResult<()> {
@@ -346,7 +384,7 @@ fn unique_ids(ids: &[String]) -> EditResult<()> {
     Ok(())
 }
 
-fn require_top_level(tree: &SlideTree, ids: &[String]) -> EditResult<()> {
+fn require_top_level(tree: &ShapeTree, ids: &[String]) -> EditResult<()> {
     unique_ids(ids)?;
     for id in ids {
         if !tree.top.contains(id) {
@@ -357,7 +395,7 @@ fn require_top_level(tree: &SlideTree, ids: &[String]) -> EditResult<()> {
 }
 
 /// `ids` sorted into the slide's paint order.
-fn paint_order(tree: &SlideTree, ids: &[String]) -> Vec<String> {
+fn paint_order(tree: &ShapeTree, ids: &[String]) -> Vec<String> {
     tree.top
         .iter()
         .filter(|id| ids.contains(id))
@@ -418,10 +456,7 @@ impl DeckSession {
             }
         }
         let tree = slide_tree(&self.doc.transact(), slide_id)?;
-        if let Some(missing) = entries
-            .iter()
-            .find(|entry| !tree.parents.contains_key(&entry.shape_id))
-        {
+        if let Some(missing) = entries.iter().find(|entry| !tree.contains(&entry.shape_id)) {
             return Err(EditError::ShapeNotFound(missing.shape_id.clone()));
         }
         {
@@ -507,18 +542,17 @@ impl DeckSession {
             }))
     }
 
-    /// The visual boxes of top-level shapes, giving placeholders the geometry they inherit.
-    fn arranged_bounds(
+    /// The geometry and visual box of each shape, placeholders taking what they inherit.
+    fn arranged_bounds<T: ReadTxn>(
         &self,
-        txn: &mut yrs::TransactionMut<'_>,
+        txn: &T,
         slide_id: &str,
         ids: &[String],
     ) -> EditResult<Vec<(MapRef, ShapeGeometry, [f64; 4])>> {
         ids.iter()
             .map(|id| {
                 let shape = shape_entry(txn, id)?;
-                self.materialize_inherited(txn, slide_id, &shape)?;
-                let geometry = live_geometry(&shape, txn)?;
+                let geometry = self.effective_geometry(txn, slide_id, &shape)?;
                 let bounds = visual_bounds(geometry.rect, geometry.rotation_deg);
                 Ok((shape, geometry, bounds))
             })
@@ -535,27 +569,33 @@ impl DeckSession {
         mode: ArrangeMode,
         relative: Option<ArrangeRelative>,
     ) -> EditResult<ShapeTransformReceipt> {
-        let (tree, size) = {
+        let (size, shapes) = {
             let txn = self.doc.transact();
-            (slide_tree(&txn, slide_id)?, slide_size(&txn)?)
+            require_top_level(&slide_tree(&txn, slide_id)?, shape_ids)?;
+            (
+                slide_size(&txn)?,
+                self.arranged_bounds(&txn, slide_id, shape_ids)?,
+            )
         };
-        require_top_level(&tree, shape_ids)?;
         let relative = relative.unwrap_or(if shape_ids.len() == 1 {
             ArrangeRelative::Slide
         } else {
             ArrangeRelative::Selection
         });
-        let mut txn = self.transact_for(context);
-        let shapes = self.arranged_bounds(&mut txn, slide_id, shape_ids)?;
         let bounds: Vec<[f64; 4]> = shapes.iter().map(|(_, _, bounds)| *bounds).collect();
-        let moves = arrange_offsets(&bounds, size, mode, relative)?;
-        let mut changes = Vec::with_capacity(moves.len());
-        for (index, dx, dy) in moves {
-            let (shape, before, _) = &shapes[index];
-            let mut after = *before;
+        let mut planned = Vec::new();
+        for (index, dx, dy) in arrange_offsets(&bounds, size, mode, relative)? {
+            let mut after = shapes[index].1;
             after.rect.x += dx as i64;
             after.rect.y += dy as i64;
             validate_geometry_rect(after.rect, true)?;
+            planned.push((index, after));
+        }
+        let mut txn = self.transact_for(context);
+        let mut changes = Vec::with_capacity(planned.len());
+        for (index, after) in planned {
+            let (shape, before, _) = &shapes[index];
+            self.materialize_inherited(&mut txn, slide_id, shape)?;
             write_geometry(shape, &mut txn, before, &after);
             changes.push(ShapeGeometryChange {
                 shape_id: shape_ids[index].clone(),
@@ -577,30 +617,31 @@ impl DeckSession {
         slide_id: &str,
         shape_ids: &[String],
     ) -> EditResult<ShapeReceipt> {
-        let tree = slide_tree(&self.doc.transact(), slide_id)?;
-        require_top_level(&tree, shape_ids)?;
-        if shape_ids.len() < 2 {
-            return Err(EditError::InvalidGeometry(
-                "a group needs at least two shapes".to_owned(),
-            ));
-        }
-        {
+        let (members, shapes, rect) = {
             let txn = self.doc.transact();
+            let tree = slide_tree(&txn, slide_id)?;
+            require_top_level(&tree, shape_ids)?;
+            if shape_ids.len() < 2 {
+                return Err(EditError::InvalidGeometry(
+                    "a group needs at least two shapes".to_owned(),
+                ));
+            }
             for id in shape_ids {
                 require_groupable(&shape_entry(&txn, id)?, &txn, id)?;
             }
-        }
-        let members = paint_order(&tree, shape_ids);
+            let members = paint_order(&tree, shape_ids);
+            let shapes = self.arranged_bounds(&txn, slide_id, &members)?;
+            let bounds: Vec<[f64; 4]> = shapes.iter().map(|(_, _, bounds)| *bounds).collect();
+            let rect = group_rect(&bounds);
+            validate_geometry_rect(rect, false)?;
+            (members, shapes, rect)
+        };
         let shapes_map = required_map(&self.doc.transact(), SHAPES)?;
         let group_id = self.next_id("shape");
         let mut txn = self.transact_for(context);
-        let bounds: Vec<[f64; 4]> = self
-            .arranged_bounds(&mut txn, slide_id, &members)?
-            .into_iter()
-            .map(|(_, _, bounds)| bounds)
-            .collect();
-        let rect = group_rect(&bounds);
-        validate_geometry_rect(rect, false)?;
+        for (shape, _, _) in &shapes {
+            self.materialize_inherited(&mut txn, slide_id, shape)?;
+        }
         let slide = slide_ref(&txn, slide_id)?;
         let order = slide_shape_order(&slide, &txn)?;
         let raw = string_array_ref(&order, &txn);
@@ -650,39 +691,43 @@ impl DeckSession {
         slide_id: &str,
         group_ids: &[String],
     ) -> EditResult<ShapesReceipt> {
-        let tree = slide_tree(&self.doc.transact(), slide_id)?;
-        require_top_level(&tree, group_ids)?;
-        {
+        type Lifted = (MapRef, ShapeGeometry, ShapeGeometry);
+        let lifts: Vec<(String, MapRef, Vec<String>, Vec<Lifted>)> = {
             let txn = self.doc.transact();
-            for id in group_ids {
-                let shape = shape_entry(&txn, id)?;
-                if required_string(&shape, &txn, "kind")? != "group" {
+            let tree = slide_tree(&txn, slide_id)?;
+            require_top_level(&tree, group_ids)?;
+            let mut lifts = Vec::new();
+            for group_id in paint_order(&tree, group_ids) {
+                let group = shape_entry(&txn, &group_id)?;
+                if required_string(&group, &txn, "kind")? != "group" {
                     return Err(EditError::InvalidGeometry(format!(
-                        "shape {id} is not a group"
+                        "shape {group_id} is not a group"
                     )));
                 }
+                let geometry = live_geometry(&group, &txn)?;
+                let child_rect = self
+                    .group_space(&txn, slide_id, &group)?
+                    .unwrap_or(geometry.rect);
+                let children = tree.children(&group_id).to_vec();
+                let mut moved = Vec::with_capacity(children.len());
+                for child_id in &children {
+                    let child = shape_entry(&txn, child_id)?;
+                    let before = live_geometry(&child, &txn)?;
+                    let after = lift_geometry(&geometry, child_rect, &before);
+                    validate_geometry_rect(after.rect, true)?;
+                    moved.push((child, before, after));
+                }
+                lifts.push((group_id, group, children, moved));
             }
-        }
+            lifts
+        };
         let mut txn = self.transact_for(context);
         let slide = slide_ref(&txn, slide_id)?;
         let order = slide_shape_order(&slide, &txn)?;
         let mut lifted = Vec::new();
-        for group_id in paint_order(&tree, group_ids) {
-            let group = shape_entry(&txn, &group_id)?;
-            let geometry = live_geometry(&group, &txn)?;
-            let child_rect = self
-                .group_space(&txn, slide_id, &group)?
-                .unwrap_or(geometry.rect);
-            let children: Vec<String> = map_string_array(&group, &txn, "children")?
-                .into_iter()
-                .filter(|id| tree.parents.contains_key(id))
-                .collect();
-            for child_id in &children {
-                let child = shape_entry(&txn, child_id)?;
-                let before = live_geometry(&child, &txn)?;
-                let after = lift_geometry(&geometry, child_rect, &before);
-                validate_geometry_rect(after.rect, true)?;
-                write_geometry(&child, &mut txn, &before, &after);
+        for (group_id, group, children, moved) in lifts {
+            for (child, before, after) in &moved {
+                write_geometry(child, &mut txn, before, after);
             }
             let raw = string_array_ref(&order, &txn);
             let index = raw
@@ -704,7 +749,7 @@ impl DeckSession {
     }
 
     /// Removes shapes, top-level or inside groups, as one change. A group left without
-    /// children goes too.
+    /// children goes too, and so on up.
     pub fn remove_shapes(
         &self,
         context: &EditCtx,
@@ -713,54 +758,35 @@ impl DeckSession {
     ) -> EditResult<ShapesReceipt> {
         unique_ids(shape_ids)?;
         let tree = slide_tree(&self.doc.transact(), slide_id)?;
-        if let Some(missing) = shape_ids.iter().find(|id| !tree.parents.contains_key(*id)) {
+        if let Some(missing) = shape_ids.iter().find(|id| !tree.contains(id)) {
             return Err(EditError::ShapeNotFound(missing.clone()));
         }
-        let removed: HashSet<&str> = shape_ids.iter().map(String::as_str).collect();
-        let covered = |id: &str| {
-            let mut parent = tree.parents.get(id).cloned().flatten();
-            while let Some(current) = parent {
-                if removed.contains(current.as_str()) {
-                    return true;
-                }
-                parent = tree.parents.get(&current).cloned().flatten();
-            }
-            false
-        };
-        let roots: Vec<String> = shape_ids
-            .iter()
-            .filter(|id| !covered(id))
-            .cloned()
-            .collect();
+        let roots = removal_roots(&tree, shape_ids);
         let mut txn = self.transact_for(context);
-        let mut emptied: Vec<String> = Vec::new();
+        let mut parents: Vec<&String> = Vec::new();
         for id in &roots {
-            if let Some(Some(parent_id)) = tree.parents.get(id) {
-                let parent = shape_entry(&txn, parent_id)?;
-                let children: Vec<String> = map_string_array(&parent, &txn, "children")?
-                    .into_iter()
-                    .filter(|child| child != id)
-                    .collect();
-                parent.insert(&mut txn, "children", string_array(&children));
-                if children.iter().all(|child| roots.contains(child)) {
-                    emptied.push(parent_id.clone());
-                }
+            if let Some(Some(parent)) = tree.parents.get(id)
+                && !parents.contains(&parent)
+            {
+                parents.push(parent);
             }
         }
-        crate::deck::tombstone_shapes(&mut txn, &roots)?;
+        for parent_id in parents {
+            let parent = shape_entry(&txn, parent_id)?;
+            let children: Vec<String> = map_string_array(&parent, &txn, "children")?
+                .into_iter()
+                .filter(|child| !roots.contains(child))
+                .collect();
+            parent.insert(&mut txn, "children", string_array(&children));
+        }
         let slide = slide_ref(&txn, slide_id)?;
         let order = slide_shape_order(&slide, &txn)?;
-        let gone: HashSet<&str> = roots.iter().chain(&emptied).map(String::as_str).collect();
         for (index, id) in string_array_ref(&order, &txn).iter().enumerate().rev() {
-            if gone.contains(id.as_str()) {
+            if roots.contains(id) {
                 order.remove(&mut txn, index as u32);
             }
         }
-        for group in &emptied {
-            if !roots.contains(group) {
-                shape_entry(&txn, group)?.remove(&mut txn, "id");
-            }
-        }
+        crate::deck::tombstone_shapes(&mut txn, &tree, &roots)?;
         Ok(ShapesReceipt {
             slide_id: slide_id.to_owned(),
             shape_ids: roots,
@@ -779,30 +805,32 @@ impl DeckSession {
     ) -> EditResult<ShapesReceipt> {
         validate_coordinate(dx)?;
         validate_coordinate(dy)?;
-        let tree = slide_tree(&self.doc.transact(), slide_id)?;
-        require_top_level(&tree, shape_ids)?;
-        let roots = paint_order(&tree, shape_ids);
+        let (tree, roots, moved) = {
+            let txn = self.doc.transact();
+            let tree = slide_tree(&txn, slide_id)?;
+            require_top_level(&tree, shape_ids)?;
+            let roots = paint_order(&tree, shape_ids);
+            let mut moved = Vec::with_capacity(roots.len());
+            for root in &roots {
+                let rect = self
+                    .effective_geometry(&txn, slide_id, &shape_entry(&txn, root)?)?
+                    .rect;
+                let (x, y) = (rect.x + dx, rect.y + dy);
+                validate_coordinate(x)?;
+                validate_coordinate(y)?;
+                moved.push((x, y));
+            }
+            (tree, roots, moved)
+        };
         let (shapes, stories) = {
             let txn = self.doc.transact();
             (required_map(&txn, SHAPES)?, required_map(&txn, STORIES)?)
         };
-        let mut plan: Vec<(String, String)> = Vec::new();
-        {
-            let txn = self.doc.transact();
-            let mut stack: Vec<String> = roots.iter().rev().cloned().collect();
-            while let Some(id) = stack.pop() {
-                plan.push((id.clone(), self.next_id("shape")));
-                let shape = shape_entry(&txn, &id)?;
-                for child in map_string_array(&shape, &txn, "children")?
-                    .into_iter()
-                    .rev()
-                {
-                    if tree.parents.contains_key(&child) {
-                        stack.push(child);
-                    }
-                }
-            }
-        }
+        let plan: Vec<(String, String)> = roots
+            .iter()
+            .flat_map(|root| tree.subtree(root))
+            .map(|id| (id, self.next_id("shape")))
+            .collect();
         let renamed: HashMap<&str, &str> = plan
             .iter()
             .map(|(old, new)| (old.as_str(), new.as_str()))
@@ -815,7 +843,8 @@ impl DeckSession {
                 let source = shape_entry(&txn, old_id)?;
                 let mut shape = source.as_prelim(&txn);
                 shape.insert("id".into(), new_id.clone().into());
-                let children: Vec<String> = map_string_array(&source, &txn, "children")?
+                let children: Vec<String> = tree
+                    .children(old_id)
                     .iter()
                     .filter_map(|id| renamed.get(id.as_str()).map(|id| (*id).to_owned()))
                     .collect();
@@ -887,26 +916,63 @@ impl DeckSession {
         let slide = slide_ref(&txn, slide_id)?;
         let order = slide_shape_order(&slide, &txn)?;
         let mut created = Vec::with_capacity(roots.len());
-        for root in &roots {
+        for (root, (x, y)) in roots.iter().zip(moved) {
             let new_id = renamed[root.as_str()].to_owned();
             let shape = shape_entry(&txn, &new_id)?;
             self.materialize_inherited(&mut txn, slide_id, &shape)?;
-            let rect = shape_rect(&shape, &txn)?;
-            let moved = ShapeRect {
-                x: rect.x + dx,
-                y: rect.y + dy,
-                ..rect
-            };
-            validate_coordinate(moved.x)?;
-            validate_coordinate(moved.y)?;
-            shape.insert(&mut txn, "x", moved.x as f64);
-            shape.insert(&mut txn, "y", moved.y as f64);
+            shape.insert(&mut txn, "x", x as f64);
+            shape.insert(&mut txn, "y", y as f64);
             order.push_back(&mut txn, new_id.as_str());
             created.push(new_id);
         }
         Ok(ShapesReceipt {
             slide_id: slide_id.to_owned(),
             shape_ids: created,
+        })
+    }
+
+    /// Moves top-level shapes in their slide's paint order as one change.
+    pub fn reorder_shapes(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_ids: &[String],
+        order: ZOrder,
+    ) -> EditResult<ShapesReceipt> {
+        let tree = slide_tree(&self.doc.transact(), slide_id)?;
+        require_top_level(&tree, shape_ids)?;
+        let moved: HashSet<&str> = shape_ids.iter().map(String::as_str).collect();
+        let next = reordered(&tree.top, &moved, order);
+        if next == tree.top {
+            return Ok(ShapesReceipt {
+                slide_id: slide_id.to_owned(),
+                shape_ids: Vec::new(),
+            });
+        }
+        let mut txn = self.transact_for(context);
+        let slide = slide_ref(&txn, slide_id)?;
+        let order = slide_shape_order(&slide, &txn)?;
+        let live: HashSet<&str> = tree.top.iter().map(String::as_str).collect();
+        let mut seen = HashSet::new();
+        let stale: Vec<u32> = string_array_ref(&order, &txn)
+            .iter()
+            .enumerate()
+            .filter(|(_, id)| {
+                moved.contains(id.as_str()) || !live.contains(id.as_str()) || !seen.insert(*id)
+            })
+            .map(|(index, _)| index as u32)
+            .collect();
+        for index in stale.into_iter().rev() {
+            order.remove(&mut txn, index);
+        }
+        for (index, id) in next.iter().enumerate() {
+            if moved.contains(id.as_str()) {
+                order.insert(&mut txn, index as u32, id.as_str());
+            }
+        }
+        Ok(ShapesReceipt {
+            slide_id: slide_id.to_owned(),
+            shape_ids: paint_order(&tree, shape_ids),
         })
     }
 
@@ -981,4 +1047,105 @@ impl DeckSession {
 
 fn to_json<T: serde::Serialize>(value: &T) -> EditResult<String> {
     serde_json::to_string(value).map_err(|error| EditError::Json(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where the point `(u, v)` of a shape's own box lands, its flips and turn applied.
+    fn own_point(
+        geometry: &ShapeGeometry,
+        scale: (f64, f64),
+        origin: (f64, f64),
+        u: f64,
+        v: f64,
+    ) -> (f64, f64) {
+        let rect = geometry.rect;
+        let (width, height) = (rect.width as f64 * scale.0, rect.height as f64 * scale.1);
+        let center = (
+            origin.0 + (rect.x as f64 + rect.width as f64 / 2.0) * scale.0,
+            origin.1 + (rect.y as f64 + rect.height as f64 / 2.0) * scale.1,
+        );
+        let mut local = ((u - 0.5) * width, (v - 0.5) * height);
+        if geometry.flip_h {
+            local.0 = -local.0;
+        }
+        if geometry.flip_v {
+            local.1 = -local.1;
+        }
+        let (sin, cos) = geometry.rotation_deg.to_radians().sin_cos();
+        (
+            center.0 + local.0 * cos - local.1 * sin,
+            center.1 + local.0 * sin + local.1 * cos,
+        )
+    }
+
+    #[test]
+    fn lifting_a_child_keeps_every_point_of_it_where_the_group_draws_it() {
+        let child_rect = ShapeRect {
+            x: 1_000,
+            y: 2_000,
+            width: 40_000,
+            height: 20_000,
+        };
+        let child = ShapeGeometry {
+            rect: ShapeRect {
+                x: 11_000,
+                y: 5_000,
+                width: 9_000,
+                height: 3_000,
+            },
+            rotation_deg: 33.0,
+            flip_h: true,
+            ..ShapeGeometry::default()
+        };
+        for (flip_h, flip_v) in [(false, false), (true, false), (false, true), (true, true)] {
+            let group = ShapeGeometry {
+                rect: ShapeRect {
+                    x: 500_000,
+                    y: 300_000,
+                    width: 120_000,
+                    height: 10_000,
+                },
+                rotation_deg: 71.0,
+                flip_h,
+                flip_v,
+                aspect_ratio_locked: false,
+            };
+            let scale = (
+                group.rect.width as f64 / child_rect.width as f64,
+                group.rect.height as f64 / child_rect.height as f64,
+            );
+            let origin = (
+                group.rect.x as f64 - child_rect.x as f64 * scale.0,
+                group.rect.y as f64 - child_rect.y as f64 * scale.1,
+            );
+            let lifted = lift_geometry(&group, child_rect, &child);
+            let center = (
+                group.rect.x as f64 + group.rect.width as f64 / 2.0,
+                group.rect.y as f64 + group.rect.height as f64 / 2.0,
+            );
+            for (u, v) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (0.3, 0.8)] {
+                let inside = own_point(&child, scale, origin, u, v);
+                let mut offset = (inside.0 - center.0, inside.1 - center.1);
+                if group.flip_h {
+                    offset.0 = -offset.0;
+                }
+                if group.flip_v {
+                    offset.1 = -offset.1;
+                }
+                let (sin, cos) = group.rotation_deg.to_radians().sin_cos();
+                let drawn = (
+                    center.0 + offset.0 * cos - offset.1 * sin,
+                    center.1 + offset.0 * sin + offset.1 * cos,
+                );
+                let free = own_point(&lifted, (1.0, 1.0), (0.0, 0.0), u, v);
+                assert!(
+                    (drawn.0 - free.0).abs() <= 1.5 && (drawn.1 - free.1).abs() <= 1.5,
+                    "flips {flip_h} {flip_v}, point {u} {v}: {drawn:?} != {free:?}"
+                );
+            }
+        }
+    }
 }

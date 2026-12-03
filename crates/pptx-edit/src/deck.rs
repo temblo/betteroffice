@@ -545,18 +545,20 @@ impl DeckSession {
                 "layout belongs to another master".into(),
             ));
         }
-        let mut source_shapes = ShapeEntries::default();
-        if !mapping.is_empty() {
-            let shapes = required_map(&txn, SHAPES)?;
-            for id in live_shape_order(&slide_shape_order(&slide, &txn)?, &txn)? {
-                collect_shape_entries(&shapes, &txn, &id, &mut HashSet::new(), &mut source_shapes)?;
-            }
-        }
+        let tree = if mapping.is_empty() {
+            ShapeTree::default()
+        } else {
+            shape_tree(
+                &required_map(&txn, SHAPES)?,
+                &txn,
+                &slide_shape_order(&slide, &txn)?,
+            )?
+        };
         let mut used_targets = HashSet::new();
         let mut used_shapes = HashSet::new();
         let mut changes = Vec::new();
         for (shape_id, target_id) in mapping {
-            if !source_shapes.seen_shape_ids.contains(shape_id) {
+            if !tree.contains(shape_id) {
                 return Err(EditError::ShapeNotFound(shape_id.to_owned()));
             }
             let shape = shape_ref(&txn, shape_id)?;
@@ -615,11 +617,9 @@ impl DeckSession {
                 "notes".into(),
                 slide_notes(&source, &txn, &self.package).into(),
             );
-            let roots = live_shape_order(&slide_shape_order(&source, &txn)?, &txn)?;
-            let mut entries = ShapeEntries::default();
-            for id in &roots {
-                collect_shape_entries(&shapes, &txn, id, &mut HashSet::new(), &mut entries)?;
-            }
+            let tree = shape_tree(&shapes, &txn, &slide_shape_order(&source, &txn)?)?;
+            let roots = tree.top.clone();
+            let entries: Vec<String> = roots.iter().flat_map(|id| tree.subtree(id)).collect();
             let new_id = self.next_slide_id(&slides, &txn);
             let rename = |id: &str| -> String {
                 if let Some(tail) = id.strip_prefix(slide_id) {
@@ -629,12 +629,12 @@ impl DeckSession {
                 }
             };
             let mut copies = Vec::new();
-            for id in entries.shape_ids {
+            for id in entries {
                 let source_shape = shape_ref(&txn, &id)?;
                 let mut shape = source_shape.as_prelim(&txn);
                 let new_shape_id = rename(&id);
                 shape.insert("id".into(), new_shape_id.clone().into());
-                let children = map_string_array(&source_shape, &txn, "children")?;
+                let children = tree.children(&id);
                 shape.insert(
                     "children".into(),
                     string_array(&children.iter().map(|id| rename(id)).collect::<Vec<_>>()).into(),
@@ -779,9 +779,12 @@ impl DeckSession {
         let order = required_order(&txn)?;
         let index = live_slide_index(&txn, slide_id)?;
         let slide = slide_ref(&txn, slide_id)?;
-        let shape_order = slide_shape_order(&slide, &txn)?;
-        let shape_ids = live_shape_order(&shape_order, &txn)?;
-        tombstone_shapes(&mut txn, &shape_ids)?;
+        let tree = shape_tree(
+            &required_map(&txn, SHAPES)?,
+            &txn,
+            &slide_shape_order(&slide, &txn)?,
+        )?;
+        tombstone_shapes(&mut txn, &tree, &tree.top)?;
         remove_slide_entries(&order, &mut txn, slide_id);
         slide.remove(&mut txn, "id");
         Ok(SlideReceipt {
@@ -1070,7 +1073,7 @@ impl DeckSession {
     ) -> EditResult<ShapeFillReceipt> {
         let fill = shape_fill(color)?;
         let mut txn = self.transact_for(context);
-        require_shape_membership(&txn, slide_id, shape_id)?;
+        require_slide_shape(&txn, slide_id, shape_id)?;
         let shape = shape_ref(&txn, shape_id)?;
         require_shape_kind(&shape, &txn)?;
         let before = optional_json::<ShapeFill, _>(&shape, &txn, "fillJson")?
@@ -1094,7 +1097,7 @@ impl DeckSession {
     ) -> EditResult<ShapeStrokeReceipt> {
         stroked_outline(None, stroke)?;
         let mut txn = self.transact_for(context);
-        require_shape_membership(&txn, slide_id, shape_id)?;
+        require_slide_shape(&txn, slide_id, shape_id)?;
         let shape = shape_ref(&txn, shape_id)?;
         require_shape_kind(&shape, &txn)?;
         let existing = optional_json::<ShapeOutline, _>(&shape, &txn, "outlineJson")?;
@@ -1118,7 +1121,7 @@ impl DeckSession {
     ) -> EditResult<ShapeAdjustReceipt> {
         validate_adjustments(adjustments)?;
         let mut txn = self.transact_for(context);
-        require_shape_membership(&txn, slide_id, shape_id)?;
+        require_slide_shape(&txn, slide_id, shape_id)?;
         let shape = shape_ref(&txn, shape_id)?;
         require_shape_kind(&shape, &txn)?;
         let geometry = required_string(&shape, &txn, "geometry")?;
@@ -1160,12 +1163,13 @@ impl DeckSession {
         let mut txn = self.transact_for(context);
         let slide = slide_ref(&txn, slide_id)?;
         let order = slide_shape_order(&slide, &txn)?;
-        let ids = live_shape_order(&order, &txn)?;
+        let tree = shape_tree(&required_map(&txn, SHAPES)?, &txn, &order)?;
         let index =
-            ids.iter()
+            tree.top
+                .iter()
                 .position(|id| id == shape_id)
                 .ok_or_else(|| EditError::ShapeNotFound(shape_id.to_owned()))? as u32;
-        tombstone_shapes(&mut txn, &[shape_id.to_owned()])?;
+        tombstone_shapes(&mut txn, &tree, &[shape_id.to_owned()])?;
         for (index, id) in string_array_ref(&order, &txn).iter().enumerate().rev() {
             if id == shape_id {
                 order.remove(&mut txn, index as u32);
@@ -1346,18 +1350,18 @@ impl DeckSession {
         })
     }
 
-    /// Gives a placeholder without an extent the whole inherited transform, or,
-    /// beside a partial transform of its own, just the layout's extent, so a
-    /// geometry edit never leaves a zero extent behind.
-    pub(crate) fn materialize_inherited(
+    /// The geometry a placeholder without an extent takes from what it inherits: the whole
+    /// inherited transform, or, beside a partial transform of its own, just the layout's
+    /// extent. Other shapes keep their own.
+    pub(crate) fn effective_geometry<T: ReadTxn>(
         &self,
-        txn: &mut TransactionMut<'_>,
+        txn: &T,
         slide_id: &str,
         shape: &MapRef,
-    ) -> EditResult<()> {
-        let rect = shape_rect(shape, txn)?;
-        if rect.width > 0 && rect.height > 0 {
-            return Ok(());
+    ) -> EditResult<crate::ShapeGeometry> {
+        let mut geometry = crate::arrange::live_geometry(shape, txn)?;
+        if geometry.rect.width > 0 && geometry.rect.height > 0 {
+            return Ok(geometry);
         }
         let placeholder: Option<Placeholder> = optional_json(shape, txn, "placeholderJson")?;
         let source_id = required_u32(shape, txn, "sourceId")?;
@@ -1370,19 +1374,56 @@ impl DeckSession {
             layout_part_path.as_deref(),
         );
         if let Some(transform) = inherited_transform(&context, source_id, placeholder.as_ref()) {
-            shape.insert(txn, "x", transform.x as f64);
-            shape.insert(txn, "y", transform.y as f64);
-            shape.insert(txn, "width", transform.width as f64);
-            shape.insert(txn, "height", transform.height as f64);
-            shape.insert(txn, "rotationDeg", transform.rotation_deg);
-            shape.insert(txn, "flipH", transform.flip_h);
-            shape.insert(txn, "flipV", transform.flip_v);
+            geometry.rect = ShapeRect {
+                x: transform.x,
+                y: transform.y,
+                width: transform.width,
+                height: transform.height,
+            };
+            geometry.rotation_deg = transform.rotation_deg;
+            geometry.flip_h = transform.flip_h;
+            geometry.flip_v = transform.flip_v;
         } else if let Some(transform) = placeholder
             .as_ref()
             .and_then(|placeholder| layout_transform(&context, placeholder))
         {
-            shape.insert(txn, "width", transform.width as f64);
-            shape.insert(txn, "height", transform.height as f64);
+            geometry.rect.width = transform.width;
+            geometry.rect.height = transform.height;
+        }
+        Ok(geometry)
+    }
+
+    /// Writes [`Self::effective_geometry`] onto the shape, so a geometry edit never leaves a
+    /// zero extent behind.
+    pub(crate) fn materialize_inherited(
+        &self,
+        txn: &mut TransactionMut<'_>,
+        slide_id: &str,
+        shape: &MapRef,
+    ) -> EditResult<()> {
+        let rect = shape_rect(shape, txn)?;
+        if rect.width > 0 && rect.height > 0 {
+            return Ok(());
+        }
+        let inherited = self.effective_geometry(txn, slide_id, shape)?;
+        if inherited.rect == rect {
+            return Ok(());
+        }
+        let full = inherited.rect.x != rect.x
+            || inherited.rect.y != rect.y
+            || inherited.rotation_deg != map_number(shape, txn, "rotationDeg").unwrap_or_default()
+            || inherited.flip_h != map_bool(shape, txn, "flipH").unwrap_or_default()
+            || inherited.flip_v != map_bool(shape, txn, "flipV").unwrap_or_default();
+        if full {
+            shape.insert(txn, "x", inherited.rect.x as f64);
+            shape.insert(txn, "y", inherited.rect.y as f64);
+        }
+        shape.insert(txn, "width", inherited.rect.width as f64);
+        shape.insert(txn, "height", inherited.rect.height as f64);
+        if full {
+            shape.insert(txn, "rotationDeg", inherited.rotation_deg);
+            shape.insert(txn, "flipH", inherited.flip_h);
+            shape.insert(txn, "flipV", inherited.flip_v);
         }
         Ok(())
     }
@@ -2548,6 +2589,110 @@ fn package_from_meta<T: ReadTxn>(meta: &MapRef, txn: &T) -> EditResult<PptxPacka
     serde_json::from_slice(&bytes).map_err(|error| EditError::InvalidState(error.to_string()))
 }
 
+/// The shapes a slide draws as one tree: its order's live shapes, then each group's live
+/// children in paint order. A shape listed in several places belongs to the first of them, the
+/// slide's order before any group, and a group whose children all went elsewhere is left out,
+/// so every replica reads the same tree from the same state.
+#[derive(Default)]
+pub(crate) struct ShapeTree {
+    pub top: Vec<String>,
+    pub children: HashMap<String, Vec<String>>,
+    pub parents: HashMap<String, Option<String>>,
+}
+
+impl ShapeTree {
+    pub(crate) fn children(&self, shape_id: &str) -> &[String] {
+        self.children.get(shape_id).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn contains(&self, shape_id: &str) -> bool {
+        self.parents.contains_key(shape_id)
+    }
+
+    /// `shape_id` and every shape below it, parents first.
+    pub(crate) fn subtree(&self, shape_id: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut stack = vec![shape_id.to_owned()];
+        while let Some(id) = stack.pop() {
+            stack.extend(self.children(&id).iter().rev().cloned());
+            out.push(id);
+        }
+        out
+    }
+}
+
+pub(crate) fn shape_tree<T: ReadTxn>(
+    shapes: &MapRef,
+    txn: &T,
+    order: &ArrayRef,
+) -> EditResult<ShapeTree> {
+    let top = live_shape_order(order, txn)?;
+    let mut claimed: HashSet<String> = top.iter().cloned().collect();
+    let mut children: HashMap<String, Vec<String>> = HashMap::new();
+    let mut listed = HashSet::new();
+    let mut visited = Vec::new();
+    let mut stack: Vec<(String, usize)> = top.iter().rev().map(|id| (id.clone(), 0)).collect();
+    while let Some((id, depth)) = stack.pop() {
+        if depth >= MAX_SHAPE_DEPTH {
+            return Err(EditError::InvalidState(format!(
+                "shape nesting exceeds {MAX_SHAPE_DEPTH} levels"
+            )));
+        }
+        let Some(shape) = live_entry(shapes, txn, &id) else {
+            continue;
+        };
+        let raw = map_string_array(&shape, txn, "children")?;
+        if !raw.is_empty() {
+            listed.insert(id.clone());
+        }
+        let own: Vec<String> = raw
+            .into_iter()
+            .filter(|child| {
+                live_entry(shapes, txn, child).is_some() && claimed.insert(child.clone())
+            })
+            .collect();
+        stack.extend(own.iter().rev().map(|child| (child.clone(), depth + 1)));
+        children.insert(id.clone(), own);
+        visited.push(id);
+    }
+    let mut emptied = HashSet::new();
+    for id in visited.iter().rev() {
+        let own = children.entry(id.clone()).or_default();
+        own.retain(|child| !emptied.contains(child));
+        if own.is_empty() && listed.contains(id) {
+            emptied.insert(id.clone());
+        }
+    }
+    let top: Vec<String> = top
+        .into_iter()
+        .filter(|id| !emptied.contains(id) && children.contains_key(id))
+        .collect();
+    let mut parents = HashMap::new();
+    let mut stack: Vec<(String, Option<String>)> =
+        top.iter().map(|id| (id.clone(), None)).collect();
+    while let Some((id, parent)) = stack.pop() {
+        for child in children.get(&id).into_iter().flatten() {
+            stack.push((child.clone(), Some(id.clone())));
+        }
+        parents.insert(id, parent);
+    }
+    children.retain(|id, _| parents.contains_key(id));
+    Ok(ShapeTree {
+        top,
+        children,
+        parents,
+    })
+}
+
+pub(crate) fn slide_shape_tree<T: ReadTxn>(txn: &T, slide_id: &str) -> EditResult<ShapeTree> {
+    let slide = slide_ref(txn, slide_id)?;
+    shape_tree(
+        &required_map(txn, SHAPES)?,
+        txn,
+        &slide_shape_order(&slide, txn)?,
+    )
+}
+
 pub(crate) fn live_shape_order<T: ReadTxn>(order: &ArrayRef, txn: &T) -> EditResult<Vec<String>> {
     let shapes = required_map(txn, SHAPES)?;
     let mut seen = HashSet::new();
@@ -2571,7 +2716,7 @@ fn snapshot_slide<T: ReadTxn>(
 ) -> EditResult<SlideSnapshot> {
     let SlideParts {
         mut snapshot,
-        shape_ids,
+        tree,
         theme,
     } = slide_parts(slides, package, txn, slide_id)?;
     let slide = slide_ref(txn, slide_id)?;
@@ -2583,13 +2728,13 @@ fn snapshot_slide<T: ReadTxn>(
         snapshot.layout_part_path.as_deref(),
     );
     let source_nodes = context.source_nodes_by_id();
-    for shape_id in shape_ids {
+    for shape_id in &tree.top {
         snapshot.shapes.push(snapshot_shape(
             shapes,
             stories,
             txn,
-            &shape_id,
-            &mut HashSet::new(),
+            shape_id,
+            &tree,
             Some(&theme),
             &source_nodes,
         )?);
@@ -2598,10 +2743,10 @@ fn snapshot_slide<T: ReadTxn>(
     Ok(snapshot)
 }
 
-/// A slide's own fields, without its notes or shapes, and the ids of its live top-level shapes.
+/// A slide's own fields, without its notes or shapes, and the tree its live shapes form.
 pub(crate) struct SlideParts {
     pub snapshot: SlideSnapshot,
-    pub shape_ids: Vec<String>,
+    pub tree: ShapeTree,
     pub theme: Theme,
 }
 
@@ -2622,7 +2767,7 @@ pub(crate) fn slide_parts<T: ReadTxn>(
     );
     let shape_order = slide_shape_order(&slide, txn)?;
     Ok(SlideParts {
-        shape_ids: live_shape_order(&shape_order, txn)?,
+        tree: shape_tree(&required_map(txn, SHAPES)?, txn, &shape_order)?,
         snapshot: SlideSnapshot {
             header_footer: None,
             title: None,
@@ -2942,24 +3087,14 @@ pub(crate) fn snapshot_shape<T: ReadTxn>(
     stories: &MapRef,
     txn: &T,
     shape_id: &str,
-    visiting: &mut HashSet<String>,
+    tree: &ShapeTree,
     theme: Option<&Theme>,
     source_nodes: &HashMap<u32, &ShapeNode>,
 ) -> EditResult<ShapeSnapshot> {
-    if visiting.len() >= MAX_SHAPE_DEPTH {
-        return Err(EditError::InvalidState(format!(
-            "shape nesting exceeds {MAX_SHAPE_DEPTH} levels"
-        )));
-    }
-    if !visiting.insert(shape_id.to_owned()) {
-        return Err(EditError::InvalidState(format!(
-            "shape cycle at {shape_id}"
-        )));
-    }
     let ShapeParts {
         mut snapshot,
         story_ids,
-        child_ids,
+        ..
     } = shape_parts(shapes, txn, shape_id, theme)?;
     let source = source_nodes.get(&snapshot.source_id).copied();
     if snapshot.kind == ShapeKind::Group
@@ -2981,18 +3116,17 @@ pub(crate) fn snapshot_shape<T: ReadTxn>(
             .text_stories
             .push(snapshot_story(&story, txn, &story_id)?);
     }
-    for child_id in child_ids {
+    for child_id in tree.children(shape_id) {
         snapshot.children.push(snapshot_shape(
             shapes,
             stories,
             txn,
-            &child_id,
-            visiting,
+            child_id,
+            tree,
             theme,
             source_nodes,
         )?);
     }
-    visiting.remove(shape_id);
     let shape = shape_ref(txn, shape_id)?;
     snapshot.graphic = optional_json(&shape, txn, "graphicJson")?;
     snapshot.pending_media = match (
@@ -3032,11 +3166,10 @@ fn shape_body_properties(
 }
 
 /// A shape's own fields, without its stories, children, graphic payload or unsaved image data,
-/// and the ids of its stories and children.
+/// and the ids of its stories.
 pub(crate) struct ShapeParts {
     pub snapshot: ShapeSnapshot,
     pub story_ids: Vec<String>,
-    pub child_ids: Vec<String>,
 }
 
 pub(crate) fn shape_parts<T: ReadTxn>(
@@ -3048,7 +3181,6 @@ pub(crate) fn shape_parts<T: ReadTxn>(
     let shape = live_entry(shapes, txn, shape_id)
         .ok_or_else(|| EditError::InvalidState(format!("missing shape {shape_id}")))?;
     let story_ids = map_string_array(&shape, txn, "textStories")?;
-    let child_ids = map_string_array(&shape, txn, "children")?;
     let fill: Option<ShapeFill> = optional_json(&shape, txn, "fillJson")?;
     let outline: Option<ShapeOutline> = optional_json(&shape, txn, "outlineJson")?;
     let resolved_fill_color = fill
@@ -3105,7 +3237,6 @@ pub(crate) fn shape_parts<T: ReadTxn>(
     Ok(ShapeParts {
         snapshot,
         story_ids,
-        child_ids,
     })
 }
 
@@ -3507,6 +3638,19 @@ pub(crate) fn slide_shape_order<T: ReadTxn>(slide: &MapRef, txn: &T) -> EditResu
         .ok_or_else(|| EditError::InvalidState("slide has no shape order".to_owned()))
 }
 
+/// Refuses a shape the slide does not draw, at its top or inside a group.
+pub(crate) fn require_slide_shape<T: ReadTxn>(
+    txn: &T,
+    slide_id: &str,
+    shape_id: &str,
+) -> EditResult<()> {
+    if slide_shape_tree(txn, slide_id)?.contains(shape_id) {
+        Ok(())
+    } else {
+        Err(EditError::ShapeNotFound(shape_id.to_owned()))
+    }
+}
+
 pub(crate) fn require_shape_membership<T: ReadTxn>(
     txn: &T,
     slide_id: &str,
@@ -3523,56 +3667,17 @@ pub(crate) fn require_shape_membership<T: ReadTxn>(
 
 pub(crate) fn tombstone_shapes(
     txn: &mut TransactionMut<'_>,
+    tree: &ShapeTree,
     root_shape_ids: &[String],
 ) -> EditResult<()> {
-    let shapes = required_map(txn, SHAPES)?;
-    let mut entries = ShapeEntries::default();
-    for shape_id in root_shape_ids {
-        collect_shape_entries(&shapes, txn, shape_id, &mut HashSet::new(), &mut entries)?;
+    let mut seen = HashSet::new();
+    for root in root_shape_ids {
+        for shape_id in tree.subtree(root) {
+            if seen.insert(shape_id.clone()) {
+                shape_ref(txn, &shape_id)?.remove(txn, "id");
+            }
+        }
     }
-    for shape_id in entries.shape_ids {
-        shape_ref(txn, &shape_id)?.remove(txn, "id");
-    }
-    Ok(())
-}
-
-#[derive(Default)]
-pub(crate) struct ShapeEntries {
-    pub(crate) shape_ids: Vec<String>,
-    seen_shape_ids: HashSet<String>,
-}
-
-pub(crate) fn collect_shape_entries<T: ReadTxn>(
-    shapes: &MapRef,
-    txn: &T,
-    shape_id: &str,
-    visiting: &mut HashSet<String>,
-    entries: &mut ShapeEntries,
-) -> EditResult<()> {
-    if visiting.len() >= MAX_SHAPE_DEPTH {
-        return Err(EditError::InvalidState(format!(
-            "shape nesting exceeds {MAX_SHAPE_DEPTH} levels"
-        )));
-    }
-    if !visiting.insert(shape_id.to_owned()) {
-        return Err(EditError::InvalidState(format!(
-            "shape cycle at {shape_id}"
-        )));
-    }
-    if entries.seen_shape_ids.contains(shape_id) {
-        visiting.remove(shape_id);
-        return Ok(());
-    }
-    let shape = shapes
-        .get(txn, shape_id)
-        .and_then(|value| value.cast::<MapRef>().ok())
-        .ok_or_else(|| EditError::ShapeNotFound(shape_id.to_owned()))?;
-    for child_id in map_string_array(&shape, txn, "children")? {
-        collect_shape_entries(shapes, txn, &child_id, visiting, entries)?;
-    }
-    visiting.remove(shape_id);
-    entries.seen_shape_ids.insert(shape_id.to_owned());
-    entries.shape_ids.push(shape_id.to_owned());
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use pptx_edit::{DeckSession, EditCtx, ShapeRect, TextStyle};
+use pptx_edit::{ArrangeMode, DeckSession, EditCtx, ShapeRect, TextStyle};
 
 const FIXTURE: &[u8] = include_bytes!("../../pptx-parse/tests/fixtures/style-matrix-deck.pptx");
 
@@ -238,4 +238,31 @@ fn undoing_a_first_geometry_edit_returns_the_placeholder_to_inheriting() {
     let saved = session.save().unwrap();
     let slide = String::from_utf8(parts(&saved)["ppt/slides/slide2.xml"].clone()).unwrap();
     assert_eq!(slide.matches("<a:xfrm").count(), 1);
+}
+
+#[test]
+fn a_refused_arrangement_leaves_an_inherited_placeholder_without_a_transform() {
+    let session = DeckSession::open(FIXTURE, 920).unwrap();
+    let before = session.snapshot().unwrap();
+    let slide = &before.slides[1];
+    assert_eq!(slide.shapes[0].width, 0);
+    let ids: Vec<String> = slide
+        .shapes
+        .iter()
+        .take(2)
+        .map(|shape| shape.id.clone())
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert!(
+        session
+            .arrange_shapes(
+                &context(),
+                &slide.id,
+                &ids,
+                ArrangeMode::DistributeVertically,
+                None,
+            )
+            .is_err()
+    );
+    assert_eq!(session.snapshot().unwrap(), before);
 }
