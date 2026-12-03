@@ -593,7 +593,7 @@ const styles: Record<string, CSSProperties> = {
   compactLayout: { display: 'grid', flex: 1, minHeight: 0, gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr) auto' },
   workspaceRow: { display: 'flex', gridRow: 1, minWidth: 0, minHeight: 0 },
   contents: { display: 'contents' },
-  stage: { position: 'relative', display: 'flex', flex: 1, minWidth: 0, minHeight: 0, overflow: 'auto', background: '#e2e8f0', touchAction: 'none' },
+  stage: { position: 'relative', display: 'flex', flex: 1, minWidth: 0, minHeight: 0, overflow: 'auto', background: 'var(--bo-stage-background, #e2e8f0)', touchAction: 'none' },
   slideFrame: { position: 'relative', flex: '0 0 auto', margin: 'auto' },
   canvas: { display: 'block', touchAction: 'none' },
   slideCanvas: { display: 'block', background: '#ffffff', boxShadow: '0 8px 32px rgba(27, 39, 61, 0.2)', touchAction: 'none' },
