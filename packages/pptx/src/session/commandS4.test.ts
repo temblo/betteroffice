@@ -459,3 +459,69 @@ test('slide_changing_invocations_drop_the_previous_slides_selection', async () =
     expect(deleted.selection).toBeNull();
   } finally { await session.dispose(); }
 });
+
+test('slide_groups_move_duplicate_and_delete_as_one_change_and_one_undo_step', async () => {
+  const session = await open();
+  try {
+    const [first, second] = session.stories as [PptxStoryText, PptxStoryText];
+    let state: PresentationCommandAck = session.state;
+    let seq = 0;
+    const invoke = async (method: string, args: unknown[]) => {
+      state = await session.command(state, ++seq, { kind: 'invoke', payload: { ...input, method, args } });
+      return state;
+    };
+    const third = ((await invoke('insertSlide', [2])).mutationResult as { slideId: string }).slideId;
+    const fourth = ((await invoke('insertSlide', [3])).mutationResult as { slideId: string }).slideId;
+    const deck = [first.slideId, second.slideId, third, fourth];
+    expect(state.slides?.map((slide) => slide.id)).toEqual(deck);
+
+    for (const [method, args] of [['moveSlides', [[fourth, second.slideId], 3]], ['moveSlides', [[fourth], -1]],
+      ['moveSlides', [[fourth, fourth], 0]], ['moveSlides', [[], 0]], ['moveSlides', [['missing'], 0]],
+      ['moveSlides', [[fourth]]], ['deleteSlides', [[second.slideId], 1]], ['duplicateSlides', [second.slideId]]] as const) {
+      const version = state.version;
+      expect((await invoke(method, [...args])).outcomes[0]).toMatchObject({ status: 'refused', reason: 'invalid-payload' });
+      expect(state.version).toBe(version);
+    }
+
+    const moved = await invoke('moveSlides', [[fourth, second.slideId], 0]);
+    expect(moved.outcomes[0]).toMatchObject({ status: 'applied', committed: true });
+    expect(moved.slides?.map((slide) => slide.id)).toEqual([second.slideId, fourth, first.slideId, third]);
+    expect(moved.updates?.length).toBeGreaterThan(0);
+    const unmoved = await session.command(state, ++seq, { kind: 'undo', payload: input });
+    state = unmoved;
+    expect(unmoved.slides?.map((slide) => slide.id)).toEqual(deck);
+    expect(unmoved.editState.canUndo).toBe(true);
+
+    const duplicated = await invoke('duplicateSlides', [[third, first.slideId]]);
+    const copies = (duplicated.mutationResult as { slideId: string }[]).map((receipt) => receipt.slideId);
+    expect(copies).toHaveLength(2);
+    expect(duplicated.slides?.map((slide) => slide.id)).toEqual([first.slideId, second.slideId, third, ...copies, fourth]);
+    expect(duplicated.activeSlideId).toBe(copies[0]!);
+    state = await session.command(state, ++seq, { kind: 'undo', payload: input });
+    expect(state.slides?.map((slide) => slide.id)).toEqual(deck);
+
+    const deleted = await invoke('deleteSlides', [[fourth, second.slideId]]);
+    expect(deleted.slides?.map((slide) => slide.id)).toEqual([first.slideId, third]);
+    state = await session.command(state, ++seq, { kind: 'undo', payload: input });
+    expect(state.slides?.map((slide) => slide.id)).toEqual(deck);
+  } finally { await session.dispose(); }
+});
+
+test('slide_groups_on_an_automatic_handle_are_one_undo_step', async () => {
+  await wasm.initWasm(await readFile(new URL('../wasm/generated/pptx_wasm_bg.wasm', import.meta.url)));
+  const handle = wasm.openPresentation(await deck());
+  try {
+    expect(handle.undoCaptureMode()).toBe('auto');
+    const ids = handle.snapshot().slides.map((slide) => slide.id);
+    expect(handle.deleteSlides([...ids].reverse()).map((receipt) => receipt.slideId)).toEqual(ids);
+    expect(handle.snapshot().slides).toHaveLength(0);
+    expect(handle.undoCaptureMode()).toBe('auto');
+    expect(handle.undo().applied).toBe(true);
+    expect(handle.snapshot().slides.map((slide) => slide.id)).toEqual(ids);
+    expect(handle.moveSlides([ids[1]!], 0)).toHaveLength(1);
+    expect(handle.moveSlides([ids[1]!], 0)).toEqual([]);
+    expect(() => handle.moveSlides([ids[0]!], 2)).toThrow(RangeError);
+    expect(() => handle.deleteSlides([ids[0]!, ids[0]!])).toThrow(RangeError);
+    expect(handle.snapshot().slides.map((slide) => slide.id)).toEqual([ids[1], ids[0]]);
+  } finally { handle.dispose(); }
+});

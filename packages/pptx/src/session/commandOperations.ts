@@ -210,6 +210,18 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
     }
     return () => handle.insertSlide(index, layout, options);
   }
+  if (method === 'moveSlides' || method === 'duplicateSlides' || method === 'deleteSlides') {
+    const [ids, index] = args as unknown[];
+    const live = new Set(snapshot.slides.map((slide) => slide.id));
+    if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length ||
+      ids.some((id) => typeof id !== 'string' || !live.has(id))) return null;
+    if (method === 'moveSlides') {
+      return args.length === 2 && Number.isSafeInteger(index) && (index as number) >= 0 &&
+        (index as number) <= live.size - ids.length ? () => handle.moveSlides(ids, index as number) : null;
+    }
+    if (args.length !== 1) return null;
+    return method === 'deleteSlides' ? () => handle.deleteSlides(ids) : () => handle.duplicateSlides(ids);
+  }
   const slide = snapshot.slides.find((slide) => slide.id === args[0]);
   if (!slide) return null;
   if (method === 'setSlideNotes') return text(args[1]) ? () => handle.setSlideNotes(slide.id, args[1]) : null;

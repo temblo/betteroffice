@@ -255,6 +255,15 @@ export interface PresentationHandle extends CollaborationReplica {
   duplicateSlide(slideId: string, toIndex: number): SlideReceipt;
   deleteSlide(slideId: string): SlideReceipt;
   moveSlide(slideId: string, toIndex: number): SlideReceipt;
+  /**
+   * Moves the slides as one block, in deck order, so the first lands at `toIndex` of the
+   * resulting deck. One undo step; receipts only for slides that moved.
+   */
+  moveSlides(slideIds: readonly string[], toIndex: number): SlideReceipt[];
+  /** Copies the slides, in deck order, right after the last of them. One undo step. */
+  duplicateSlides(slideIds: readonly string[]): SlideReceipt[];
+  /** Deletes the slides. One undo step. */
+  deleteSlides(slideIds: readonly string[]): SlideReceipt[];
   /** Sets a slide's speaker notes; empty text clears them. */
   setSlideNotes(slideId: string, text: string): void;
   setSlideLayout(slideId: string, layoutId: string, mapping?: Array<[string, string]>): void;
@@ -770,6 +779,29 @@ function openPresentationInternal(
   const jsonWasmCall = <T,>(operation: () => string, drainUpdates = false): T =>
     wasmCall(() => JSON.parse(operation()) as T, drainUpdates);
 
+  const selectedSlides = (slideIds: readonly string[]): { order: string[]; selected: string[] } => {
+    const order = presentationMetadata(handle).slides.map((slide) => slide.id);
+    if (!Array.isArray(slideIds) || slideIds.length === 0) throw new TypeError('Slide ids must be a non-empty array');
+    const wanted = new Set(slideIds);
+    if (wanted.size !== slideIds.length) throw new RangeError('Slide ids must be distinct');
+    const live = new Set(order);
+    const missing = slideIds.find((id) => !live.has(id));
+    if (missing !== undefined) throw new RangeError(`Unknown slide ${missing}`);
+    return { order, selected: order.filter((id) => wanted.has(id)) };
+  };
+
+  const slideGroup = <T,>(operation: () => T): T => wasmCall(() => {
+    if (handle.undoCaptureMode() !== 'auto') return operation();
+    handle.addUndoBoundary();
+    handle.setUndoCaptureMode('manual');
+    try {
+      return operation();
+    } finally {
+      handle.setUndoCaptureMode('auto');
+      handle.addUndoBoundary();
+    }
+  });
+
   const proposalMedia = (diff: ProposalDiffSlide): ProposalDiffSlide => {
     const media: NonNullable<ProposalDiffSlide['media']> = [];
     for (const assetId of frameAssetIds(diff.frame)) {
@@ -1101,6 +1133,34 @@ function openPresentationInternal(
         () => doc.moveSlideJson(JSON.stringify({ slideId, toIndex })),
         true
       );
+    },
+    moveSlides(slideIds, toIndex): SlideReceipt[] {
+      const { order, selected } = selectedSlides(slideIds);
+      const moving = new Set(selected);
+      const rest = order.filter((id) => !moving.has(id));
+      if (!Number.isSafeInteger(toIndex) || toIndex < 0 || toIndex > rest.length) {
+        throw new RangeError(`Slide index ${toIndex} is out of range`);
+      }
+      return slideGroup(() => {
+        const current = [...order];
+        return selected.flatMap((id, offset) => {
+          const previous = offset > 0 ? selected[offset - 1] : rest[toIndex - 1];
+          const from = current.indexOf(id);
+          current.splice(from, 1);
+          const to = previous === undefined ? 0 : current.indexOf(previous) + 1;
+          current.splice(to, 0, id);
+          return to === from ? [] : [handle.moveSlide(id, to)];
+        });
+      });
+    },
+    duplicateSlides(slideIds): SlideReceipt[] {
+      const { order, selected } = selectedSlides(slideIds);
+      const after = order.indexOf(selected[selected.length - 1]!) + 1;
+      return slideGroup(() => selected.map((id, offset) => handle.duplicateSlide(id, after + offset)));
+    },
+    deleteSlides(slideIds): SlideReceipt[] {
+      const { selected } = selectedSlides(slideIds);
+      return slideGroup(() => selected.map((id) => handle.deleteSlide(id)));
     },
     setSlideLayout(slideId, layoutId, mapping = []): void {
       const targets = mapping.map(([shape, target]) => {
