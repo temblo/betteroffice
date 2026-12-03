@@ -46,6 +46,8 @@ test('shift click, dragging several shapes, escape, marquee and select all', asy
   expect(value.api.view.getSnapshot().selection).toEqual({ kind: 'shapes', slideId: value.client.state.activeSlideId!,
     shapeIds: [right, left] });
   expect(value.view.getAllByTestId('pptx-shape-selection')).toHaveLength(2);
+  expect(parseFloat(value.view.getByTestId('pptx-selection-bounds').style.left)).toBe(Math.min(
+    ...value.view.getAllByTestId('pptx-shape-selection').map((outline) => parseFloat(outline.style.left))));
   const before = await shapes(value);
   await press(value, 320, 400, {}, { x: 370, y: 430 });
   await waitFor(async () => expect((await shapes(value))[1]!.x).toBe(before[1]!.x + 50 * EMU_PER_PIXEL));
@@ -87,11 +89,11 @@ test('commands group, turn, flip, ungroup, duplicate and delete the selection', 
   expect(selected(value)).toEqual([group.id]);
   await act(async () => { expect(await value.api.commands.execute('rotate', { by: 90 })).toMatchObject({ ok: true }); });
   await act(async () => { expect(await value.api.commands.execute('flip', { axis: 'horizontal' })).toMatchObject({ ok: true }); });
-  expect((await shapes(value))[1]).toMatchObject({ rotationDeg: 90, flipH: true });
-  expect(value.api.commands.getState('rotate').value).toBe(90);
+  expect((await shapes(value))[1]).toMatchObject({ rotationDeg: 270, flipH: true });
+  expect(value.api.commands.getState('rotate').value).toBe(270);
   await act(async () => { expect(await value.api.commands.execute('ungroup', null)).toMatchObject({ ok: true }); });
   expect(selected(value)).toEqual([left, right]);
-  expect((await shapes(value)).map((shape) => [shape.rotationDeg, shape.flipH])).toEqual([[0, false], [90, true], [90, true]]);
+  expect((await shapes(value)).map((shape) => [shape.rotationDeg, shape.flipH])).toEqual([[0, false], [270, true], [270, true]]);
   await act(async () => { expect(await value.api.commands.execute('align', { value: 'alignTop' })).toMatchObject({ ok: true }); });
   await act(async () => { expect(await value.api.commands.execute('duplicate', null)).toMatchObject({ ok: true }); });
   expect(await shapes(value)).toHaveLength(5);

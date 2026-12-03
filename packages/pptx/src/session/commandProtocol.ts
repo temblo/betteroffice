@@ -68,8 +68,18 @@ export interface PresentationCommandObjectSelection extends Omit<PresentationCom
   line?: boolean;
   /** The group holding the shape, when it is selected inside one. */
   parentId?: string | null;
+  /** How the groups above a shape inside one place its own coordinates on the slide. */
+  parentSpace?: PresentationCommandParentSpace;
   /** Every selected shape, this one first, when several are selected. */
   members?: PresentationCommandObjectMember[];
+}
+
+/** A group's space: `matrix` maps EMU in it to slide EMU, as `[a, b, c, d, e, f]` sends (x, y) to
+ * (a·x + c·y + e, b·x + d·y + f); its groups turn it by `rotationDeg` and mirror it when `mirrored`. */
+export interface PresentationCommandParentSpace {
+  matrix: [number, number, number, number, number, number];
+  rotationDeg: number;
+  mirrored: boolean;
 }
 
 /** One of several selected shapes. */
@@ -78,8 +88,10 @@ export interface PresentationCommandObjectMember {
   token: string;
   bounds: ShapeRect;
   rect: ShapeRect | null;
+  /** Moves with the selection: it has geometry and no selected group holds it. */
   canMove: boolean;
   rotationDeg?: number;
+  parentSpace?: PresentationCommandParentSpace;
 }
 
 export type PresentationCommandSelected = PresentationCommandSelection | PresentationCommandObjectSelection;
@@ -315,8 +327,14 @@ export interface PresentationCommandArrangedShape {
   lockAspect: boolean;
   group: boolean;
   topLevel: boolean;
-  /** Fill and outline apply: a preset shape at the top of the slide. */
+  /** Fill, outline and adjustments apply: a preset shape. */
   formattable: boolean;
+  geometry: string | null;
+  adjustments: Record<string, number>;
+  /** Moves with the selection: no selected group holds it. */
+  movable: boolean;
+  /** How the groups above a shape inside one place `rect` on the slide. */
+  parentSpace?: PresentationCommandParentSpace;
 }
 
 export interface PresentationCommandEditState {

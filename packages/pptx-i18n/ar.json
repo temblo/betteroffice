@@ -124,6 +124,7 @@
     "alignObjectsBottom": "محاذاة للأسفل",
     "distributeHorizontally": "توزيع أفقي",
     "distributeVertically": "توزيع عمودي",
+    "alignToSlide": "{label} (بالنسبة إلى الشريحة)",
     "group": "تجميع",
     "ungroup": "فك التجميع",
     "shapeGeometry": "الحجم والموضع",

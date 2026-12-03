@@ -430,7 +430,8 @@ function validArgs<K extends PptxCommandId>(id: K, args: PptxCommandArgs[K] | un
     case 'flip':
       return isRecord(value) && (value.axis === 'horizontal' || value.axis === 'vertical');
     case 'align':
-      return isRecord(value) && OBJECT_ALIGNMENTS.some((entry) => entry.value === value.value);
+      return isRecord(value) && OBJECT_ALIGNMENTS.some((entry) => entry.value === value.value) &&
+        (value.relative === undefined || value.relative === 'slide' || value.relative === 'selection');
     case 'shapeGeometry':
       return isRecord(value) && Object.entries(value).every(([key, entry]) => key === 'lockAspect'
         ? typeof entry === 'boolean'
@@ -524,7 +525,11 @@ function zOrderGate(
 ): Gate {
   const base = writeGate(env) ?? reviewGate(env) ?? (env.shape ? null : 'shape-required');
   if (base) return base;
-  if (env.shape?.arrangement?.topLevelIds.length === 0) return 'unsupported-selection';
+  const shapes = env.shape?.arrangement;
+  if (shapes && (shapes.topLevelIds.length === 0 || shapes.topLevelIds.length !== shapes.shapeIds.length)) {
+    return 'unsupported-selection';
+  }
+  if (shapes && shapes.shapeIds.length > 1) return null;
   if (!env.shape?.order) return base;
   const { index, count } = env.shape.order;
   const top = index >= count - 1;
@@ -542,12 +547,14 @@ function objectGate(env: PptxCommandEnvironment): Gate {
   return writeGate(env) ?? reviewGate(env) ?? (arrangement(env) ? null : 'shape-required');
 }
 
-function alignGate(env: PptxCommandEnvironment, value: PptxAlignment | undefined): Gate {
+function alignGate(env: PptxCommandEnvironment, value: PptxAlignment | undefined, relative?: 'slide' | 'selection'): Gate {
   const base = objectGate(env);
   const shapes = arrangement(env);
   if (base || !shapes) return base;
   if (shapes.topLevelIds.length !== shapes.shapeIds.length) return 'unsupported-selection';
-  return value?.startsWith('distribute') && shapes.topLevelIds.length === 2 ? 'more-shapes-required' : null;
+  const against = relative ?? (shapes.topLevelIds.length === 1 ? 'slide' : 'selection');
+  return value?.startsWith('distribute') && against === 'selection' && shapes.topLevelIds.length < 3
+    ? 'more-shapes-required' : null;
 }
 
 /** Formattable selected shapes for line formatting. */
@@ -857,19 +864,26 @@ function evaluate<K extends PptxCommandId>(
       });
     }
     case 'align': {
-      const value = (args as PptxCommandArgs['align'] | undefined)?.value;
-      const gate = alignGate(env, value);
+      const alignArgs = args as PptxCommandArgs['align'] | undefined;
+      const gate = alignGate(env, alignArgs?.value, alignArgs?.relative);
+      const several = (arrangement(env)?.shapeIds.length ?? 0) > 1;
       return result<'align'>({
         gate,
-        options: OBJECT_ALIGNMENTS.map((entry) => ({ args: { value: entry.value }, label: t(entry.labelKey) })),
+        options: [
+          ...OBJECT_ALIGNMENTS.map((entry) => ({ args: { value: entry.value }, label: t(entry.labelKey) })),
+          ...several ? OBJECT_ALIGNMENTS.map((entry) => ({ args: { value: entry.value, relative: 'slide' as const },
+            label: t('toolbar.alignToSlide', { label: t(entry.labelKey) }) })) : [],
+        ],
         reasonKey: gate === 'shape-required' ? 'commands.reasons.objectRequired' : undefined,
       });
     }
     case 'group': {
       const shapes = arrangement(env);
       const base = objectGate(env);
+      const mixed = shapes && shapes.topLevelIds.length !== shapes.shapeIds.length;
       return {
-        gate: base ?? (shapes!.canGroup ? null : shapes!.topLevelIds.length < 2 ? 'more-shapes-required' : 'unsupported-selection'),
+        gate: base ?? (mixed ? 'unsupported-selection' : shapes!.canGroup ? null
+          : shapes!.topLevelIds.length < 2 ? 'more-shapes-required' : 'unsupported-selection'),
       };
     }
     case 'ungroup': {

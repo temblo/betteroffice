@@ -124,6 +124,7 @@
     "alignObjectsBottom": "יישור למטה",
     "distributeHorizontally": "פיזור אופקי",
     "distributeVertically": "פיזור אנכי",
+    "alignToSlide": "{label} (ביחס לשקופית)",
     "group": "קבץ",
     "ungroup": "פרק קבוצה",
     "shapeGeometry": "גודל ומיקום",

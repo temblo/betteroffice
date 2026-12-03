@@ -124,6 +124,7 @@
     "alignObjectsBottom": "Wyrównaj do dołu",
     "distributeHorizontally": "Rozłóż w poziomie",
     "distributeVertically": "Rozłóż w pionie",
+    "alignToSlide": "{label} (do slajdu)",
     "group": "Grupuj",
     "ungroup": "Rozgrupuj",
     "shapeGeometry": "Rozmiar i położenie",

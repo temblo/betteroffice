@@ -124,6 +124,7 @@
     "alignObjectsBottom": "Căn dưới",
     "distributeHorizontally": "Phân phối theo chiều ngang",
     "distributeVertically": "Phân phối theo chiều dọc",
+    "alignToSlide": "{label} (theo trang chiếu)",
     "group": "Nhóm",
     "ungroup": "Bỏ nhóm",
     "shapeGeometry": "Kích thước và vị trí",

@@ -124,6 +124,7 @@
     "alignObjectsBottom": "Вирівняти по низу",
     "distributeHorizontally": "Розподілити по горизонталі",
     "distributeVertically": "Розподілити по вертикалі",
+    "alignToSlide": "{label} (відносно слайда)",
     "group": "Згрупувати",
     "ungroup": "Розгрупувати",
     "shapeGeometry": "Розмір і розташування",

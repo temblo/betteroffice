@@ -124,6 +124,7 @@
     "alignObjectsBottom": "Onder uitlijnen",
     "distributeHorizontally": "Horizontaal verdelen",
     "distributeVertically": "Verticaal verdelen",
+    "alignToSlide": "{label} (ten opzichte van dia)",
     "group": "Groeperen",
     "ungroup": "Groepering opheffen",
     "shapeGeometry": "Grootte en positie",

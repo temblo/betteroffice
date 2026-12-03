@@ -452,6 +452,9 @@ export interface ShapeTransformReceipt {
 export type ArrangeMode = 'alignLeft' | 'alignCenter' | 'alignRight' | 'alignTop' | 'alignMiddle' | 'alignBottom'
   | 'distributeHorizontally' | 'distributeVertically';
 
+/** Where shapes move in their slide's paint order: to the top or bottom together, or each one step. */
+export type ZOrder = 'front' | 'forward' | 'backward' | 'back';
+
 /** What shapes align against: the slide, or the box around the shapes. */
 export type ArrangeRelative = 'slide' | 'selection';
 

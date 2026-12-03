@@ -124,6 +124,7 @@
     "alignObjectsBottom": "Align bottom",
     "distributeHorizontally": "Distribute horizontally",
     "distributeVertically": "Distribute vertically",
+    "alignToSlide": "{label} (to slide)",
     "group": "Group",
     "ungroup": "Ungroup",
     "shapeGeometry": "Size and position",

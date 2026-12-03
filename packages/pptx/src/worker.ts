@@ -72,10 +72,12 @@ export type {
   PresentationCommandMethods, PresentationCommandOpenOptions, PresentationCommandOpenResult,
   PresentationCommandOutcome, PresentationCommandPayloads, PresentationCommandReadResult,
   PresentationCommandRefusalReason, PresentationCommandSaveResult, PresentationCommandSelection,
-  PresentationCommandSelected, PresentationCommandObjectSelection, PresentationCommandObjectMember, PresentationCommandArrangementState, PresentationCommandArrangedShape, PresentationCommandObjectTarget,
+  PresentationCommandSelected, PresentationCommandObjectSelection, PresentationCommandObjectMember, PresentationCommandParentSpace, PresentationCommandArrangementState, PresentationCommandArrangedShape, PresentationCommandObjectTarget,
   PresentationCommandResizeHandle, PresentationCommandSelectionReference, PresentationCommandTextInput,
   PresentationCommandThumbnailRequest, PresentationCommandThumbnailResult, PresentationCommandToolbarContext,
 } from './session/commandProtocol';
 
 /** @internal */
 export { presentationCollaborationPipes } from './session/commandCollaboration';
+/** @internal */
+export { ownRotation, parentPoint, parentVector, slideBox, uprightSpace } from './session/commandParentSpace';

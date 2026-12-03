@@ -124,6 +124,7 @@
     "alignObjectsBottom": "नीचे संरेखित करें",
     "distributeHorizontally": "क्षैतिज रूप से वितरित करें",
     "distributeVertically": "लंबवत रूप से वितरित करें",
+    "alignToSlide": "{label} (स्लाइड के अनुसार)",
     "group": "समूहित करें",
     "ungroup": "समूह हटाएँ",
     "shapeGeometry": "आकार और स्थिति",

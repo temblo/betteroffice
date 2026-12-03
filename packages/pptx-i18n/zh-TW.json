@@ -124,6 +124,7 @@
     "alignObjectsBottom": "靠下對齊",
     "distributeHorizontally": "水平均分",
     "distributeVertically": "垂直均分",
+    "alignToSlide": "{label}（相對於投影片）",
     "group": "群組",
     "ungroup": "取消群組",
     "shapeGeometry": "大小與位置",

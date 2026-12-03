@@ -124,6 +124,7 @@
     "alignObjectsBottom": "Alta hizala",
     "distributeHorizontally": "Yatay dağıt",
     "distributeVertically": "Dikey dağıt",
+    "alignToSlide": "{label} (slayta göre)",
     "group": "Grupla",
     "ungroup": "Grubu çöz",
     "shapeGeometry": "Boyut ve konum",

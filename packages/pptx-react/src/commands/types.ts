@@ -131,7 +131,8 @@ export interface PptxCommandArgs {
   /** Flips each selected shape in place. */
   flip: { axis: 'horizontal' | 'vertical' };
   /** Against the slide for one shape, the selection's box for several; distributing needs three. */
-  align: { value: PptxAlignment };
+  /** `relative` aligns several shapes to the slide instead of their own box. */
+  align: { value: PptxAlignment; relative?: 'slide' | 'selection' };
   /** Groups the selected shapes, two or more at the top of the slide. */
   group: null;
   /** Ungroups the selected groups. */

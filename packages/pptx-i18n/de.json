@@ -124,6 +124,7 @@
     "alignObjectsBottom": "Unten ausrichten",
     "distributeHorizontally": "Horizontal verteilen",
     "distributeVertically": "Vertikal verteilen",
+    "alignToSlide": "{label} (an Folie)",
     "group": "Gruppieren",
     "ungroup": "Gruppierung aufheben",
     "shapeGeometry": "Größe und Position",

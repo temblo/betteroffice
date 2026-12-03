@@ -137,11 +137,10 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
               throw error;
             }
           }
-          case 'deleteObject': operation = env.shape?.arrangement && env.shape.arrangement.shapeIds.length > 1 || !env.shape?.order
-            ? peerlessArrangeCommand(run, { kind: 'remove' }) : peerlessObjectCommand(run, { kind: 'remove' }); break;
+          case 'deleteObject': operation = peerlessArrangeCommand(run, { kind: 'remove' }); break;
           case 'rotate': operation = peerlessArrangeCommand(run, { kind: 'rotate', args: args as PptxCommandArgs['rotate'] }); break;
           case 'flip': operation = peerlessArrangeCommand(run, { kind: 'flip', axis: (args as PptxCommandArgs['flip']).axis }); break;
-          case 'align': operation = peerlessArrangeCommand(run, { kind: 'align', value: (args as PptxCommandArgs['align']).value }); break;
+          case 'align': operation = peerlessArrangeCommand(run, { kind: 'align', ...(args as PptxCommandArgs['align']) }); break;
           case 'group': case 'ungroup': case 'duplicate': operation = peerlessArrangeCommand(run, { kind: id }); break;
           case 'shapeGeometry': operation = peerlessArrangeCommand(run, { kind: 'geometry', args: args as PptxCommandArgs['shapeGeometry'] }); break;
           case 'shapeStrokeDash': operation = peerlessArrangeCommand(run, { kind: 'stroke', stroke: { dash: (args as PptxCommandArgs['shapeStrokeDash']).dash } }); break;

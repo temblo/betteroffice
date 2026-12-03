@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type PointerEvent, type RefObject } from 'react';
 import type { ShapeRect, ShapeTransformEntry } from '@betteroffice/pptx';
 import type { PresentationCommandFrameTag, PresentationCommandObjectSelection } from '@betteroffice/pptx/worker';
+import { ownRotation, parentPoint, parentVector } from '@betteroffice/pptx/worker';
 import { passedDragThreshold, slidePoint, type SlidePoint } from '../interactions';
 import { hitConfirmedGeometry, setPeerlessGestureActive, type PeerlessViewStore } from './peerlessViewStore';
 import { invokePeerless } from './peerlessObjectCommands';
@@ -49,6 +50,34 @@ export function handleRotation(center: SlidePoint, point: SlidePoint, snap: bool
 export function lineGeometry(start: SlidePoint, end: SlidePoint): { rect: ShapeRect; flipH: boolean; flipV: boolean } {
   return { rect: { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), width: Math.abs(end.x - start.x),
     height: Math.abs(end.y - start.y) }, flipH: end.x < start.x, flipV: end.y < start.y };
+}
+
+/** The moves a drag by `delta` canvas pixels gives the selected shapes, each in its own parent's space. */
+export function memberMoves(object: PresentationCommandObjectSelection, delta: SlidePoint): ShapeTransformEntry[] {
+  const { units } = object;
+  return (object.members ?? []).flatMap((member) => {
+    if (!member.canMove || !member.rect) return [];
+    const own = parentVector(member.parentSpace, delta.x * units.x, delta.y * units.y);
+    const dx = Math.round(own.x);
+    const dy = Math.round(own.y);
+    return dx === 0 && dy === 0 ? [] : [{ shapeId: member.shapeId, rect: { ...member.rect, x: member.rect.x + dx, y: member.rect.y + dy } }];
+  });
+}
+
+/** The rotation a shape keeps for its groups to draw it turned by `rotation` degrees. */
+export function rotationEntry(object: PresentationCommandObjectSelection, rotation: number): ShapeTransformEntry {
+  return { shapeId: object.shapeId, rotationDeg: ownRotation(object.parentSpace, rotation) };
+}
+
+/** A line drawn between two canvas points, in its own parent's space; `null` when the ends meet. */
+export function lineEntry(object: PresentationCommandObjectSelection, ends: readonly [SlidePoint, SlidePoint]): ShapeTransformEntry | null {
+  const { units } = object;
+  const [start, end] = ends.map((point) => {
+    const own = parentPoint(object.parentSpace, point.x * units.x, point.y * units.y);
+    return { x: Math.round(own.x), y: Math.round(own.y) };
+  }) as [SlidePoint, SlidePoint];
+  if (start.x === end.x && start.y === end.y) return null;
+  return { shapeId: object.shapeId, ...lineGeometry(start, end), rotationDeg: 0 };
 }
 
 export function usePeerlessArrangeGestures(store: PeerlessViewStore | null, {
@@ -200,29 +229,23 @@ export function usePeerlessArrangeGestures(store: PeerlessViewStore | null, {
     switch (current.kind) {
       case 'rotate':
         if (current.dragging && current.rotation !== (current.object.rotationDeg ?? 0)) {
-          commit([{ shapeId: current.object.shapeId, rotationDeg: current.rotation }]);
+          commit([rotationEntry(current.object, current.rotation)]);
         }
         break;
       case 'end': {
         if (!current.dragging) break;
-        const { units } = current.object;
-        const emu = (point: SlidePoint) => ({ x: Math.round(point.x * units.x), y: Math.round(point.y * units.y) });
-        const [start, end] = current.ends.map(emu) as [SlidePoint, SlidePoint];
-        if (start.x === end.x && start.y === end.y) break;
-        commit([{ shapeId: current.object.shapeId, ...lineGeometry(start, end), rotationDeg: 0 }]);
+        const entry = lineEntry(current.object, current.ends);
+        if (entry) commit([entry]);
         break;
       }
       case 'members': {
-        const { units, members } = current.object;
-        const dx = Math.round(current.delta.x * units.x);
-        const dy = Math.round(current.delta.y * units.y);
-        if (!current.dragging || dx === 0 && dy === 0) {
+        const moves = current.dragging ? memberMoves(current.object, current.delta) : [];
+        if (!moves.length) {
           void store.dispatch({ kind: 'selectObject', payload: { ...payload, x: current.start.x, y: current.start.y,
             scale: current.scale } }).catch(() => {});
           break;
         }
-        commit((members ?? []).flatMap((member) => member.canMove && member.rect
-          ? [{ shapeId: member.shapeId, rect: { ...member.rect, x: member.rect.x + dx, y: member.rect.y + dy } }] : []));
+        commit(moves);
         break;
       }
       case 'marquee':

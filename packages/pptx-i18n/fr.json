@@ -124,6 +124,7 @@
     "alignObjectsBottom": "Aligner en bas",
     "distributeHorizontally": "Distribuer horizontalement",
     "distributeVertically": "Distribuer verticalement",
+    "alignToSlide": "{label} (par rapport à la diapositive)",
     "group": "Grouper",
     "ungroup": "Dissocier",
     "shapeGeometry": "Taille et position",

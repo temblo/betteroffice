@@ -6,7 +6,7 @@ import type { PptxPluginContext } from '../plugins/types';
 
 const { act, waitFor } = await import('@testing-library/react');
 
-test('plugin navigation selects a group child without enabling parent mutations', async () => {
+test('plugin navigation selects a group child that moves and fills inside its group but keeps its paint order', async () => {
   const zip = await JSZip.loadAsync(await deck());
   const path = 'ppt/slides/slide1.xml';
   const original = await zip.file(path)!.async('string');
@@ -26,10 +26,10 @@ test('plugin navigation selects a group child without enabling parent mutations'
     expect(await context!.navigation.selectShape(target, { expectVersion: await value.api.version() })).toMatchObject({ ok: true });
   });
   expect(value.client.state.selection).toMatchObject({ kind: 'object', shapeId: target.shapeId });
-  expect(value.client.state.selection).toMatchObject({ canMove: false, canResize: false });
-  expect(value.client.state.editState.object).toMatchObject({ formattable: false, order: null,
+  expect(value.client.state.selection).toMatchObject({ canMove: true, canResize: true });
+  expect(value.client.state.editState.object).toMatchObject({ formattable: true, order: null,
     arrangement: { shapeIds: [target.shapeId], topLevelIds: [] } });
   expect(value.client.state.selection).toMatchObject({ parentId: grouped.id });
-  expect(value.api.commands!.getState('shapeFill', { color: '#ff0000' }).enabled).toBe(false);
+  expect(value.api.commands!.getState('shapeFill', { color: '#ff0000' }).enabled).toBe(true);
   expect(value.api.commands!.getState('zOrder', { value: 'front' }).enabled).toBe(false);
 });

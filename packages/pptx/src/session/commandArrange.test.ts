@@ -117,8 +117,15 @@ test('a_second_click_enters_a_group_and_selection_stays_inside_it', async () => 
     const inside = entered.selection as PresentationCommandObjectSelection;
     expect(inside.shapeId).toBe(shape(session, 'C').id);
     expect(inside.parentId).toBe(shape(session, 'G').id);
-    expect(inside.canMove).toBe(false);
+    expect(inside.canMove).toBe(true);
+    expect(inside.parentSpace?.matrix).toEqual([1, 0, 0, 1, 0, 0]);
     expect(entered.editState.object?.arrangement?.topLevelIds).toEqual([]);
+    expect(entered.editState.object?.formattable).toBe(true);
+    await run.command({ kind: 'moveShape', payload: { ...input, frame: frame(run.state),
+      target: { slideId: inside.slideId, shapeId: inside.shapeId, token: inside.token }, x: 6_100_000, y: 3_200_000 } });
+    await run.command({ kind: 'invoke', payload: { ...input, method: 'setShapeFill', args: [inside.slideId, inside.shapeId, '#123456'] } });
+    const moved = shape(session, 'C');
+    expect([moved.x, moved.y, moved.resolvedFillColor]).toEqual([6_100_000, 3_200_000, '#123456']);
     const sibling = await run.command({ kind: 'selectObject', payload: { ...input, frame: frame(run.state),
       x: 8_000_000 / 9525, y: 3_500_000 / 9525, scale: 1 } });
     expect((sibling.selection as PresentationCommandObjectSelection).shapeId).toBe(shape(session, 'D').id);

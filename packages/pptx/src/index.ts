@@ -177,6 +177,7 @@ export type {
   ShapesReceipt,
   ArrangeMode,
   ArrangeRelative,
+  ZOrder,
   LineDash,
   LineEndType,
   LineDraft,

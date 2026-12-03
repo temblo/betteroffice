@@ -1,4 +1,6 @@
-import type { PresentationCommandObjectSelection } from '@betteroffice/pptx/worker';
+import type { ShapeRect } from '@betteroffice/pptx';
+import type { PresentationCommandObjectSelection, PresentationCommandParentSpace } from '@betteroffice/pptx/worker';
+import { slideBox, uprightSpace } from '@betteroffice/pptx/worker';
 import { useSyncExternalStore } from 'react';
 import { handleAnchor, RESIZE_HANDLES, resizeCursor, type SlidePoint } from '../interactions';
 import type { PeerlessShapePreviewStore } from './usePeerlessShapeGestures';
@@ -29,12 +31,27 @@ export function PeerlessResizeHandles({ bounds, scale, readOnly, canResize }: {
   });
 }
 
+/** Whether a shape's own frame stays upright on the slide: at the top, or in groups that neither turn nor mirror it. */
+function upright(inGroup: boolean, space: PresentationCommandParentSpace | undefined): boolean {
+  return !inGroup || Boolean(space && uprightSpace(space));
+}
+
+/** A shape's own frame in canvas pixels, before it is turned, or `null` where its groups turn it. */
+function ownFrame(rect: ShapeRect | null, units: { x: number; y: number }, inGroup: boolean,
+  space: PresentationCommandParentSpace | undefined): Frame | null {
+  if (!rect || !upright(inGroup, space)) return null;
+  const box = slideBox(space, rect);
+  return { x: box.x / units.x, y: box.y / units.y, width: box.width / units.x, height: box.height / units.y };
+}
+
 /** The shape's own frame in canvas pixels, before it is turned. */
 export function selectionFrame(selection: PresentationCommandObjectSelection): Frame {
-  const { rect, units } = selection;
-  return rect && !selection.parentId
-    ? { x: rect.x / units.x, y: rect.y / units.y, width: rect.width / units.x, height: rect.height / units.y }
-    : selection.bounds;
+  return ownFrame(selection.rect, selection.units, Boolean(selection.parentId), selection.parentSpace) ?? selection.bounds;
+}
+
+/** Whether the overlay draws the shape's own turned frame, its ends and handles. */
+export function ownFrameShown(selection: PresentationCommandObjectSelection): boolean {
+  return upright(Boolean(selection.parentId), selection.parentSpace);
 }
 
 /** A line's two ends in canvas pixels: where it starts and where its end is drawn. */
@@ -55,8 +72,9 @@ export function lineEnds(selection: PresentationCommandObjectSelection, frame = 
   return [turned(start), turned(end)];
 }
 
-function Outline({ frame, scale, rotation, dashed = false }: { frame: Frame; scale: number; rotation: number; dashed?: boolean }) {
-  return <div data-testid="pptx-shape-selection" style={{ position: 'absolute', pointerEvents: 'none',
+function Outline({ frame, scale, rotation, dashed = false, testId = 'pptx-shape-selection' }:
+  { frame: Frame; scale: number; rotation: number; dashed?: boolean; testId?: string }) {
+  return <div data-testid={testId} style={{ position: 'absolute', pointerEvents: 'none',
     left: frame.x * scale, top: frame.y * scale,
     width: Math.max(1, frame.width * scale), height: Math.max(1, frame.height * scale),
     border: `${dashed ? 1 : 2}px ${dashed ? 'dashed' : 'solid'} ${ACCENT}`, boxSizing: 'border-box',
@@ -91,23 +109,31 @@ export function PeerlessShapeOverlay({ selection, preview: previews, arrange, sc
     arrange?.getSnapshot ?? noArrange);
   if (selection.members?.length) {
     const delta = arranged?.delta ?? { x: 0, y: 0 };
-    return <>{selection.members.map((member) => {
-      const frame = member.rect && !selection.parentId
-        ? { x: member.rect.x / selection.units.x, y: member.rect.y / selection.units.y,
-          width: member.rect.width / selection.units.x, height: member.rect.height / selection.units.y }
-        : member.bounds;
-      return <Outline key={member.shapeId} frame={{ ...frame, x: frame.x + delta.x, y: frame.y + delta.y }} scale={scale}
-        rotation={member.rect && !selection.parentId ? member.rotationDeg ?? 0 : 0} />;
-    })}</>;
+    const left = Math.min(...selection.members.map((member) => member.bounds.x));
+    const top = Math.min(...selection.members.map((member) => member.bounds.y));
+    const all = { x: left + delta.x, y: top + delta.y,
+      width: Math.max(...selection.members.map((member) => member.bounds.x + member.bounds.width)) - left,
+      height: Math.max(...selection.members.map((member) => member.bounds.y + member.bounds.height)) - top };
+    return <>
+      <Outline frame={all} scale={scale} rotation={0} dashed testId="pptx-selection-bounds" />
+      {selection.members.map((member) => {
+        const own = ownFrame(member.rect, selection.units, Boolean(member.parentSpace), member.parentSpace);
+        const frame = own ?? member.bounds;
+        const moves = member.canMove;
+        return <Outline key={member.shapeId} frame={{ ...frame, x: frame.x + (moves ? delta.x : 0), y: frame.y + (moves ? delta.y : 0) }}
+          scale={scale} rotation={own ? member.rotationDeg ?? 0 : 0} />;
+      })}
+    </>;
   }
   let frame = selectionFrame(selection);
   const previewed = preview?.token === selection.token ? preview : null;
   if (previewed?.frame) frame = previewed.frame;
   else if (previewed) frame = { ...frame, x: frame.x + previewed.bounds.x - selection.bounds.x,
     y: frame.y + previewed.bounds.y - selection.bounds.y };
-  const rotation = arranged?.rotation ?? (selection.parentId ? 0 : selection.rotationDeg ?? 0);
+  const shown = ownFrameShown(selection);
+  const rotation = arranged?.rotation ?? (shown ? selection.rotationDeg ?? 0 : 0);
   const interactive = !readOnly && selection.canResize;
-  if (selection.line && !selection.parentId) {
+  if (selection.line && shown) {
     const [start, end] = arranged?.line ? [arranged.line.start, arranged.line.end] : lineEnds(selection, frame);
     const box = { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y) };
     return <>

@@ -124,6 +124,7 @@
     "alignObjectsBottom": "底端对齐",
     "distributeHorizontally": "横向分布",
     "distributeVertically": "纵向分布",
+    "alignToSlide": "{label}（相对于幻灯片）",
     "group": "组合",
     "ungroup": "取消组合",
     "shapeGeometry": "大小和位置",

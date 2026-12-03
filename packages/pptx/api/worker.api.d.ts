@@ -104,7 +104,7 @@ export interface PptxPresence {
  * within one session; they are not promised to survive save and reopen.
  */
 import type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess } from '../../../shared/host-contracts/edits';
-import type { ArrangeMode, ArrangeRelative, HyperlinkTarget, LineDraft, ParagraphAlignment, ParagraphPropertiesPatch, ShapeFill, ShapeOutline, ShapeRect, ShapeStroke, SlideSnapshot, TextStylePatch } from './types';
+import type { ArrangeMode, ArrangeRelative, HyperlinkTarget, LineDraft, ParagraphAlignment, ParagraphPropertiesPatch, ShapeFill, ShapeOutline, ShapeRect, ShapeStroke, SlideSnapshot, TextStylePatch, ZOrder } from './types';
 export type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess, } from '../../../shared/host-contracts/edits';
 /** Provenance only: it selects neither permissions nor history. */
 export type PptxEditSource = 'host' | 'agent';
@@ -269,6 +269,13 @@ export type PptxEditStep = {
     op: 'removeShapes';
     target: PptxSlideTarget;
     shapeIds: string[];
+}
+/** Moves top-level shapes in the slide's paint order together. */
+ | {
+    op: 'reorderShapes';
+    target: PptxSlideTarget;
+    shapeIds: string[];
+    order: ZOrder;
 }
 /** Draws a line on top of the slide; the receipt names it. */
  | {
@@ -841,6 +848,45 @@ export declare function navigateGeometry(index: NavigationIndex & {
 }, selection: PresentationCommandSelected | null, motion: PresentationCommandMotion, extend: boolean, text?: string): PresentationCommandSelection | null;
 export {};
 
+// ---- session/commandParentSpace.d.ts ----
+import type { ShapeRect } from '../types';
+/** An affine map `[a, b, c, d, e, f]`: (x, y) goes to (a·x + c·y + e, b·x + d·y + f). */
+export type ShapeMatrix = [number, number, number, number, number, number];
+export declare const IDENTITY: ShapeMatrix;
+export declare function multiply(outer: ShapeMatrix, inner: ShapeMatrix): ShapeMatrix;
+export declare function invertMatrix([a, b, c, d, e, f]: ShapeMatrix): ShapeMatrix | null;
+export declare function applyMatrix([a, b, c, d, e, f]: ShapeMatrix, x: number, y: number): {
+    x: number;
+    y: number;
+};
+/** A slide vector in EMU as the same vector in a group's space; unchanged at the top of the slide. */
+export declare function parentVector(space: {
+    matrix: ShapeMatrix;
+} | undefined, x: number, y: number): {
+    x: number;
+    y: number;
+};
+/** A slide point in EMU as the same point in a group's space; unchanged at the top of the slide. */
+export declare function parentPoint(space: {
+    matrix: ShapeMatrix;
+} | undefined, x: number, y: number): {
+    x: number;
+    y: number;
+};
+/** The rotation a shape keeps for its groups to draw it turned by `visual` degrees. */
+export declare function ownRotation(space: {
+    rotationDeg: number;
+    mirrored: boolean;
+} | undefined, visual: number): number;
+/** Whether a group's space keeps shapes upright on the slide: scaled and moved, never turned or mirrored. */
+export declare function uprightSpace(space: {
+    matrix: ShapeMatrix;
+}): boolean;
+/** A rectangle of a group's space as the box it covers on the slide, in EMU. */
+export declare function slideBox(space: {
+    matrix: ShapeMatrix;
+} | undefined, rect: ShapeRect): ShapeRect;
+
 // ---- session/commandProtocol.d.ts ----
 import type { FontDecoderMethods } from '../../../../shared/office-session/fontDecoder';
 import type { FontCdnConfiguration } from '../../../../shared/office-session/fontCdn';
@@ -902,8 +948,17 @@ export interface PresentationCommandObjectSelection extends Omit<PresentationCom
     line?: boolean;
     /** The group holding the shape, when it is selected inside one. */
     parentId?: string | null;
+    /** How the groups above a shape inside one place its own coordinates on the slide. */
+    parentSpace?: PresentationCommandParentSpace;
     /** Every selected shape, this one first, when several are selected. */
     members?: PresentationCommandObjectMember[];
+}
+/** A group's space: `matrix` maps EMU in it to slide EMU, as `[a, b, c, d, e, f]` sends (x, y) to
+ * (a·x + c·y + e, b·x + d·y + f); its groups turn it by `rotationDeg` and mirror it when `mirrored`. */
+export interface PresentationCommandParentSpace {
+    matrix: [number, number, number, number, number, number];
+    rotationDeg: number;
+    mirrored: boolean;
 }
 /** One of several selected shapes. */
 export interface PresentationCommandObjectMember {
@@ -911,8 +966,10 @@ export interface PresentationCommandObjectMember {
     token: string;
     bounds: ShapeRect;
     rect: ShapeRect | null;
+    /** Moves with the selection: it has geometry and no selected group holds it. */
     canMove: boolean;
     rotationDeg?: number;
+    parentSpace?: PresentationCommandParentSpace;
 }
 export type PresentationCommandSelected = PresentationCommandSelection | PresentationCommandObjectSelection;
 export interface PresentationCommandObjectTarget {
@@ -1256,8 +1313,14 @@ export interface PresentationCommandArrangedShape {
     lockAspect: boolean;
     group: boolean;
     topLevel: boolean;
-    /** Fill and outline apply: a preset shape at the top of the slide. */
+    /** Fill, outline and adjustments apply: a preset shape. */
     formattable: boolean;
+    geometry: string | null;
+    adjustments: Record<string, number>;
+    /** Moves with the selection: no selected group holds it. */
+    movable: boolean;
+    /** How the groups above a shape inside one place `rect` on the slide. */
+    parentSpace?: PresentationCommandParentSpace;
 }
 export interface PresentationCommandEditState {
     readOnly: boolean;
@@ -3981,6 +4044,8 @@ export interface ShapeTransformReceipt {
 }
 /** How shapes line up: an edge or center to align, or even gaps to distribute. */
 export type ArrangeMode = 'alignLeft' | 'alignCenter' | 'alignRight' | 'alignTop' | 'alignMiddle' | 'alignBottom' | 'distributeHorizontally' | 'distributeVertically';
+/** Where shapes move in their slide's paint order: to the top or bottom together, or each one step. */
+export type ZOrder = 'front' | 'forward' | 'backward' | 'back';
 /** What shapes align against: the slide, or the box around the shapes. */
 export type ArrangeRelative = 'slide' | 'selection';
 /** The shapes a structural edit made or kept, in paint order. */
@@ -5274,6 +5339,8 @@ export { decodeCommandDisplayList, indexGeometry, indexHitGeometry, findLine, tr
 /** @internal */
 export type { CommandRect, CommandGeometryLine, CommandGeometryIndex, CommandHitGeometryIndex } from './session/commandGeometry';
 /** @internal */
-export type { PresentationCommandMutationMethods, PresentationCommandMutation, PresentationCommandAccessMethods, PresentationCommandAccessMethod, PresentationCommandAccessResult, PresentationCommandAck, PresentationCommandBasis, PresentationCommandClient, PresentationCommandEditState, PresentationCommandEnvelope, PresentationCommandEvents, PresentationCommandFailure, PresentationCommandFence, PresentationCommandFrame, PresentationCommandFrameTag, PresentationCommandMotion, PresentationCommandIdentity, PresentationCommandInput, PresentationCommandIntent, PresentationCommandKind, PresentationCommandMethods, PresentationCommandOpenOptions, PresentationCommandOpenResult, PresentationCommandOutcome, PresentationCommandPayloads, PresentationCommandReadResult, PresentationCommandRefusalReason, PresentationCommandSaveResult, PresentationCommandSelection, PresentationCommandSelected, PresentationCommandObjectSelection, PresentationCommandObjectMember, PresentationCommandArrangementState, PresentationCommandArrangedShape, PresentationCommandObjectTarget, PresentationCommandResizeHandle, PresentationCommandSelectionReference, PresentationCommandTextInput, PresentationCommandThumbnailRequest, PresentationCommandThumbnailResult, PresentationCommandToolbarContext, } from './session/commandProtocol';
+export type { PresentationCommandMutationMethods, PresentationCommandMutation, PresentationCommandAccessMethods, PresentationCommandAccessMethod, PresentationCommandAccessResult, PresentationCommandAck, PresentationCommandBasis, PresentationCommandClient, PresentationCommandEditState, PresentationCommandEnvelope, PresentationCommandEvents, PresentationCommandFailure, PresentationCommandFence, PresentationCommandFrame, PresentationCommandFrameTag, PresentationCommandMotion, PresentationCommandIdentity, PresentationCommandInput, PresentationCommandIntent, PresentationCommandKind, PresentationCommandMethods, PresentationCommandOpenOptions, PresentationCommandOpenResult, PresentationCommandOutcome, PresentationCommandPayloads, PresentationCommandReadResult, PresentationCommandRefusalReason, PresentationCommandSaveResult, PresentationCommandSelection, PresentationCommandSelected, PresentationCommandObjectSelection, PresentationCommandObjectMember, PresentationCommandParentSpace, PresentationCommandArrangementState, PresentationCommandArrangedShape, PresentationCommandObjectTarget, PresentationCommandResizeHandle, PresentationCommandSelectionReference, PresentationCommandTextInput, PresentationCommandThumbnailRequest, PresentationCommandThumbnailResult, PresentationCommandToolbarContext, } from './session/commandProtocol';
 /** @internal */
 export { presentationCollaborationPipes } from './session/commandCollaboration';
+/** @internal */
+export { ownRotation, parentPoint, parentVector, slideBox, uprightSpace } from './session/commandParentSpace';

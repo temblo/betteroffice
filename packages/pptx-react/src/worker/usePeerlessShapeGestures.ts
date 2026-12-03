@@ -3,6 +3,7 @@ import type { ShapeRect } from '@betteroffice/pptx';
 import type {
   PresentationCommandFrameTag, PresentationCommandObjectSelection, PresentationCommandObjectTarget,
 } from '@betteroffice/pptx/worker';
+import { ownRotation, parentVector, slideBox } from '@betteroffice/pptx/worker';
 import { MIN_SHAPE_SIZE_EMU, passedDragThreshold, RESIZE_HANDLES, resizeCommitDelta, resizeCursor, resizedBounds,
   slidePoint, type ResizeHandle, type SlidePoint } from '../interactions';
 import { turnedShapeRect } from '../../../../shared/office-session/shapeResize';
@@ -54,19 +55,25 @@ let nextShapeGroup = 0;
 export function peerlessGestureRect(object: PresentationCommandObjectSelection, delta: SlidePoint,
   handle?: ResizeHandle): ShapeRect | null {
   if (!object.rect || !object.canMove || handle && !object.canResize) return null;
-  const emu = { x: Math.round(delta.x * object.units.x), y: Math.round(delta.y * object.units.y) };
+  const own = parentVector(object.parentSpace, delta.x * object.units.x, delta.y * object.units.y);
+  const emu = { x: Math.round(own.x), y: Math.round(own.y) };
   if (emu.x === 0 && emu.y === 0) return { ...object.rect };
   if (!handle) return { ...object.rect, x: object.rect.x + emu.x, y: object.rect.y + emu.y };
-  return object.rotationDeg
-    ? turnedShapeRect(object.rect, object.rotationDeg, handle, emu, object.line ? 0 : MIN_SHAPE_SIZE_EMU, object.aspectRatioLocked)
+  const rotation = ownRotation(object.parentSpace, object.rotationDeg ?? 0);
+  return rotation
+    ? turnedShapeRect(object.rect, rotation, handle, emu, object.line ? 0 : MIN_SHAPE_SIZE_EMU, object.aspectRatioLocked)
     : resizedBounds(object.rect, handle, emu, object.line ? 0 : MIN_SHAPE_SIZE_EMU, object.aspectRatioLocked);
 }
 
-function previewBounds(object: PresentationCommandObjectSelection, rect: ShapeRect, resize: boolean): ShapeRect {
-  return resize ? { x: rect.x / object.units.x, y: rect.y / object.units.y,
-    width: rect.width / object.units.x, height: rect.height / object.units.y }
-    : { ...object.bounds, x: object.bounds.x + (rect.x - object.rect!.x) / object.units.x,
-      y: object.bounds.y + (rect.y - object.rect!.y) / object.units.y };
+function previewBounds(object: PresentationCommandObjectSelection, rect: ShapeRect, resize: boolean, delta: SlidePoint): ShapeRect {
+  if (!resize) {
+    return object.parentSpace ? { ...object.bounds, x: object.bounds.x + delta.x, y: object.bounds.y + delta.y }
+      : { ...object.bounds, x: object.bounds.x + (rect.x - object.rect!.x) / object.units.x,
+        y: object.bounds.y + (rect.y - object.rect!.y) / object.units.y };
+  }
+  const box = slideBox(object.parentSpace, rect);
+  return { x: box.x / object.units.x, y: box.y / object.units.y,
+    width: box.width / object.units.x, height: box.height / object.units.y };
 }
 
 export function usePeerlessShapeGestures(store: PeerlessViewStore | null, {
@@ -165,10 +172,11 @@ export function usePeerlessShapeGestures(store: PeerlessViewStore | null, {
     if (gesture.current !== current || current.cancelled || !current.dragging || !current.selected ||
       store?.getSnapshot().editState.readOnly) return;
     const rect = peerlessGestureRect(current.selected, current.delta, current.handle);
-    const turned = current.handle && current.selected.rotationDeg ? previewBounds(current.selected, rect!, true) : null;
-    if (rect) setPreview({ token: current.selected.token, bounds: previewBounds(current.selected, rect, Boolean(current.handle)),
+    const turned = current.handle && current.selected.rotationDeg ? previewBounds(current.selected, rect!, true, current.delta) : null;
+    if (rect) setPreview({ token: current.selected.token,
+      bounds: previewBounds(current.selected, rect, Boolean(current.handle), current.delta),
       ...(turned ? { frame: turned } : {}),
-      ...(current.handle && current.selected.storyId ? { request: { gesture: current.group, frame: current.frame,
+      ...(current.handle && current.selected.storyId && !current.selected.parentSpace ? { request: { gesture: current.group, frame: current.frame,
         target: { slideId: current.selected.slideId, shapeId: current.selected.shapeId, token: current.selected.token },
         rect } } : {}) });
   }, [store, setPreview]);

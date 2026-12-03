@@ -124,6 +124,7 @@
     "alignObjectsBottom": "아래쪽 맞춤",
     "distributeHorizontally": "가로 간격 동일하게",
     "distributeVertically": "세로 간격 동일하게",
+    "alignToSlide": "{label} (슬라이드에 맞춤)",
     "group": "그룹",
     "ungroup": "그룹 해제",
     "shapeGeometry": "크기 및 위치",

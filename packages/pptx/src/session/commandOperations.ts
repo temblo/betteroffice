@@ -246,7 +246,8 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
   if (arranged !== undefined) return arranged;
   const shapeId = args[1];
   if (typeof shapeId !== 'string') return null;
-  const shape = findTopLevelShape(slide, shapeId);
+  const styled = method === 'setShapeFill' || method === 'setShapeStroke' || method === 'setShapeAdjust';
+  const shape = styled ? findShape(slide.shapes, shapeId) : findTopLevelShape(slide, shapeId);
   if (!shape || shape.id !== shapeId) return null;
   switch (method) {
     case 'setShapeFill': {

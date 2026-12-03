@@ -21,7 +21,9 @@ import type { ProposalDiffSlide } from '../proposals';
 import { DEFAULT_EDITOR_TEXT_STYLE, insertionEchoRun, insertionStyle, typingStyle } from '../textFormatting';
 import { linkExtent, linkState, paragraphState, storyLinks, validHyperlink, validParagraphProperties } from './commandParagraphs';
 import type { HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PptxCaretAnchor, SlideDisplayList, SlidePrimitive, ShapeRect, ShapeDraft, PresetShapeDraft, PictureDraft, ShapeReceipt, ShapeSnapshot, SlideSnapshot, StorySnapshot, TextStyle, TextStyleSnapshot } from '../types';
-import { canMoveShape, canResizeShape, drawnOrientation, effectiveShapeRect, findShape, isLineShape, MIN_SHAPE_SIZE_EMU, shapePath } from './commandShapes';
+import { canMoveShape, canResizeShape, drawnOrientation, effectiveShapeRect, findShape, isLineShape, MIN_SHAPE_SIZE_EMU,
+  parentSpace, shapePath } from './commandShapes';
+import { ownRotation, parentVector, uprightSpace } from './commandParentSpace';
 import { groupable } from './commandOperations';
 import {
   decodeTiffImage, decodeFontFace, initWasm, openPresentation, presentationMetadata, presentationStoryFormatting,
@@ -517,15 +519,18 @@ export function registerPresentationCommandHandlers(
     const path = shapePath(slide!.shapes, shapeId) ?? [shape];
     const orientation = drawnOrientation(path);
     const topLevel = slide!.shapes.includes(shape);
+    const parent = topLevel ? null : parentSpace(path);
+    const upright = topLevel || parent !== null && uprightSpace(parent);
     return { kind: 'object', slideId, shapeId, storyId: story?.id ?? '',
       anchor: 0, focus: 0, affinity: 'downstream', token: objectToken(slideId, shape), bounds, rect,
-      canMove: topLevel && canMoveShape(shape),
-      canResize: topLevel && canResizeShape(shape),
+      canMove: (topLevel || parent !== null) && canMoveShape(shape),
+      canResize: upright && canResizeShape(shape),
       aspectRatioLocked: shape.aspectRatioLocked ?? false, units,
       ...(orientation.rotationDeg ? { rotationDeg: orientation.rotationDeg } : {}),
       ...(orientation.flipH ? { flipH: true } : {}), ...(orientation.flipV ? { flipV: true } : {}),
       ...(isLineShape(shape) ? { line: true } : {}),
-      parentId: path.length > 1 ? path[path.length - 2]!.id : null };
+      parentId: path.length > 1 ? path[path.length - 2]!.id : null,
+      ...(parent ? { parentSpace: parent } : {}) };
   }
 
   /** The selection's other shapes, when the leading one still carries `extra`'s token. */
@@ -540,9 +545,14 @@ export function registerPresentationCommandHandlers(
   function withMembers(object: PresentationCommandObjectSelection): PresentationCommandObjectSelection {
     const members = selectionMembers(object);
     if (members.length < 2) return object;
+    const slide = presentation().snapshot().slides.find((slide) => slide.id === object.slideId);
+    const selected = new Set(members.map((member) => member.shapeId));
+    const held = (shapeId: string) => (slide ? shapePath(slide.shapes, shapeId) ?? [] : [])
+      .slice(0, -1).some((group) => selected.has(group.id));
     return { ...object, members: members.map((member) => ({ shapeId: member.shapeId, token: member.token,
-      bounds: member.bounds, rect: member.rect, canMove: member.canMove,
-      ...(member.rotationDeg ? { rotationDeg: member.rotationDeg } : {}) })) };
+      bounds: member.bounds, rect: member.rect, canMove: member.canMove && !held(member.shapeId),
+      ...(member.rotationDeg ? { rotationDeg: member.rotationDeg } : {}),
+      ...(member.parentSpace ? { parentSpace: member.parentSpace } : {}) })) };
   }
 
   /** The object a selection intent picks and the other shapes it keeps selected. */
@@ -821,16 +831,18 @@ export function registerPresentationCommandHandlers(
     }
     const deck = objectSelection ? opened.snapshot() : null;
     const slide = objectSelection ? deck!.slides.find((slide) => slide.id === objectSelection!.slideId) : null;
-    const shape = slide && slide.shapes.find((shape) => shape.id === objectSelection!.shapeId);
+    const shape = slide ? findShape(slide.shapes, objectSelection!.shapeId) : null;
     const arrangement = slide && objectSelection ? arrangementState(slide, selectionMembers(objectSelection, deck!)
       .map((member) => findShape(slide.shapes, member.shapeId))
       .filter((member): member is ShapeSnapshot => member !== null)) : null;
+    const order = shape && slide ? slide.shapes.findIndex((value) => value.id === shape.id) : -1;
     const color = (value: string | null | undefined) => value && /^[#]?[0-9a-f]{6}$/i.test(value) ? `#${value.replace(/^#/, '')}` : null;
     lastEditState = { readOnly, ...(opened.isProposalsAvailable() ? { proposals: opened.listProposals() } : {}), notes: activeSlideId ? { slideId: activeSlideId, text: notes.get(activeSlideId) ?? '' } : null,
-      object: shape && slide ? { formattable: shape.kind === 'shape', geometry: shape.geometry ?? null,
+      object: shape && slide ? { formattable: shape.kind === 'shape' && (arrangement?.items.every((item) => item.formattable) ?? true),
+        geometry: shape.geometry ?? null,
         fill: shape.fill?.type === 'none' ? null : color(shape.resolvedFillColor), stroke: color(shape.resolvedOutlineColor),
         strokeWidth: shape.resolvedOutlineColor ? (shape.outline?.width ?? 12700) / 12700 : null,
-        adjustments: shape.adjustValues, order: { index: slide.shapes.findIndex((value) => value.id === shape.id), count: slide.shapes.length },
+        adjustments: shape.adjustValues, order: order >= 0 ? { index: order, count: slide.shapes.length } : null,
         ...(arrangement ? { arrangement } : {}) }
         : arrangement && slide ? { formattable: false, geometry: null, fill: null, stroke: null, strokeWidth: null, adjustments: {},
           order: null, arrangement } : null, canUndo: opened.canUndo(), canRedo: opened.canRedo(),
@@ -862,10 +874,17 @@ export function registerPresentationCommandHandlers(
       canGroup: top.length >= 2 && top.length === shapes.length && top.every(groupable),
       canUngroup: top.some((shape) => shape.kind === 'group'),
       canTransform: rects.every((rect) => rect !== null),
-      items: shapes.map((shape, index) => ({ shapeId: shape.id, rect: rects[index] ?? null,
-        rotation: shape.inherited?.rotationDeg ?? shape.rotationDeg, flipH: shape.inherited?.flipH ?? shape.flipH,
-        flipV: shape.inherited?.flipV ?? shape.flipV, lockAspect: shape.aspectRatioLocked ?? false,
-        group: shape.kind === 'group', topLevel: top.includes(shape), formattable: shape.kind === 'shape' && top.includes(shape) })) };
+      items: shapes.map((shape, index) => {
+        const path = shapePath(slide.shapes, shape.id) ?? [shape];
+        const parent = top.includes(shape) ? null : parentSpace(path);
+        return { shapeId: shape.id, rect: rects[index] ?? null,
+          rotation: shape.inherited?.rotationDeg ?? shape.rotationDeg, flipH: shape.inherited?.flipH ?? shape.flipH,
+          flipV: shape.inherited?.flipV ?? shape.flipV, lockAspect: shape.aspectRatioLocked ?? false,
+          group: shape.kind === 'group', topLevel: top.includes(shape), formattable: shape.kind === 'shape',
+          geometry: shape.geometry ?? null, adjustments: shape.adjustValues,
+          movable: path.slice(0, -1).every((group) => !shapes.includes(group)),
+          ...(parent ? { parentSpace: parent } : {}) };
+      }) };
   }
 
   function refreshMetadata(): ReturnType<typeof presentationMetadata> {
@@ -1263,14 +1282,16 @@ export function registerPresentationCommandHandlers(
       if (composition) return 'invalid-composition';
       const move = command.kind === 'moveShape';
       if (!object.rect || !object.canMove || !move && !object.canResize) return 'unsupported';
+      const vector = (delta: { x: number; y: number }) => {
+        const own = parentVector(object.parentSpace, delta.x * object.units.x, delta.y * object.units.y);
+        return { x: Math.round(own.x), y: Math.round(own.y) };
+      };
       const rect = command.kind === 'moveShape' ? relative
-        ? { ...object.rect, x: object.rect.x + Math.round(relative.delta.x * object.units.x),
-          y: object.rect.y + Math.round(relative.delta.y * object.units.y) }
+        ? { ...object.rect, x: object.rect.x + vector(relative.delta).x, y: object.rect.y + vector(relative.delta).y }
         : 'x' in command.payload ? { ...object.rect, x: command.payload.x, y: command.payload.y } : null
-        : relativeResize ? turnedShapeRect(object.rect, object.rotationDeg ?? 0, relativeResize.handle, {
-          x: Math.round(relativeResize.delta.x * object.units.x),
-          y: Math.round(relativeResize.delta.y * object.units.y),
-        }, object.line ? 0 : MIN_SHAPE_SIZE_EMU, object.aspectRatioLocked) : 'rect' in command.payload ? command.payload.rect : null;
+        : relativeResize ? turnedShapeRect(object.rect, ownRotation(object.parentSpace, object.rotationDeg ?? 0),
+          relativeResize.handle, vector(relativeResize.delta), object.line ? 0 : MIN_SHAPE_SIZE_EMU, object.aspectRatioLocked)
+          : 'rect' in command.payload ? command.payload.rect : null;
       if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isSafeInteger) ||
         (object.line ? rect.width < 0 || rect.height < 0 || rect.width + rect.height <= 0 : rect.width <= 0 || rect.height <= 0) || !move && !object.line &&
         (rect.width !== object.rect.width && rect.width < MIN_SHAPE_SIZE_EMU ||
@@ -1805,7 +1826,8 @@ export function registerPresentationCommandHandlers(
       if (object.rect && Object.keys(admitted.rect).every((key) =>
         admitted.rect[key as keyof ShapeRect] === object.rect![key as keyof ShapeRect])) return false;
       opened.addUndoBoundary();
-      if (admitted.move) opened.moveShape(object.slideId, object.shapeId, admitted.rect.x, admitted.rect.y);
+      if (object.parentSpace) opened.setShapeTransforms(object.slideId, [{ shapeId: object.shapeId, rect: admitted.rect }]);
+      else if (admitted.move) opened.moveShape(object.slideId, object.shapeId, admitted.rect.x, admitted.rect.y);
       else opened.setShapeRect(object.slideId, object.shapeId, admitted.rect);
       opened.addUndoBoundary();
       return true;

@@ -27,6 +27,7 @@ import type {
   ShapeStroke,
   SlideSnapshot,
   TextStylePatch,
+  ZOrder,
 } from './types';
 
 export type {
@@ -165,6 +166,8 @@ export type PptxEditStep =
   | { op: 'duplicateShapes'; target: PptxSlideTarget; shapeIds: string[]; dx?: number; dy?: number }
   /** Removes shapes, top-level or inside groups. */
   | { op: 'removeShapes'; target: PptxSlideTarget; shapeIds: string[] }
+  /** Moves top-level shapes in the slide's paint order together. */
+  | { op: 'reorderShapes'; target: PptxSlideTarget; shapeIds: string[]; order: ZOrder }
   /** Draws a line on top of the slide; the receipt names it. */
   | { op: 'addLine'; target: PptxSlideTarget; line: LineDraft };
 

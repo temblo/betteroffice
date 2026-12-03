@@ -124,6 +124,7 @@
     "alignObjectsBottom": "Rata bawah",
     "distributeHorizontally": "Distribusikan horizontal",
     "distributeVertically": "Distribusikan vertikal",
+    "alignToSlide": "{label} (ke slide)",
     "group": "Kelompokkan",
     "ungroup": "Pisahkan kelompok",
     "shapeGeometry": "Ukuran dan posisi",

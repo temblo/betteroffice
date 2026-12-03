@@ -1,4 +1,5 @@
 import type { ShapeRect, ShapeSnapshot, SlideSnapshot } from '../types';
+import { IDENTITY, multiply, type ShapeMatrix } from './commandParentSpace';
 
 export const MIN_SHAPE_SIZE_EMU = 76_200;
 
@@ -69,4 +70,40 @@ export function canMoveShape(shape: ShapeSnapshot): boolean {
 /** Turned and flipped shapes resize along their own axes. */
 export function canResizeShape(shape: ShapeSnapshot): boolean {
   return canMoveShape(shape);
+}
+
+/** Where a group puts its children: child space scaled onto its rectangle, then flipped and turned about its center. */
+function groupMatrix(group: ShapeSnapshot): ShapeMatrix | null {
+  const rect = effectiveShapeRect(group);
+  if (!rect) return null;
+  const child = group.childRect ?? rect;
+  if (child.width <= 0 || child.height <= 0) return null;
+  const sx = rect.width / child.width;
+  const sy = rect.height / child.height;
+  const scale: ShapeMatrix = [sx, 0, 0, sy, rect.x - child.x * sx, rect.y - child.y * sy];
+  const turn = ((group.inherited?.rotationDeg ?? group.rotationDeg) * Math.PI) / 180;
+  const fx = (group.inherited?.flipH ?? group.flipH) ? -1 : 1;
+  const fy = (group.inherited?.flipV ?? group.flipV) ? -1 : 1;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  const cx = rect.x + rect.width / 2;
+  const cy = rect.y + rect.height / 2;
+  const m: ShapeMatrix = [cos * fx, sin * fx, -sin * fy, cos * fy, 0, 0];
+  m[4] = cx - (m[0] * cx + m[2] * cy);
+  m[5] = cy - (m[1] * cx + m[3] * cy);
+  return multiply(m, scale);
+}
+
+/** How the groups above the last shape of `path` place its own coordinates on the slide, `null` at the top. */
+export function parentSpace(path: readonly ShapeSnapshot[]):
+  { matrix: ShapeMatrix; rotationDeg: number; mirrored: boolean } | null {
+  if (path.length < 2) return null;
+  let matrix = IDENTITY;
+  for (const group of path.slice(0, -1)) {
+    const own = groupMatrix(group);
+    if (!own) return null;
+    matrix = multiply(matrix, own);
+  }
+  const orientation = drawnOrientation(path.slice(0, -1));
+  return { matrix, rotationDeg: orientation.rotationDeg, mirrored: orientation.flipH !== orientation.flipV };
 }

@@ -124,6 +124,7 @@
     "alignObjectsBottom": "下揃え",
     "distributeHorizontally": "左右に整列",
     "distributeVertically": "上下に整列",
+    "alignToSlide": "{label} (スライドに合わせる)",
     "group": "グループ化",
     "ungroup": "グループ解除",
     "shapeGeometry": "サイズと位置",
