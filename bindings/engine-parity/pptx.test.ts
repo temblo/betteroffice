@@ -434,6 +434,47 @@ const rows: Row<Pptx>[] = [
     mutates: true,
     call: ({ doc }) => doc.setShapeStrokeJson(json({ ...ids(doc, 'Body'), stroke: { color: '#112233', widthPt: 2 } })),
   },
+  {
+    method: 'PptxDocument.setShapeTransformsJson',
+    mutates: true,
+    call: ({ doc }) => doc.setShapeTransformsJson(json({ slideId: ids(doc, 'Body').slideId,
+      entries: [{ shapeId: ids(doc, 'Body').shapeId, rotationDeg: 30, flipH: true }, { shapeId: ids(doc, 'Title').shapeId, rect: RECT }] })),
+  },
+  {
+    method: 'PptxDocument.arrangeShapesJson',
+    mutates: true,
+    call: ({ doc }) => doc.arrangeShapesJson(json({ slideId: ids(doc, 'Body').slideId,
+      shapeIds: [ids(doc, 'Body').shapeId, ids(doc, 'Picture').shapeId], mode: 'alignLeft' })),
+  },
+  {
+    method: 'PptxDocument.groupShapesJson',
+    mutates: true,
+    call: ({ doc }) => doc.groupShapesJson(json({ slideId: ids(doc, 'Body').slideId,
+      shapeIds: [ids(doc, 'Body').shapeId, ids(doc, 'Picture').shapeId] })),
+  },
+  {
+    method: 'PptxDocument.duplicateShapesJson',
+    mutates: true,
+    call: ({ doc }) => doc.duplicateShapesJson(json({ slideId: ids(doc, 'Body').slideId, shapeIds: [ids(doc, 'Body').shapeId], dx: 152400, dy: 152400 })),
+  },
+  {
+    method: 'PptxDocument.removeShapesJson',
+    mutates: true,
+    call: ({ doc }) => doc.removeShapesJson(json({ slideId: ids(doc, 'Body').slideId, shapeIds: [ids(doc, 'Body').shapeId, ids(doc, 'Picture').shapeId] })),
+  },
+  {
+    method: 'PptxDocument.addLineJson',
+    mutates: true,
+    call: ({ doc }) => doc.addLineJson(json({ slideId: slideId(doc, 1), draft: { name: 'Added line', start: { x: 0, y: 0 },
+      end: { x: 900000, y: 300000 }, stroke: { color: '#112233', dash: 'dash', tailEnd: 'triangle' } } })),
+  },
+  defineRow({
+    method: 'PptxDocument.ungroupShapesJson',
+    mutates: true,
+    setup: ({ doc }: Pptx) => JSON.parse(doc.groupShapesJson(json({ slideId: ids(doc, 'Body').slideId,
+      shapeIds: [ids(doc, 'Body').shapeId, ids(doc, 'Picture').shapeId] }))) as { slideId: string; shapeId: string },
+    call: ({ doc }, group) => doc.ungroupShapesJson(json({ slideId: group.slideId, shapeIds: [group.shapeId] })),
+  }),
   { method: 'PptxDocument.addCommentJson', mutates: true, call: ({ doc }) => [addComment(doc), doc.commentsJson()] },
   defineRow({
     method: 'PptxDocument.replyToCommentJson',
