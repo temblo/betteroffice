@@ -468,6 +468,48 @@ struct SetShapeStrokeArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetShapeTransformsArgs {
+    slide_id: String,
+    entries: Vec<crate::ShapeTransformEntry>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ArrangeShapesArgs {
+    slide_id: String,
+    shape_ids: Vec<String>,
+    mode: crate::ArrangeMode,
+    #[serde(default)]
+    relative: Option<crate::ArrangeRelative>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ShapeListArgs {
+    slide_id: String,
+    shape_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DuplicateShapesArgs {
+    slide_id: String,
+    shape_ids: Vec<String>,
+    #[serde(default)]
+    dx: i64,
+    #[serde(default)]
+    dy: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AddLineArgs {
+    slide_id: String,
+    draft: crate::LineDraft,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SetShapeAdjustArgs {
     slide_id: String,
@@ -1336,6 +1378,81 @@ impl Document {
                     &args.shape_id,
                     &args.stroke,
                 )
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_shape_transforms_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: SetShapeTransformsArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_shape_transforms(&local_context(), &args.slide_id, &args.entries)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn arrange_shapes_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: ArrangeShapesArgs = parse_args(args)?;
+        json(
+            self.session
+                .arrange_shapes(
+                    &local_context(),
+                    &args.slide_id,
+                    &args.shape_ids,
+                    args.mode,
+                    args.relative,
+                )
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn group_shapes_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: ShapeListArgs = parse_args(args)?;
+        json(
+            self.session
+                .group_shapes(&local_context(), &args.slide_id, &args.shape_ids)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn ungroup_shapes_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: ShapeListArgs = parse_args(args)?;
+        json(
+            self.session
+                .ungroup_shapes(&local_context(), &args.slide_id, &args.shape_ids)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn remove_shapes_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: ShapeListArgs = parse_args(args)?;
+        json(
+            self.session
+                .remove_shapes(&local_context(), &args.slide_id, &args.shape_ids)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn duplicate_shapes_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: DuplicateShapesArgs = parse_args(args)?;
+        json(
+            self.session
+                .duplicate_shapes(
+                    &local_context(),
+                    &args.slide_id,
+                    &args.shape_ids,
+                    args.dx,
+                    args.dy,
+                )
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn add_line_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: AddLineArgs = parse_args(args)?;
+        json(
+            self.session
+                .add_line(&local_context(), &args.slide_id, &args.draft)
                 .map_err(message_error)?,
         )
     }

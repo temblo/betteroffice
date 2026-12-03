@@ -212,6 +212,7 @@ fn edited_outlines_override_the_resolved_style() {
             &ShapeStroke {
                 color: None,
                 width_pt: Some(1.5),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -235,6 +236,7 @@ fn edited_outlines_override_the_resolved_style() {
             &ShapeStroke {
                 color: Some("#FEDCBA".to_owned()),
                 width_pt: Some(1.5),
+                ..Default::default()
             },
         )
         .unwrap();

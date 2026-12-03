@@ -540,3 +540,106 @@ fn read_command_content_matches_session() {
     pair.assert_snapshot();
     assert_eq!(pair.snapshot(), before);
 }
+
+#[test]
+fn arrangement_matches_session() {
+    use betteroffice_pptx::{ArrangeMode, LineDraft, LinePoint, ShapeTransformEntry};
+    let pair = Pair::demo();
+    let slide = pair.snapshot().slides[0].clone();
+    let ids: Vec<String> = slide
+        .shapes
+        .iter()
+        .filter(|shape| shape.placeholder.is_none())
+        .take(2)
+        .map(|shape| shape.id.clone())
+        .collect();
+    assert_eq!(ids.len(), 2);
+    let entries = [ShapeTransformEntry {
+        shape_id: ids[0].clone(),
+        rotation_deg: Some(15.0),
+        flip_v: Some(true),
+        ..Default::default()
+    }];
+    assert_eq!(
+        pair.facade
+            .set_shape_transforms(&pair.context, &slide.id, &entries)
+            .unwrap(),
+        pair.session
+            .set_shape_transforms(&pair.context, &slide.id, &entries)
+            .unwrap()
+    );
+    pair.assert_snapshot();
+    assert_eq!(
+        pair.facade
+            .arrange_shapes(
+                &pair.context,
+                &slide.id,
+                &ids,
+                ArrangeMode::AlignMiddle,
+                None
+            )
+            .unwrap(),
+        pair.session
+            .arrange_shapes(
+                &pair.context,
+                &slide.id,
+                &ids,
+                ArrangeMode::AlignMiddle,
+                None
+            )
+            .unwrap()
+    );
+    pair.assert_snapshot();
+    let line = LineDraft {
+        name: "Parity line".into(),
+        start: LinePoint { x: 0, y: 0 },
+        end: LinePoint {
+            x: 400_000,
+            y: 800_000,
+        },
+        stroke: Default::default(),
+    };
+    assert_eq!(
+        pair.facade
+            .add_line(&pair.context, &slide.id, &line)
+            .unwrap(),
+        pair.session
+            .add_line(&pair.context, &slide.id, &line)
+            .unwrap()
+    );
+    let group = pair
+        .facade
+        .group_shapes(&pair.context, &slide.id, &ids)
+        .unwrap();
+    assert_eq!(
+        group,
+        pair.session
+            .group_shapes(&pair.context, &slide.id, &ids)
+            .unwrap()
+    );
+    let ids = vec![group.shape_id];
+    assert_eq!(
+        pair.facade
+            .duplicate_shapes(&pair.context, &slide.id, &ids, 10, 10)
+            .unwrap(),
+        pair.session
+            .duplicate_shapes(&pair.context, &slide.id, &ids, 10, 10)
+            .unwrap()
+    );
+    assert_eq!(
+        pair.facade
+            .ungroup_shapes(&pair.context, &slide.id, &ids)
+            .unwrap(),
+        pair.session
+            .ungroup_shapes(&pair.context, &slide.id, &ids)
+            .unwrap()
+    );
+    pair.assert_snapshot();
+    let before = pair.snapshot();
+    pair.assert_refusal(
+        pair.facade.remove_shapes(&pair.context, &slide.id, &ids),
+        pair.session.remove_shapes(&pair.context, &slide.id, &ids),
+    );
+    assert_eq!(pair.snapshot(), before);
+    assert_eq!(pair.facade.save().unwrap(), pair.session.save().unwrap());
+}

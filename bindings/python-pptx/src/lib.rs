@@ -2057,7 +2057,7 @@ impl PyPresentation {
         width_pt: Option<f64>,
     ) -> PyResult<PyStrokeEdit> {
         let slide_id = self.resolve_slide_id(slide)?;
-        let stroke = ShapeStroke { color, width_pt };
+        let stroke = ShapeStroke { color, width_pt, ..Default::default() };
         let receipt = self.committed(self.presentation.set_shape_stroke(
             &self.edit_ctx(),
             &slide_id,

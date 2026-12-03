@@ -1,13 +1,13 @@
 //! Baseline-diff write-back: the live CRDT state is compared against the
 //! package's seeded baseline snapshot and only differences are written.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use base64::Engine as _;
 use ooxml_drawingml::{ColorValue, ShapeFill};
 use pptx_parse::{
     BackgroundWrite, Bullet, CommentAuthorWrite, CommentFlavor, CommentSlide, CommentWrite,
-    CommentsWrite, DeckWrite, InheritedTransform, LinkWrite, NotesWrite, ParagraphWrite,
+    CommentsWrite, DeckWrite, GroupAdd, InheritedTransform, LinkWrite, NotesWrite, ParagraphWrite,
     PictureAdd, PptxPackage, RunProperties, RunWrite, ShapeAdd, ShapeNode, ShapePatch, ShapeWrite,
     SlideWrite, TextAutofit, TextTarget, TextWrite,
 };
@@ -137,6 +137,7 @@ fn deck_write(
     east_asian_fonts: &EastAsianFonts,
 ) -> EditResult<DeckWrite> {
     let package = session.package();
+    let unlocked = session.unlocked_shapes()?;
     let baseline_slides: HashMap<&str, &SlideSnapshot> = baseline
         .slides
         .iter()
@@ -166,15 +167,8 @@ fn deck_write(
             }
             Some(base) => SlideWrite::Patch {
                 part_path: source_part_path(slide)?,
-                shapes: shape_writes(
-                    &slide.shapes,
-                    &base.shapes,
-                    context.source_shapes,
-                    autofit,
-                    &context,
-                    session,
-                    east_asian_fonts,
-                )?,
+                shapes: Writes::new(&unlocked, &base.shapes, autofit, &context, east_asian_fonts)
+                    .slide(&slide.shapes)?,
                 background: background_write(slide, base),
                 layout_part_path: changed_layout(slide, base),
             },
@@ -191,15 +185,14 @@ fn deck_write(
                 }
                 SlideWrite::Clone {
                     part_path: source_part_path(slide)?,
-                    shapes: shape_writes(
-                        &slide.shapes,
+                    shapes: Writes::new(
+                        &unlocked,
                         &base.shapes,
-                        context.source_shapes,
                         autofit,
                         &context,
-                        session,
                         east_asian_fonts,
-                    )?,
+                    )
+                    .slide(&slide.shapes)?,
                     background: background_write(slide, &base),
                     layout_part_path: changed_layout(slide, &base),
                 }
@@ -207,11 +200,8 @@ fn deck_write(
             None => SlideWrite::Add {
                 name: slide.name.clone(),
                 layout_part_path: slide.layout_part_path.clone(),
-                shapes: slide
-                    .shapes
-                    .iter()
-                    .map(|shape| shape_add(shape, autofit, &context, east_asian_fonts))
-                    .collect::<EditResult<Vec<_>>>()?,
+                shapes: Writes::new(&unlocked, &[], autofit, &context, east_asian_fonts)
+                    .slide(&slide.shapes)?,
                 background: slide.background.clone().map(Box::new),
             },
         };
@@ -571,95 +561,311 @@ fn source_part_path(slide: &SlideSnapshot) -> EditResult<String> {
         .ok_or_else(|| EditError::Write(format!("slide {} has no source part", slide.id)))
 }
 
-fn shape_writes(
-    current: &[ShapeSnapshot],
-    baseline: &[ShapeSnapshot],
-    source: &[ShapeNode],
-    autofit: &HashMap<String, TextAutofit>,
-    context: &SlideContext<'_>,
-    session: &DeckSession,
-    east_asian_fonts: &EastAsianFonts,
-) -> EditResult<Vec<ShapeWrite>> {
-    let baseline_shapes: HashMap<&str, &ShapeSnapshot> = baseline
+/// Where a list of writes sits in the slide's source tree.
+struct Level<'a> {
+    prefix: Vec<usize>,
+    source: &'a [ShapeNode],
+    /// Inside a copy: the original's shapes under the copy's ids.
+    copied: Option<&'a [ShapeSnapshot]>,
+}
+
+/// Turns a slide's live shapes into writes against its source part.
+struct Writes<'a> {
+    /// Shapes an edit unlocked; older decks never recorded a lock, so `false` alone is no edit.
+    unlocked: &'a HashSet<String>,
+    baseline: HashMap<&'a str, &'a ShapeSnapshot>,
+    by_path: HashMap<Vec<usize>, &'a ShapeSnapshot>,
+    autofit: &'a HashMap<String, TextAutofit>,
+    context: &'a SlideContext<'a>,
+    east_asian_fonts: &'a EastAsianFonts,
+}
+
+fn index_baseline<'a>(
+    shapes: &'a [ShapeSnapshot],
+    baseline: &mut HashMap<&'a str, &'a ShapeSnapshot>,
+    by_path: &mut HashMap<Vec<usize>, &'a ShapeSnapshot>,
+) {
+    for shape in shapes {
+        baseline.insert(shape.id.as_str(), shape);
+        if let Some(path) = shape_source_path(shape) {
+            by_path.insert(path, shape);
+        }
+        index_baseline(&shape.children, baseline, by_path);
+    }
+}
+
+fn parse_path(path: &str) -> Option<Vec<usize>> {
+    path.split('.')
+        .map(|segment| segment.parse().ok())
+        .collect()
+}
+
+fn shape_source_path(shape: &ShapeSnapshot) -> Option<Vec<usize>> {
+    crate::arrange::source_path(&shape.id, shape.source_id).and_then(|path| parse_path(&path))
+}
+
+fn source_node_at<'n>(nodes: &'n [ShapeNode], path: &[usize]) -> Option<&'n ShapeNode> {
+    let (first, rest) = path.split_first()?;
+    let node = nodes.get(*first)?;
+    if rest.is_empty() {
+        return Some(node);
+    }
+    match node {
+        ShapeNode::Group(group) => source_node_at(&group.children, rest),
+        _ => None,
+    }
+}
+
+/// `base` under the ids of `copy`, so unchanged parts of a copy compare equal.
+fn rebase_copy(base: &ShapeSnapshot, copy: &ShapeSnapshot) -> ShapeSnapshot {
+    let mut rebased = base.clone();
+    rebased.id.clone_from(&copy.id);
+    rebased.copy_of.clone_from(&copy.copy_of);
+    for (story, renamed) in rebased.text_stories.iter_mut().zip(&copy.text_stories) {
+        let old_prefix = format!("para:{}:", story.id);
+        story.id.clone_from(&renamed.id);
+        for paragraph in &mut story.paragraphs {
+            if let Some(index) = paragraph.id.strip_prefix(&old_prefix) {
+                paragraph.id = format!("para:{}:{index}", story.id);
+            }
+        }
+    }
+    rebased.children = base
+        .children
         .iter()
-        .map(|shape| (shape.id.as_str(), shape))
-        .collect();
-    let mut writes = Vec::with_capacity(current.len());
-    for shape in current {
-        let write = match baseline_shapes.get(shape.id.as_str()) {
-            Some(base)
-                if *base == shape && !shape_has_east_asian_fonts(shape, east_asian_fonts) =>
+        .map(|child| {
+            let path = crate::arrange::source_path(&child.id, child.source_id);
+            match copy
+                .children
+                .iter()
+                .find(|candidate| candidate.copy_of.is_some() && candidate.copy_of == path)
             {
-                ShapeWrite::Keep {
-                    source_index: addressed_source_index(shape, source)?,
-                }
+                Some(renamed) => rebase_copy(child, renamed),
+                None => child.clone(),
             }
-            Some(base) => {
-                let index = addressed_source_index(shape, source)?;
-                ShapeWrite::Patch {
-                    source_index: index,
-                    patch: Box::new(shape_patch(
-                        shape,
-                        base,
-                        &source[index],
-                        group_children(source, index),
-                        autofit,
-                        context,
-                        session,
-                        east_asian_fonts,
-                    )?),
-                }
+        })
+        .collect();
+    rebased
+}
+
+impl<'a> Writes<'a> {
+    fn new(
+        unlocked: &'a HashSet<String>,
+        baseline: &'a [ShapeSnapshot],
+        autofit: &'a HashMap<String, TextAutofit>,
+        context: &'a SlideContext<'a>,
+        east_asian_fonts: &'a EastAsianFonts,
+    ) -> Self {
+        let mut index = HashMap::new();
+        let mut by_path = HashMap::new();
+        index_baseline(baseline, &mut index, &mut by_path);
+        Self {
+            unlocked,
+            baseline: index,
+            by_path,
+            autofit,
+            context,
+            east_asian_fonts,
+        }
+    }
+
+    fn slide(&self, current: &[ShapeSnapshot]) -> EditResult<Vec<ShapeWrite>> {
+        self.shapes(
+            current,
+            &Level {
+                prefix: Vec::new(),
+                source: self.context.source_shapes,
+                copied: None,
+            },
+        )
+    }
+
+    fn shapes(&self, current: &[ShapeSnapshot], level: &Level<'_>) -> EditResult<Vec<ShapeWrite>> {
+        current
+            .iter()
+            .map(|shape| self.shape(shape, level))
+            .collect()
+    }
+
+    fn shape(&self, shape: &ShapeSnapshot, level: &Level<'_>) -> EditResult<ShapeWrite> {
+        let child_of_level =
+            |path: &[usize]| path.len() > level.prefix.len() && path.starts_with(&level.prefix);
+        if let Some(copied) = level.copied {
+            let base = copied.iter().find(|base| base.id == shape.id);
+            let path = shape.copy_of.as_deref().and_then(parse_path);
+            if let (Some(base), Some(path)) = (base, path)
+                && path.len() == level.prefix.len() + 1
+                && child_of_level(&path)
+            {
+                return self.in_place(shape, base, path[level.prefix.len()], level);
             }
-            None => ShapeWrite::Add(Box::new(shape_add(
-                shape,
-                autofit,
-                context,
-                east_asian_fonts,
-            )?)),
+        } else if let Some(base) = self.baseline.get(shape.id.as_str())
+            && let Some(path) = shape_source_path(shape)
+            && child_of_level(&path)
+        {
+            return self.located(shape, base, &path, level);
+        }
+        if level.copied.is_none()
+            && let Some(path) = shape.copy_of.as_deref().and_then(parse_path)
+            && child_of_level(&path)
+            && let Some(original) = self.by_path.get(&path)
+            && let Some(node) = source_node_at(self.context.source_shapes, &path)
+            && node.id() == shape.source_id
+        {
+            let rebased = rebase_copy(original, shape);
+            let children = Level {
+                prefix: path.clone(),
+                source: node_children(node),
+                copied: Some(&rebased.children),
+            };
+            let patch = self.patch(shape, &rebased, node, &children)?;
+            return Ok(ShapeWrite::Copy {
+                path: path[level.prefix.len()..].to_vec(),
+                patch: Box::new(patch),
+            });
+        }
+        if shape.kind == ShapeKind::Group {
+            let child = shape.child_rect.unwrap_or(crate::ShapeRect {
+                x: shape.x,
+                y: shape.y,
+                width: shape.width,
+                height: shape.height,
+            });
+            return Ok(ShapeWrite::Group {
+                group: Box::new(GroupAdd {
+                    name: shape.name.clone(),
+                    x: shape.x,
+                    y: shape.y,
+                    width: shape.width,
+                    height: shape.height,
+                    child_x: child.x,
+                    child_y: child.y,
+                    child_width: child.width,
+                    child_height: child.height,
+                    rotation_deg: shape.rotation_deg,
+                    flip_h: shape.flip_h,
+                    flip_v: shape.flip_v,
+                }),
+                children: self.shapes(&shape.children, level)?,
+            });
+        }
+        Ok(ShapeWrite::Add(Box::new(shape_add(
+            shape,
+            self.autofit,
+            self.context,
+            self.east_asian_fonts,
+        )?)))
+    }
+
+    /// A source shape at `path`, at this level or lifted out of a group below it.
+    fn located(
+        &self,
+        shape: &ShapeSnapshot,
+        base: &ShapeSnapshot,
+        path: &[usize],
+        level: &Level<'_>,
+    ) -> EditResult<ShapeWrite> {
+        let index = path[level.prefix.len()];
+        if path.len() == level.prefix.len() + 1 {
+            return self.in_place(shape, base, index, level);
+        }
+        let Some(ShapeNode::Group(group)) = level.source.get(index) else {
+            return Err(EditError::Write(format!(
+                "shape {} no longer addresses a source group",
+                shape.id
+            )));
         };
-        writes.push(write);
+        let inner = Level {
+            prefix: path[..=level.prefix.len()].to_vec(),
+            source: &group.children,
+            copied: None,
+        };
+        Ok(ShapeWrite::Lift {
+            source_index: index,
+            child: Box::new(self.located(shape, base, path, &inner)?),
+        })
     }
-    Ok(writes)
+
+    fn in_place(
+        &self,
+        shape: &ShapeSnapshot,
+        base: &ShapeSnapshot,
+        index: usize,
+        level: &Level<'_>,
+    ) -> EditResult<ShapeWrite> {
+        let node = match level.source.get(index) {
+            Some(node) if node.id() == shape.source_id => node,
+            _ => {
+                return Err(EditError::Write(format!(
+                    "shape {} no longer addresses source shape {}: this update was seeded by a \
+                     different parse of the file and has to be re-seeded from it",
+                    shape.id, shape.source_id
+                )));
+            }
+        };
+        if base == shape && !shape_has_east_asian_fonts(shape, self.east_asian_fonts) {
+            return Ok(ShapeWrite::Keep {
+                source_index: index,
+            });
+        }
+        let mut prefix = level.prefix.clone();
+        prefix.push(index);
+        let children = Level {
+            prefix,
+            source: node_children(node),
+            copied: level.copied.map(|_| base.children.as_slice()),
+        };
+        Ok(ShapeWrite::Patch {
+            source_index: index,
+            patch: Box::new(self.patch(shape, base, node, &children)?),
+        })
+    }
+
+    fn patch(
+        &self,
+        shape: &ShapeSnapshot,
+        base: &ShapeSnapshot,
+        node: &ShapeNode,
+        children: &Level<'_>,
+    ) -> EditResult<ShapePatch> {
+        let mut patch = shape_patch(
+            shape,
+            base,
+            node,
+            self.autofit,
+            self.context,
+            self.east_asian_fonts,
+        )?;
+        if shape.aspect_ratio_locked != base.aspect_ratio_locked
+            && (shape.aspect_ratio_locked || self.unlocked.contains(&shape.id))
+        {
+            patch.aspect_locked = Some(shape.aspect_ratio_locked);
+        }
+        if shape.children != base.children
+            || shape
+                .children
+                .iter()
+                .any(|child| shape_has_east_asian_fonts(child, self.east_asian_fonts))
+        {
+            patch.children = self.shapes(&shape.children, children)?;
+        }
+        Ok(patch)
+    }
 }
 
-/// Checks the source identity before resolving an ordinal.
-fn addressed_source_index(shape: &ShapeSnapshot, source: &[ShapeNode]) -> EditResult<usize> {
-    let index = source_index(&shape.id)?;
-    match source.get(index) {
-        Some(node) if node.id() == shape.source_id => Ok(index),
-        _ => Err(EditError::Write(format!(
-            "shape {} no longer addresses source shape {}: this update was seeded by a \
-             different parse of the file and has to be re-seeded from it",
-            shape.id, shape.source_id
-        ))),
-    }
-}
-
-fn group_children(source: &[ShapeNode], index: usize) -> &[ShapeNode] {
-    match source.get(index) {
-        Some(ShapeNode::Group(group)) => &group.children,
+fn node_children(node: &ShapeNode) -> &[ShapeNode] {
+    match node {
+        ShapeNode::Group(group) => &group.children,
         _ => &[],
     }
 }
 
-fn source_index(shape_id: &str) -> EditResult<usize> {
-    shape_id
-        .rfind(":shape:")
-        .map(|position| &shape_id[position + ":shape:".len()..])
-        .and_then(|path| path.rsplit('.').next())
-        .and_then(|segment| segment.parse().ok())
-        .ok_or_else(|| EditError::Write(format!("shape {shape_id} has no source index")))
-}
-
-#[allow(clippy::too_many_arguments)]
 fn shape_patch(
     shape: &ShapeSnapshot,
     base: &ShapeSnapshot,
     source: &ShapeNode,
-    source_children: &[ShapeNode],
     autofit: &HashMap<String, TextAutofit>,
     context: &SlideContext<'_>,
-    session: &DeckSession,
     east_asian_fonts: &EastAsianFonts,
 ) -> EditResult<ShapePatch> {
     let mut patch = ShapePatch::default();
@@ -696,6 +902,12 @@ fn shape_patch(
                     flip_vertical: shape.flip_v,
                 })
         });
+    }
+    if shape.rotation_deg != base.rotation_deg {
+        patch.rotation_deg = Some(shape.rotation_deg);
+    }
+    if (shape.flip_h, shape.flip_v) != (base.flip_h, base.flip_v) {
+        patch.flips = Some((shape.flip_h, shape.flip_v));
     }
     if shape.fill != base.fill {
         patch.fill = Some(
@@ -762,22 +974,6 @@ fn shape_patch(
             autofit,
             paragraphs: paragraph_writes(story, base_story, story_ea_fonts, context.slide_indices)?,
         });
-    }
-    if shape.children != base.children
-        || shape
-            .children
-            .iter()
-            .any(|child| shape_has_east_asian_fonts(child, east_asian_fonts))
-    {
-        patch.children = shape_writes(
-            &shape.children,
-            &base.children,
-            source_children,
-            autofit,
-            context,
-            session,
-            east_asian_fonts,
-        )?;
     }
     Ok(patch)
 }
@@ -1065,6 +1261,7 @@ fn shape_add(
         inset_bottom: shape.text_insets.and_then(|insets| insets.bottom),
         paragraphs,
         picture: None,
+        connector: crate::arrange::is_line_geometry(&shape.geometry),
     })
 }
 
@@ -1103,5 +1300,6 @@ fn picture_shape_add(shape: &ShapeSnapshot) -> EditResult<ShapeAdd> {
             media_bytes,
             content_type: pending.content_type.clone(),
         }),
+        connector: false,
     })
 }

@@ -361,6 +361,12 @@ pub struct ShapeSnapshot {
     pub graphic: Option<GraphicFrameData>,
     pub text_stories: Vec<StorySnapshot>,
     pub children: Vec<ShapeSnapshot>,
+    /// A group's child coordinate space (`a:chOff`, `a:chExt`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_rect: Option<ShapeRect>,
+    /// The source path of the shape a duplicate was copied from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
 }
 
 /// The transform a placeholder takes from its layout or master.
@@ -651,6 +657,115 @@ mod picture_media_base64 {
 pub struct ShapeStroke {
     pub color: Option<String>,
     pub width_pt: Option<f64>,
+    /// An `a:prstDash` value; `solid` removes the dash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dash: Option<String>,
+    /// An `a:headEnd` type; `none` removes the arrow head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_end: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail_end: Option<String>,
+}
+
+impl ShapeStroke {
+    pub(crate) fn is_clear(&self) -> bool {
+        self.color.is_none()
+            && self.width_pt.is_none()
+            && self.dash.is_none()
+            && self.head_end.is_none()
+            && self.tail_end.is_none()
+    }
+}
+
+/// New geometry for one shape; absent fields stay as they are.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ShapeTransformEntry {
+    pub shape_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rect: Option<ShapeRect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation_deg: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flip_h: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flip_v: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aspect_ratio_locked: Option<bool>,
+}
+
+/// A shape's rectangle, rotation, flips and aspect lock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShapeGeometry {
+    pub rect: ShapeRect,
+    pub rotation_deg: f64,
+    pub flip_h: bool,
+    pub flip_v: bool,
+    pub aspect_ratio_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShapeGeometryChange {
+    pub shape_id: String,
+    pub before: ShapeGeometry,
+    pub after: ShapeGeometry,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShapeTransformReceipt {
+    pub slide_id: String,
+    pub changes: Vec<ShapeGeometryChange>,
+}
+
+/// How `arrange_shapes` lines shapes up.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ArrangeMode {
+    AlignLeft,
+    AlignCenter,
+    AlignRight,
+    AlignTop,
+    AlignMiddle,
+    AlignBottom,
+    DistributeHorizontally,
+    DistributeVertically,
+}
+
+/// What shapes align or distribute against.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ArrangeRelative {
+    Slide,
+    Selection,
+}
+
+/// The shapes a structural operation produced, in paint order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShapesReceipt {
+    pub slide_id: String,
+    pub shape_ids: Vec<String>,
+}
+
+/// A straight line from `start` to `end`, in EMU.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LineDraft {
+    pub name: String,
+    pub start: LinePoint,
+    pub end: LinePoint,
+    #[serde(default)]
+    pub stroke: ShapeStroke,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinePoint {
+    pub x: i64,
+    pub y: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

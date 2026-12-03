@@ -87,6 +87,7 @@ fn a_connector_edit_keeps_its_joins() {
             &ShapeStroke {
                 color: Some("#0000FF".to_owned()),
                 width_pt: Some(3.0),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -139,6 +140,7 @@ fn a_pre_connector_update_keeps_numbering_shapes_without_the_connector() {
             &ShapeStroke {
                 color: Some("#00FF00".to_owned()),
                 width_pt: Some(1.0),
+                ..Default::default()
             },
         )
         .unwrap();

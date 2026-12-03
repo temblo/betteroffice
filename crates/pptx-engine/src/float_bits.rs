@@ -151,6 +151,8 @@ impl FloatBitsWalk for pptx_edit::ShapeSnapshot {
             graphic,
             text_stories,
             children,
+            child_rect,
+            copy_of,
         } = self;
         id.float_bits(out);
         source_id.float_bits(out);
@@ -186,7 +188,13 @@ impl FloatBitsWalk for pptx_edit::ShapeSnapshot {
         graphic.float_bits(out);
         text_stories.float_bits(out);
         children.float_bits(out);
+        child_rect.float_bits(out);
+        copy_of.float_bits(out);
     }
+}
+
+impl FloatBitsWalk for pptx_edit::ShapeRect {
+    fn float_bits(&self, _out: &mut Vec<u64>) {}
 }
 
 impl FloatBitsWalk for pptx_edit::TextAutofitMode {

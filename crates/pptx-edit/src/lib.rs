@@ -14,6 +14,7 @@ use yrs::{
     Transact, Update, WriteTxn,
 };
 
+mod arrange;
 mod batch;
 mod comments;
 mod deck;
@@ -45,6 +46,7 @@ mod target;
 pub mod test_counters;
 mod undo;
 
+pub use arrange::MAX_ARRANGED_SHAPES;
 pub use batch::{
     BackgroundGuard, DocumentVersion, EditApplication, EditFailure, EditFailureCode, EditHistory,
     EditOutcome, EditPreview, EditReceipt, EditRefusal, EditRequest, EditSource, EditStep,

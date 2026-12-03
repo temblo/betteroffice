@@ -1880,6 +1880,7 @@ impl FontRequestWalker<'_, '_> {
                         origin_y: rect.y,
                         scale_x,
                         scale_y,
+                        frame: Isometry::IDENTITY,
                     };
                     for (index, child) in drawing.shapes.iter().enumerate() {
                         self.parsed_shape(child, &format!("{shape_id}:{index}"), space)?;
@@ -2131,18 +2132,23 @@ impl<'a> LayoutBuilder<'a> {
         let resolved = resolved_transform_value(shape, original, layout_node, master_node);
         let rect = space.map_transform(&resolved);
         if shape.kind == ShapeKind::Group {
-            let group_transform = original
-                .and_then(node_group_transform)
-                .or_else(|| layout_node.and_then(node_group_transform))
-                .or_else(|| master_node.and_then(node_group_transform));
+            let group_transform = snapshot_group_transform(
+                shape,
+                &resolved,
+                original
+                    .and_then(node_group_transform)
+                    .or_else(|| layout_node.and_then(node_group_transform))
+                    .or_else(|| master_node.and_then(node_group_transform)),
+            );
             let child_space = group_transform
-                .map(|transform| space.for_group(rect, transform))
+                .map(|transform| space.for_group(rect, &transform))
                 .unwrap_or(space);
             for child in &shape.children {
                 self.render_snapshot_shape(child, child_space)?;
             }
             return Ok(());
         }
+        let (rect, placed) = space.place(&resolved);
         let stable_id = shape.id.clone();
         let inherited_geometry = if shape.placeholder.is_some()
             && matches!(original, Some(ShapeNode::Shape(source))
@@ -2162,11 +2168,7 @@ impl<'a> LayoutBuilder<'a> {
             Some(ShapeNode::Shape(source)) => (&source.geometry, &source.adjust_values),
             _ => (&shape.geometry, &shape.adjust_values),
         };
-        let transform = Transform {
-            rotation_deg: resolved.rotation_deg as f32,
-            flip_h: resolved.flip_h,
-            flip_v: resolved.flip_v,
-        };
+        let transform = placed;
         let mut bent_connector = None;
         if self.shape_filter.is_none() {
             let inherited = [original, layout_node, master_node];
@@ -2425,12 +2427,7 @@ impl<'a> LayoutBuilder<'a> {
             return Ok(());
         }
         let base = node_base(shape);
-        let rect = space.map_transform(&base.transform);
-        let transform = Transform {
-            rotation_deg: base.transform.rotation_deg as f32,
-            flip_h: base.transform.flip_h,
-            flip_v: base.transform.flip_v,
-        };
+        let (rect, transform) = space.place(&base.transform);
         let mut bent_connector = None;
         match shape {
             ShapeNode::Shape(value) => {
@@ -3104,6 +3101,7 @@ impl<'a> LayoutBuilder<'a> {
                 origin_y: rect.y,
                 scale_x,
                 scale_y,
+                frame: Isometry::IDENTITY,
             };
             for (index, shape) in drawing.shapes.iter().enumerate() {
                 self.render_parsed_shape(
@@ -7286,6 +7284,86 @@ struct Space {
     origin_y: f32,
     scale_x: f32,
     scale_y: f32,
+    frame: Isometry,
+}
+
+/// The rotations and flips of the groups around a space, as one rigid motion.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Isometry {
+    m: [f32; 4],
+    t: [f32; 2],
+}
+
+impl Isometry {
+    const IDENTITY: Self = Self {
+        m: [1.0, 0.0, 0.0, 1.0],
+        t: [0.0, 0.0],
+    };
+
+    /// Flips then rotates about `center`.
+    fn about(center: (f32, f32), rotation_deg: f32, flip_h: bool, flip_v: bool) -> Self {
+        let (sin, cos) = rotation_deg.to_radians().sin_cos();
+        let (fx, fy) = (
+            if flip_h { -1.0 } else { 1.0 },
+            if flip_v { -1.0 } else { 1.0 },
+        );
+        let m = [cos * fx, -sin * fy, sin * fx, cos * fy];
+        let t = [
+            center.0 - (m[0] * center.0 + m[1] * center.1),
+            center.1 - (m[2] * center.0 + m[3] * center.1),
+        ];
+        Self { m, t }
+    }
+
+    fn then(self, outer: Self) -> Self {
+        let [a, b, c, d] = outer.m;
+        let [e, f, g, h] = self.m;
+        Self {
+            m: [a * e + b * g, a * f + b * h, c * e + d * g, c * f + d * h],
+            t: [
+                a * self.t[0] + b * self.t[1] + outer.t[0],
+                c * self.t[0] + d * self.t[1] + outer.t[1],
+            ],
+        }
+    }
+
+    fn apply(self, (x, y): (f32, f32)) -> (f32, f32) {
+        (
+            self.m[0] * x + self.m[1] * y + self.t[0],
+            self.m[2] * x + self.m[3] * y + self.t[1],
+        )
+    }
+
+    /// A shape's rectangle and transform once the surrounding groups turn it.
+    fn place(self, rect: PxRect, transform: Transform) -> (PxRect, Transform) {
+        if self == Self::IDENTITY {
+            return (rect, transform);
+        }
+        let (x, y) = self.apply((rect.x + rect.w / 2.0, rect.y + rect.h / 2.0));
+        let mirrored = self.m[0] * self.m[3] - self.m[1] * self.m[2] < 0.0;
+        let angle = if mirrored {
+            (-self.m[2]).atan2(-self.m[0]).to_degrees() - transform.rotation_deg
+        } else {
+            self.m[2].atan2(self.m[0]).to_degrees() + transform.rotation_deg
+        };
+        let rotation_deg = angle.rem_euclid(360.0);
+        (
+            PxRect {
+                x: safe_geometry(x - rect.w / 2.0),
+                y: safe_geometry(y - rect.h / 2.0),
+                ..rect
+            },
+            Transform {
+                rotation_deg: if (rotation_deg - 360.0).abs() < 1e-4 || rotation_deg.abs() < 1e-4 {
+                    0.0
+                } else {
+                    rotation_deg
+                },
+                flip_h: transform.flip_h != mirrored,
+                flip_v: transform.flip_v,
+            },
+        )
+    }
 }
 
 impl Space {
@@ -7295,7 +7373,20 @@ impl Space {
             origin_y: 0.0,
             scale_x: 1.0 / EMU_PER_CSS_PIXEL,
             scale_y: 1.0 / EMU_PER_CSS_PIXEL,
+            frame: Isometry::IDENTITY,
         }
+    }
+
+    /// A shape's drawn rectangle and transform in this space.
+    fn place(self, transform: &ShapeTransform) -> (PxRect, Transform) {
+        self.frame.place(
+            self.map_transform(transform),
+            Transform {
+                rotation_deg: transform.rotation_deg as f32,
+                flip_h: transform.flip_h,
+                flip_v: transform.flip_v,
+            },
+        )
     }
 
     fn map_transform(self, transform: &ShapeTransform) -> PxRect {
@@ -7319,11 +7410,25 @@ impl Space {
         let child_y = transform.child_y.unwrap_or_default() as f32;
         let origin_x = safe_geometry(rect.x - child_x * scale_x);
         let origin_y = safe_geometry(rect.y - child_y * scale_y);
+        let turned =
+            transform.rotation_deg.rem_euclid(360.0) != 0.0 || transform.flip_h || transform.flip_v;
+        let frame = if turned {
+            Isometry::about(
+                (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0),
+                transform.rotation_deg as f32,
+                transform.flip_h,
+                transform.flip_v,
+            )
+            .then(self.frame)
+        } else {
+            self.frame
+        };
         Self {
             origin_x,
             origin_y,
             scale_x,
             scale_y,
+            frame,
         }
     }
 }
@@ -7695,6 +7800,34 @@ fn node_text(node: &ShapeNode) -> Option<&TextBody> {
         ShapeNode::Shape(shape) => shape.text.as_ref(),
         _ => None,
     }
+}
+
+/// A live group's transform with the child space it carries, falling back to its source's.
+fn snapshot_group_transform(
+    shape: &ShapeSnapshot,
+    resolved: &ShapeTransform,
+    source: Option<&ShapeTransform>,
+) -> Option<ShapeTransform> {
+    let child = shape
+        .child_rect
+        .map(|rect| (rect.x, rect.y, rect.width, rect.height));
+    let (child_x, child_y, child_width, child_height) = match (child, source) {
+        (Some(child), _) => (Some(child.0), Some(child.1), Some(child.2), Some(child.3)),
+        (None, Some(source)) => (
+            source.child_x,
+            source.child_y,
+            source.child_width,
+            source.child_height,
+        ),
+        (None, None) => return None,
+    };
+    Some(ShapeTransform {
+        child_x,
+        child_y,
+        child_width,
+        child_height,
+        ..resolved.clone()
+    })
 }
 
 fn node_group_transform(node: &ShapeNode) -> Option<&ShapeTransform> {
@@ -13803,6 +13936,8 @@ mod tests {
     #[test]
     fn autofit_edit_scan_is_linear_for_large_unchanged_slides() {
         let shape = ShapeSnapshot {
+            child_rect: None,
+            copy_of: None,
             id: String::new(),
             source_id: 0,
             kind: ShapeKind::Shape,
@@ -15390,6 +15525,8 @@ mod tests {
         assert!(!slide_number(12).matches(&indexed));
 
         let snapshot = ShapeSnapshot {
+            child_rect: None,
+            copy_of: None,
             aspect_ratio_locked: false,
             id: "placeholder".to_owned(),
             source_id: 1,

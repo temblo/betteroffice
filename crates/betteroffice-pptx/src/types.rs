@@ -9,6 +9,10 @@ pub use pptx_edit::structured::{
     snapshot_outcome_json,
 };
 pub use pptx_edit::{
+    ArrangeMode, ArrangeRelative, LineDraft, LinePoint, MAX_ARRANGED_SHAPES, ShapeGeometry,
+    ShapeGeometryChange, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt,
+};
+pub use pptx_edit::{
     BackgroundGuard, DocumentVersion, EditApplication, EditFailure, EditFailureCode, EditHistory,
     EditOutcome, EditPreview, EditReceipt, EditRefusal, EditRequest, EditSource, EditStep,
     EditTarget, EditValidation, FillGuard, FindMatch, FindOutcome, FindRequest, FindResponse,

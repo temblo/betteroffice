@@ -10,6 +10,10 @@ use pptx_edit::structured::{
     PptxExportOptions, PptxExportResult, PptxMarkdownContent, PptxStructuredContent,
 };
 use pptx_edit::{
+    ArrangeMode, ArrangeRelative, LineDraft, ShapeTransformEntry, ShapeTransformReceipt,
+    ShapesReceipt,
+};
+use pptx_edit::{
     CaretAnchor, CommandReadResponse, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSession,
     DeckSnapshot, DocumentVersion, EditCtx, EditError, EditOutcome, EditRefusal, EditRequest,
     FindOutcome, FindRequest, HistoryReceipt, HyperlinkTarget, ParagraphPropertiesPatch,
@@ -640,6 +644,81 @@ impl Presentation {
         Ok(self
             .session
             .set_shape_stroke(context, slide_id, shape_id, stroke)?)
+    }
+
+    /// Sets the rectangle, rotation, flips or aspect lock of shapes on one slide as one change.
+    pub fn set_shape_transforms(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        entries: &[ShapeTransformEntry],
+    ) -> Result<ShapeTransformReceipt> {
+        Ok(self
+            .session
+            .set_shape_transforms(context, slide_id, entries)?)
+    }
+
+    /// Aligns or distributes top-level shapes against the slide or their own bounds.
+    pub fn arrange_shapes(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_ids: &[String],
+        mode: ArrangeMode,
+        relative: Option<ArrangeRelative>,
+    ) -> Result<ShapeTransformReceipt> {
+        Ok(self
+            .session
+            .arrange_shapes(context, slide_id, shape_ids, mode, relative)?)
+    }
+
+    pub fn group_shapes(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_ids: &[String],
+    ) -> Result<ShapeReceipt> {
+        Ok(self.session.group_shapes(context, slide_id, shape_ids)?)
+    }
+
+    pub fn ungroup_shapes(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        group_ids: &[String],
+    ) -> Result<ShapesReceipt> {
+        Ok(self.session.ungroup_shapes(context, slide_id, group_ids)?)
+    }
+
+    pub fn remove_shapes(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_ids: &[String],
+    ) -> Result<ShapesReceipt> {
+        Ok(self.session.remove_shapes(context, slide_id, shape_ids)?)
+    }
+
+    pub fn duplicate_shapes(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_ids: &[String],
+        dx: i64,
+        dy: i64,
+    ) -> Result<ShapesReceipt> {
+        Ok(self
+            .session
+            .duplicate_shapes(context, slide_id, shape_ids, dx, dy)?)
+    }
+
+    pub fn add_line(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        draft: &LineDraft,
+    ) -> Result<ShapeReceipt> {
+        Ok(self.session.add_line(context, slide_id, draft)?)
     }
 
     pub fn set_shape_adjust(

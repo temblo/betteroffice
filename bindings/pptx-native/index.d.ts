@@ -59,6 +59,13 @@ export declare class PptxDocument {
   deleteTextProfiledJson(args: string): string
   formatTextJson(args: string): string
   setParagraphAlignmentJson(args: string): string
+  setShapeTransformsJson(args: string): string
+  arrangeShapesJson(args: string): string
+  groupShapesJson(args: string): string
+  ungroupShapesJson(args: string): string
+  removeShapesJson(args: string): string
+  duplicateShapesJson(args: string): string
+  addLineJson(args: string): string
   setParagraphPropertiesJson(args: string): string
   setTextLinkJson(args: string): string
   addCommentJson(args: string): string

@@ -26,9 +26,10 @@ use crate::target::{
     Deck, ParagraphView, Selection, ShapeTarget, StoryTarget, TextRange, TextTarget, keeps_fields,
 };
 use crate::{
-    DeckSession, DeckSnapshot, EditCtx, EditError, EditResult, HyperlinkTarget, MAX_UPDATE_BYTES,
-    ParagraphPropertiesPatch, RunLink, ShapeKind, ShapeRect, ShapeSnapshot, ShapeStroke,
-    StorySnapshot, TextStyle, TextStylePatch,
+    ArrangeMode, ArrangeRelative, DeckSession, DeckSnapshot, EditCtx, EditError, EditResult,
+    HyperlinkTarget, LineDraft, MAX_UPDATE_BYTES, ParagraphPropertiesPatch, RunLink, ShapeKind,
+    ShapeRect, ShapeSnapshot, ShapeStroke, ShapeTransformEntry, StorySnapshot, TextStyle,
+    TextStylePatch,
 };
 
 const MAX_STEPS: usize = 128;
@@ -315,6 +316,54 @@ pub enum EditStep {
         target: ShapeTarget,
         adjustments: BTreeMap<String, f64>,
     },
+    /// Rotation in degrees and flips; absent fields stay.
+    SetShapeTransform {
+        target: ShapeTarget,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rotation_deg: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flip_h: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flip_v: Option<bool>,
+    },
+    /// Aligns or distributes top-level shapes, against the slide for one shape and against
+    /// their own bounds for several unless `relative` says otherwise.
+    ArrangeShapes {
+        target: SlideTarget,
+        shape_ids: Vec<String>,
+        mode: ArrangeMode,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relative: Option<ArrangeRelative>,
+    },
+    /// Groups two or more top-level shapes; the receipt names the group.
+    GroupShapes {
+        target: SlideTarget,
+        shape_ids: Vec<String>,
+    },
+    /// Replaces top-level groups by their children; the receipt names them.
+    UngroupShapes {
+        target: SlideTarget,
+        shape_ids: Vec<String>,
+    },
+    /// Copies top-level shapes on top of the slide, moved by `dx`, `dy` EMU; the receipt names
+    /// the copies.
+    DuplicateShapes {
+        target: SlideTarget,
+        shape_ids: Vec<String>,
+        #[serde(default)]
+        dx: i64,
+        #[serde(default)]
+        dy: i64,
+    },
+    RemoveShapes {
+        target: SlideTarget,
+        shape_ids: Vec<String>,
+    },
+    /// Draws a line on top of the slide; the receipt names it.
+    AddLine {
+        target: SlideTarget,
+        line: LineDraft,
+    },
 }
 
 fn units(text: &str) -> usize {
@@ -473,6 +522,9 @@ pub struct EditReceipt {
     pub step_index: u32,
     pub changed: bool,
     pub target: EditTarget,
+    /// The shapes a structural step made: a group, ungrouped children, copies or a line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shape_ids: Vec<String>,
 }
 
 /// What one step would do at its resolved pre-batch target. It reserves nothing.
@@ -551,6 +603,7 @@ enum Property {
     Fill,
     Stroke,
     Adjust,
+    Orientation,
 }
 
 enum Effect {
@@ -595,6 +648,13 @@ enum Effect {
     Fill(Option<String>),
     Stroke(ShapeStroke),
     Adjust(BTreeMap<String, f64>),
+    Orientation(ShapeTransformEntry),
+    Arrange(Vec<String>, ArrangeMode, Option<ArrangeRelative>),
+    Group(Vec<String>),
+    Ungroup(Vec<String>),
+    Duplicate(Vec<String>, i64, i64),
+    Remove(Vec<String>),
+    Line(LineDraft),
 }
 
 impl Effect {
@@ -635,6 +695,9 @@ struct Planned {
     property: Option<Property>,
     effect: Option<Effect>,
     location: Location,
+    /// Every shape a step over several shapes reads or writes; it conflicts with any other
+    /// step on one of them.
+    shapes: Vec<String>,
 }
 
 impl Planned {
@@ -659,6 +722,7 @@ impl Planned {
             property: None,
             effect,
             location,
+            shapes: Vec::new(),
         }
     }
 
@@ -682,7 +746,39 @@ impl Planned {
             property: Some(property),
             effect,
             location: Location::Target,
+            shapes: Vec::new(),
         }
+    }
+
+    fn structural(
+        index: u32,
+        target: &SlideTarget,
+        shapes: Vec<String>,
+        effect: Option<Effect>,
+    ) -> Self {
+        Self {
+            index,
+            target: EditTarget::Slide(target.clone()),
+            slide_id: target.slide_id.clone(),
+            shape_id: None,
+            story_id: None,
+            claims: Vec::new(),
+            paragraphs: Vec::new(),
+            exclusive: false,
+            property: None,
+            effect,
+            location: Location::Target,
+            shapes,
+        }
+    }
+
+    fn touches(&self, other: &Self) -> bool {
+        !self.shapes.is_empty()
+            && (other
+                .shape_id
+                .as_ref()
+                .is_some_and(|id| self.shapes.contains(id))
+                || other.shapes.iter().any(|id| self.shapes.contains(id)))
     }
 
     fn owned_property(&self) -> Option<(&str, Property)> {
@@ -699,6 +795,9 @@ impl Planned {
     }
 
     fn conflicts(&self, other: &Self) -> bool {
+        if self.touches(other) || other.touches(self) {
+            return true;
+        }
         if self.property.is_some() && self.owned_property() == other.owned_property() {
             return true;
         }
@@ -736,7 +835,12 @@ impl Plan {
         self.steps.iter().any(|planned| planned.effect.is_some())
     }
 
-    fn application(self, applied: bool, version: DocumentVersion) -> EditApplication {
+    fn application(
+        self,
+        applied: bool,
+        version: DocumentVersion,
+        created: &BTreeMap<u32, Vec<String>>,
+    ) -> EditApplication {
         let changed = |id: fn(&Planned) -> Option<&String>| -> Vec<String> {
             self.steps
                 .iter()
@@ -750,7 +854,7 @@ impl Plan {
         EditApplication {
             changed_slides: changed(|planned| Some(&planned.slide_id)),
             changed_stories: changed(|planned| planned.story_id.as_ref()),
-            receipts: receipts(&self.steps, applied),
+            receipts: receipts(&self.steps, applied, created),
             base_version: self.base_version,
             version,
             applied,
@@ -763,6 +867,7 @@ impl Plan {
 struct Staged {
     stage: DeckSession,
     update: Update,
+    created: BTreeMap<u32, Vec<String>>,
 }
 
 fn unsupported(message: impl Into<String>, target: &EditTarget) -> EditFailure {
@@ -1456,6 +1561,257 @@ fn plan_stroke(
     ))
 }
 
+fn plan_orientation(
+    deck: &Deck<'_>,
+    index: u32,
+    target: &ShapeTarget,
+    entry: ShapeTransformEntry,
+) -> Result<Planned, EditFailure> {
+    let requested = EditTarget::Shape(target.clone());
+    let (_, shape, _) = deck.shape(target, &requested)?;
+    let rotation = entry
+        .rotation_deg
+        .map(crate::arrange::normalized_rotation)
+        .transpose()
+        .map_err(|error| invalid(error, &requested))?;
+    let changes = rotation.is_some_and(|rotation| rotation != shape.rotation_deg)
+        || entry.flip_h.is_some_and(|flip| flip != shape.flip_h)
+        || entry.flip_v.is_some_and(|flip| flip != shape.flip_v);
+    Ok(Planned::property(
+        index,
+        requested,
+        &target.slide_id,
+        Some(&shape.id),
+        Property::Orientation,
+        changes.then_some(Effect::Orientation(ShapeTransformEntry {
+            shape_id: shape.id.clone(),
+            ..entry
+        })),
+    ))
+}
+
+/// The listed shapes, each at the top of the slide and named once.
+fn top_level_list<'a>(
+    deck: &Deck<'a>,
+    target: &SlideTarget,
+    ids: &[String],
+    requested: &EditTarget,
+) -> Result<Vec<&'a ShapeSnapshot>, EditFailure> {
+    if ids.is_empty() {
+        return Err(invalid("the step names no shapes", requested));
+    }
+    if ids.len() > crate::MAX_ARRANGED_SHAPES {
+        return Err(failure(
+            EditFailureCode::LimitExceeded,
+            format!("a step names at most {} shapes", crate::MAX_ARRANGED_SHAPES),
+            Some(requested),
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    ids.iter()
+        .map(|id| {
+            if !seen.insert(id) {
+                return Err(invalid(
+                    format!("shape {} is named twice", quoted(id)),
+                    requested,
+                ));
+            }
+            let (_, shape, top_level) = deck.shape(
+                &ShapeTarget {
+                    slide_id: target.slide_id.clone(),
+                    shape_id: id.clone(),
+                },
+                requested,
+            )?;
+            if !top_level {
+                return Err(unsupported(
+                    format!("shape {} is inside a group", quoted(id)),
+                    requested,
+                ));
+            }
+            Ok(shape)
+        })
+        .collect()
+}
+
+/// A shape's ids and its descendants'.
+fn subtree_ids(shape: &ShapeSnapshot, out: &mut Vec<String>) {
+    out.push(shape.id.clone());
+    for child in &shape.children {
+        subtree_ids(child, out);
+    }
+}
+
+fn subtrees(shapes: &[&ShapeSnapshot]) -> Vec<String> {
+    let mut out = Vec::new();
+    for shape in shapes {
+        subtree_ids(shape, &mut out);
+    }
+    out
+}
+
+fn drawn_geometry(shape: &ShapeSnapshot) -> (ShapeRect, f64) {
+    match shape
+        .inherited
+        .filter(|_| shape.width <= 0 || shape.height <= 0)
+    {
+        Some(inherited) => (
+            ShapeRect {
+                x: inherited.x,
+                y: inherited.y,
+                width: inherited.width,
+                height: inherited.height,
+            },
+            inherited.rotation_deg,
+        ),
+        None => (
+            ShapeRect {
+                x: shape.x,
+                y: shape.y,
+                width: shape.width,
+                height: shape.height,
+            },
+            shape.rotation_deg,
+        ),
+    }
+}
+
+fn plan_structure(deck: &Deck<'_>, index: u32, step: &EditStep) -> Result<Planned, EditFailure> {
+    let structural = |target: &SlideTarget, shapes: Vec<String>, effect: Effect| {
+        Ok(Planned::structural(index, target, shapes, Some(effect)))
+    };
+    match step {
+        EditStep::ArrangeShapes {
+            target,
+            shape_ids,
+            mode,
+            relative,
+        } => {
+            let requested = EditTarget::Slide(target.clone());
+            let shapes = top_level_list(deck, target, shape_ids, &requested)?;
+            let bounds: Vec<[f64; 4]> = shapes
+                .iter()
+                .map(|shape| {
+                    let (rect, rotation) = drawn_geometry(shape);
+                    crate::arrange::visual_bounds(rect, rotation)
+                })
+                .collect();
+            let relative = relative.unwrap_or(if shapes.len() == 1 {
+                ArrangeRelative::Slide
+            } else {
+                ArrangeRelative::Selection
+            });
+            let moves = crate::arrange::arrange_offsets(&bounds, deck.size(), *mode, relative)
+                .map_err(|error| invalid(error, &requested))?;
+            let effect = (!moves.is_empty())
+                .then(|| Effect::Arrange(shape_ids.clone(), *mode, Some(relative)));
+            Ok(Planned::structural(
+                index,
+                target,
+                subtrees(&shapes),
+                effect,
+            ))
+        }
+        EditStep::GroupShapes { target, shape_ids } => {
+            let requested = EditTarget::Slide(target.clone());
+            let shapes = top_level_list(deck, target, shape_ids, &requested)?;
+            if shapes.len() < 2 {
+                return Err(invalid("a group needs at least two shapes", &requested));
+            }
+            for shape in &shapes {
+                if shape.placeholder.is_some()
+                    || matches!(shape.graphic, Some(pptx_parse::GraphicFrameData::Table(_)))
+                {
+                    return Err(unsupported(
+                        format!("shape {} cannot be grouped", quoted(&shape.id)),
+                        &requested,
+                    ));
+                }
+            }
+            structural(target, subtrees(&shapes), Effect::Group(shape_ids.clone()))
+        }
+        EditStep::UngroupShapes { target, shape_ids } => {
+            let requested = EditTarget::Slide(target.clone());
+            let shapes = top_level_list(deck, target, shape_ids, &requested)?;
+            if let Some(shape) = shapes.iter().find(|shape| shape.kind != ShapeKind::Group) {
+                return Err(invalid(
+                    format!("shape {} is not a group", quoted(&shape.id)),
+                    &requested,
+                ));
+            }
+            structural(
+                target,
+                subtrees(&shapes),
+                Effect::Ungroup(shape_ids.clone()),
+            )
+        }
+        EditStep::DuplicateShapes {
+            target,
+            shape_ids,
+            dx,
+            dy,
+        } => {
+            let requested = EditTarget::Slide(target.clone());
+            let shapes = top_level_list(deck, target, shape_ids, &requested)?;
+            for value in [*dx, *dy] {
+                crate::deck::validate_coordinate(value)
+                    .map_err(|error| invalid(error, &requested))?;
+            }
+            structural(
+                target,
+                subtrees(&shapes),
+                Effect::Duplicate(shape_ids.clone(), *dx, *dy),
+            )
+        }
+        EditStep::RemoveShapes { target, shape_ids } => {
+            let requested = EditTarget::Slide(target.clone());
+            if shape_ids.is_empty() {
+                return Err(invalid("the step names no shapes", &requested));
+            }
+            let mut touched = Vec::new();
+            let mut seen = BTreeSet::new();
+            for id in shape_ids {
+                if !seen.insert(id) {
+                    return Err(invalid(
+                        format!("shape {} is named twice", quoted(id)),
+                        &requested,
+                    ));
+                }
+                let (_, shape, _) = deck.shape(
+                    &ShapeTarget {
+                        slide_id: target.slide_id.clone(),
+                        shape_id: id.clone(),
+                    },
+                    &requested,
+                )?;
+                subtree_ids(shape, &mut touched);
+            }
+            structural(target, touched, Effect::Remove(shape_ids.clone()))
+        }
+        EditStep::AddLine { target, line } => {
+            let requested = EditTarget::Slide(target.clone());
+            deck.slide(&target.slide_id, &requested)?;
+            crate::model::validate_xml_text(&line.name)
+                .map_err(|error| invalid(error, &requested))?;
+            for value in [line.start.x, line.start.y, line.end.x, line.end.y] {
+                crate::deck::validate_coordinate(value)
+                    .map_err(|error| invalid(error, &requested))?;
+            }
+            if line.start == line.end {
+                return Err(invalid("a line needs two different ends", &requested));
+            }
+            stroked_outline(None, &line.stroke).map_err(|error| invalid(error, &requested))?;
+            Ok(Planned::structural(
+                index,
+                target,
+                Vec::new(),
+                Some(Effect::Line(line.clone())),
+            ))
+        }
+        _ => unreachable!("only structural steps"),
+    }
+}
+
 fn plan_step(
     session: &DeckSession,
     deck: &Deck<'_>,
@@ -1569,14 +1925,37 @@ fn plan_step(
                 effect,
             ))
         }
+        EditStep::SetShapeTransform {
+            target,
+            rotation_deg,
+            flip_h,
+            flip_v,
+        } => plan_orientation(
+            deck,
+            index,
+            target,
+            ShapeTransformEntry {
+                shape_id: target.shape_id.clone(),
+                rotation_deg: *rotation_deg,
+                flip_h: *flip_h,
+                flip_v: *flip_v,
+                ..Default::default()
+            },
+        ),
+        EditStep::ArrangeShapes { .. }
+        | EditStep::GroupShapes { .. }
+        | EditStep::UngroupShapes { .. }
+        | EditStep::DuplicateShapes { .. }
+        | EditStep::RemoveShapes { .. }
+        | EditStep::AddLine { .. } => plan_structure(deck, index, step),
     }
 }
 
 /// Runs the plan on `stage`: effects that keep offsets first, then text changes from the end
 /// of each story backwards, so every captured offset stays valid when its step runs.
-fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<()> {
+fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, Vec<String>>> {
     let context = EditCtx::local("batch");
-    let run = |planned: &Planned| -> EditResult<()> {
+    let run = |planned: &Planned| -> EditResult<Vec<String>> {
         let slide = planned.slide_id.as_str();
         let shape = planned.shape_id.as_deref().unwrap_or_default();
         let story = planned.story_id.as_deref().unwrap_or_default();
@@ -1634,24 +2013,55 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<()> {
             Some(Effect::Adjust(adjustments)) => {
                 stage.set_shape_adjust(&context, slide, shape, adjustments)?;
             }
+            Some(Effect::Orientation(entry)) => {
+                stage.set_shape_transforms(&context, slide, std::slice::from_ref(entry))?;
+            }
+            Some(Effect::Arrange(ids, mode, relative)) => {
+                stage.arrange_shapes(&context, slide, ids, *mode, *relative)?;
+            }
+            Some(Effect::Group(ids)) => {
+                return Ok(vec![stage.group_shapes(&context, slide, ids)?.shape_id]);
+            }
+            Some(Effect::Ungroup(ids)) => {
+                return Ok(stage.ungroup_shapes(&context, slide, ids)?.shape_ids);
+            }
+            Some(Effect::Duplicate(ids, dx, dy)) => {
+                return Ok(stage
+                    .duplicate_shapes(&context, slide, ids, *dx, *dy)?
+                    .shape_ids);
+            }
+            Some(Effect::Remove(ids)) => {
+                stage.remove_shapes(&context, slide, ids)?;
+            }
+            Some(Effect::Line(line)) => {
+                return Ok(vec![stage.add_line(&context, slide, line)?.shape_id]);
+            }
         }
-        Ok(())
+        Ok(Vec::new())
     };
     let (mut moving, fixed): (Vec<&Planned>, Vec<&Planned>) = steps
         .iter()
         .filter(|planned| planned.effect.is_some())
         .partition(|planned| planned.shift().is_some());
     moving.sort_by_key(|planned| Reverse(planned.shift().map(|(start, _)| start)));
+    let mut created = BTreeMap::new();
     for planned in fixed.into_iter().chain(moving) {
-        run(planned).map_err(|error| {
+        let ids = run(planned).map_err(|error| {
             EditError::InvalidState(format!("staged step {} failed: {error}", planned.index))
         })?;
+        if !ids.is_empty() {
+            created.insert(planned.index, ids);
+        }
     }
-    Ok(())
+    Ok(created)
 }
 
 /// Receipts in request order; unapplied receipts keep their pre-batch targets.
-fn receipts(steps: &[Planned], applied: bool) -> Vec<EditReceipt> {
+fn receipts(
+    steps: &[Planned],
+    applied: bool,
+    created: &BTreeMap<u32, Vec<String>>,
+) -> Vec<EditReceipt> {
     let shifted = |story: Option<&str>, raw: u32| -> u32 {
         if !applied {
             return raw;
@@ -1689,6 +2099,7 @@ fn receipts(steps: &[Planned], applied: bool) -> Vec<EditReceipt> {
                 step_index: planned.index,
                 changed: applied && planned.effect.is_some(),
                 target,
+                shape_ids: created.get(&planned.index).cloned().unwrap_or_default(),
             }
         })
         .collect()
@@ -1767,7 +2178,7 @@ impl DeckSession {
         }
         let base_state = self.doc.transact().state_vector();
         let stage = self.stage()?;
-        execute(&stage, &plan.steps)?;
+        let created = execute(&stage, &plan.steps)?;
         let staged = match stage.validated_snapshot() {
             Ok(staged) => staged,
             Err(error) => {
@@ -1811,7 +2222,11 @@ impl DeckSession {
             );
         }
         self.rehearse(&base, &bytes, &stage, &staged)?;
-        Ok(Ok(Some(Staged { stage, update })))
+        Ok(Ok(Some(Staged {
+            stage,
+            update,
+            created,
+        })))
     }
 
     fn check_commit(&self, plan: &Plan) -> Result<(), EditRefusal> {
@@ -1879,7 +2294,7 @@ impl DeckSession {
         };
         let Some(staged) = staged else {
             let version = plan.base_version.clone();
-            return Ok(Ok(plan.application(false, version)));
+            return Ok(Ok(plan.application(false, version, &BTreeMap::new())));
         };
         if let Err(refusal) = self.check_commit(&plan) {
             return Ok(Err(refusal));
@@ -1889,6 +2304,6 @@ impl DeckSession {
             EditHistory::None => Adoption::Untracked,
         };
         self.adopt(&staged.stage, staged.update, adoption)?;
-        Ok(Ok(plan.application(true, self.version())))
+        Ok(Ok(plan.application(true, self.version(), &staged.created)))
     }
 }

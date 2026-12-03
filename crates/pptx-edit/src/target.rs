@@ -709,6 +709,10 @@ impl<'a> Deck<'a> {
         Self { snapshot, package }
     }
 
+    pub fn size(&self) -> (i64, i64) {
+        (self.snapshot.width_emu, self.snapshot.height_emu)
+    }
+
     pub fn inherited_strikes(&self, view: &StoryView<'_>) -> Vec<bool> {
         crate::paragraph::inherited_strikes(self.package, view.slide, view.shape, view.story)
     }

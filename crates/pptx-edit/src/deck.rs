@@ -37,9 +37,9 @@ use crate::{
     SlideSnapshot, TextAutofitMode, TextInsets, TransformReceipt,
 };
 
-const SCHEMA_VERSION: f64 = 2.5;
+const SCHEMA_VERSION: f64 = 2.6;
 /// Versions [`migrate_doc`] can carry forward. Anything else is unreadable.
-const MIGRATABLE_SCHEMA_VERSIONS: [f64; 7] = [1.0, 2.0, 2.1, 2.2, 2.3, 2.4, SCHEMA_VERSION];
+const MIGRATABLE_SCHEMA_VERSIONS: [f64; 8] = [1.0, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5, SCHEMA_VERSION];
 const MAX_GEOMETRY: i64 = 1_000_000_000_000_000;
 const MAX_SHAPE_DEPTH: usize = 128;
 const EMU_PER_POINT: f64 = 12_700.0;
@@ -261,6 +261,36 @@ fn seed_shape(
     shape_map.insert(txn, "textStories", string_array(&text_story_ids));
     shape_map.insert(txn, "children", string_array(&child_ids));
     Ok(shape_id)
+}
+
+/// A group's child space as its source declares it: `a:chOff` and `a:chExt`, or its own
+/// offset and extent where those are missing.
+pub(crate) fn group_child_rect(transform: &pptx_parse::ShapeTransform) -> ShapeRect {
+    ShapeRect {
+        x: transform.child_x.unwrap_or(transform.x),
+        y: transform.child_y.unwrap_or(transform.y),
+        width: transform.child_width.unwrap_or(transform.width),
+        height: transform.child_height.unwrap_or(transform.height),
+    }
+}
+
+pub(crate) fn insert_child_rect(shape: &MapRef, txn: &mut TransactionMut<'_>, rect: ShapeRect) {
+    shape.insert(txn, "childX", rect.x as f64);
+    shape.insert(txn, "childY", rect.y as f64);
+    shape.insert(txn, "childWidth", rect.width as f64);
+    shape.insert(txn, "childHeight", rect.height as f64);
+}
+
+pub(crate) fn child_rect_of<T: ReadTxn>(shape: &MapRef, txn: &T) -> EditResult<Option<ShapeRect>> {
+    if !shape.contains_key(txn, "childX") {
+        return Ok(None);
+    }
+    Ok(Some(ShapeRect {
+        x: required_i64(shape, txn, "childX")?,
+        y: required_i64(shape, txn, "childY")?,
+        width: required_i64(shape, txn, "childWidth")?,
+        height: required_i64(shape, txn, "childHeight")?,
+    }))
 }
 
 fn seeded_slide_id(slide_index: usize, reference_id: u32) -> String {
@@ -1319,7 +1349,7 @@ impl DeckSession {
     /// Gives a placeholder without an extent the whole inherited transform, or,
     /// beside a partial transform of its own, just the layout's extent, so a
     /// geometry edit never leaves a zero extent behind.
-    fn materialize_inherited(
+    pub(crate) fn materialize_inherited(
         &self,
         txn: &mut TransactionMut<'_>,
         slide_id: &str,
@@ -2064,17 +2094,15 @@ pub(crate) fn migrate_doc(doc: &Doc) -> EditResult<()> {
         migrate_doc_to_v2_2(doc)?
     } else if version < 2.3 {
         return migrate_doc_to_v2_3(doc);
-    } else if version < 2.4 {
-        let mut txn = doc.transact_mut_with(MIGRATE_ORIGIN);
-        let meta = required_map(&txn, META)?;
-        meta.insert(&mut txn, "strikePendingSource", true);
-        meta.insert(&mut txn, "highlightsPendingSource", true);
-        meta.insert(&mut txn, "schemaVersion", SCHEMA_VERSION);
-        return Ok(());
     } else if version < SCHEMA_VERSION {
         let mut txn = doc.transact_mut_with(MIGRATE_ORIGIN);
         let meta = required_map(&txn, META)?;
-        meta.insert(&mut txn, "highlightsPendingSource", true);
+        if version < 2.4 {
+            meta.insert(&mut txn, "strikePendingSource", true);
+        }
+        if version < 2.5 {
+            meta.insert(&mut txn, "highlightsPendingSource", true);
+        }
         meta.insert(&mut txn, "schemaVersion", SCHEMA_VERSION);
         return Ok(());
     } else {
@@ -2933,8 +2961,14 @@ pub(crate) fn snapshot_shape<T: ReadTxn>(
         story_ids,
         child_ids,
     } = shape_parts(shapes, txn, shape_id, theme)?;
-    let (autofit, text_insets) =
-        shape_body_properties(source_nodes.get(&snapshot.source_id).copied());
+    let source = source_nodes.get(&snapshot.source_id).copied();
+    if snapshot.kind == ShapeKind::Group
+        && snapshot.child_rect.is_none()
+        && let Some(ShapeNode::Group(group)) = source
+    {
+        snapshot.child_rect = Some(group_child_rect(&group.base.transform));
+    }
+    let (autofit, text_insets) = shape_body_properties(source);
     snapshot.autofit = snapshot.autofit.or(autofit);
     snapshot.text_insets = snapshot.text_insets.or(text_insets);
     for story_id in story_ids {
@@ -3065,6 +3099,8 @@ pub(crate) fn shape_parts<T: ReadTxn>(
         graphic: None,
         text_stories: Vec::new(),
         children: Vec::new(),
+        child_rect: child_rect_of(&shape, txn)?,
+        copy_of: map_string(&shape, txn, "copyOf"),
     };
     Ok(ShapeParts {
         snapshot,
@@ -3285,6 +3321,11 @@ fn baseline_shape(
         graphic,
         text_stories,
         children,
+        child_rect: match shape {
+            ShapeNode::Group(group) => Some(group_child_rect(&group.base.transform)),
+            _ => None,
+        },
+        copy_of: None,
     })
 }
 
@@ -3435,7 +3476,7 @@ pub(crate) fn shape_ref<T: ReadTxn>(txn: &T, shape_id: &str) -> EditResult<MapRe
 }
 
 /// The identity is an undoable membership marker; deleting it keeps the map's content merging.
-fn live_entry<T: ReadTxn>(entries: &MapRef, txn: &T, id: &str) -> Option<MapRef> {
+pub(crate) fn live_entry<T: ReadTxn>(entries: &MapRef, txn: &T, id: &str) -> Option<MapRef> {
     entries
         .get(txn, id)
         .and_then(|value| value.cast::<MapRef>().ok())
@@ -3466,7 +3507,11 @@ pub(crate) fn slide_shape_order<T: ReadTxn>(slide: &MapRef, txn: &T) -> EditResu
         .ok_or_else(|| EditError::InvalidState("slide has no shape order".to_owned()))
 }
 
-fn require_shape_membership<T: ReadTxn>(txn: &T, slide_id: &str, shape_id: &str) -> EditResult<()> {
+pub(crate) fn require_shape_membership<T: ReadTxn>(
+    txn: &T,
+    slide_id: &str,
+    shape_id: &str,
+) -> EditResult<()> {
     let slide = slide_ref(txn, slide_id)?;
     let order = slide_shape_order(&slide, txn)?;
     if array_index(&order, txn, shape_id).is_some() {
@@ -3476,7 +3521,10 @@ fn require_shape_membership<T: ReadTxn>(txn: &T, slide_id: &str, shape_id: &str)
     }
 }
 
-fn tombstone_shapes(txn: &mut TransactionMut<'_>, root_shape_ids: &[String]) -> EditResult<()> {
+pub(crate) fn tombstone_shapes(
+    txn: &mut TransactionMut<'_>,
+    root_shape_ids: &[String],
+) -> EditResult<()> {
     let shapes = required_map(txn, SHAPES)?;
     let mut entries = ShapeEntries::default();
     for shape_id in root_shape_ids {
@@ -3489,12 +3537,12 @@ fn tombstone_shapes(txn: &mut TransactionMut<'_>, root_shape_ids: &[String]) -> 
 }
 
 #[derive(Default)]
-struct ShapeEntries {
-    shape_ids: Vec<String>,
+pub(crate) struct ShapeEntries {
+    pub(crate) shape_ids: Vec<String>,
     seen_shape_ids: HashSet<String>,
 }
 
-fn collect_shape_entries<T: ReadTxn>(
+pub(crate) fn collect_shape_entries<T: ReadTxn>(
     shapes: &MapRef,
     txn: &T,
     shape_id: &str,
@@ -3561,7 +3609,7 @@ pub(crate) fn map_string_array<T: ReadTxn>(
     }
 }
 
-fn string_array(values: &[String]) -> Any {
+pub(crate) fn string_array(values: &[String]) -> Any {
     Any::Array(Arc::from(
         values
             .iter()
@@ -3570,7 +3618,7 @@ fn string_array(values: &[String]) -> Any {
     ))
 }
 
-fn shape_rect<T: ReadTxn>(shape: &MapRef, txn: &T) -> EditResult<ShapeRect> {
+pub(crate) fn shape_rect<T: ReadTxn>(shape: &MapRef, txn: &T) -> EditResult<ShapeRect> {
     Ok(ShapeRect {
         x: required_i64(shape, txn, "x")?,
         y: required_i64(shape, txn, "y")?,
@@ -3598,7 +3646,7 @@ pub(crate) fn validate_rect(rect: ShapeRect) -> EditResult<()> {
     validate_coordinate(rect.height)
 }
 
-fn validate_coordinate(value: i64) -> EditResult<()> {
+pub(crate) fn validate_coordinate(value: i64) -> EditResult<()> {
     if value.unsigned_abs() > MAX_GEOMETRY as u64 {
         return Err(EditError::InvalidGeometry(format!(
             "coordinate {value} exceeds the safe range"
@@ -3653,6 +3701,22 @@ pub(crate) fn shape_fill(color: Option<&str>) -> EditResult<ShapeFill> {
     })
 }
 
+pub(crate) const PRESET_DASHES: [&str; 11] = [
+    "solid",
+    "dot",
+    "dash",
+    "lgDash",
+    "dashDot",
+    "lgDashDot",
+    "lgDashDotDot",
+    "sysDash",
+    "sysDot",
+    "sysDashDot",
+    "sysDashDotDot",
+];
+pub(crate) const LINE_END_TYPES: [&str; 6] =
+    ["none", "triangle", "stealth", "diamond", "oval", "arrow"];
+
 /// The outline a stroke leaves on a shape outlined by `existing`, after checking the stroke.
 pub(crate) fn stroked_outline(
     existing: Option<ShapeOutline>,
@@ -3666,10 +3730,39 @@ pub(crate) fn stroked_outline(
             "stroke width {width}pt is outside the safe range"
         )));
     }
-    if stroke.color.is_none() && stroke.width_pt.is_none() {
+    if let Some(dash) = &stroke.dash
+        && !PRESET_DASHES.contains(&dash.as_str())
+    {
+        return Err(EditError::InvalidGeometry(format!(
+            "unsupported line dash {dash:?}"
+        )));
+    }
+    for end in [&stroke.head_end, &stroke.tail_end].into_iter().flatten() {
+        if !LINE_END_TYPES.contains(&end.as_str()) {
+            return Err(EditError::InvalidGeometry(format!(
+                "unsupported line end {end:?}"
+            )));
+        }
+    }
+    if stroke.is_clear() {
         return Ok(ShapeOutline::default());
     }
     let mut outline = existing.unwrap_or_default();
+    if let Some(dash) = &stroke.dash {
+        outline.style = (dash != "solid").then(|| dash.clone());
+    }
+    for (end, slot) in [
+        (&stroke.head_end, &mut outline.head_end),
+        (&stroke.tail_end, &mut outline.tail_end),
+    ] {
+        if let Some(end) = end {
+            *slot = (end != "none").then(|| ooxml_drawingml::LineEnd {
+                end_type: end.clone(),
+                width: None,
+                length: None,
+            });
+        }
+    }
     if let Some(color) = color {
         if outline.width.is_none() {
             outline.width = Some(EMU_PER_POINT);
@@ -3695,10 +3788,13 @@ fn outline_stroke(outline: &ShapeOutline) -> Option<ShapeStroke> {
     Some(ShapeStroke {
         color: Some(resolve_color_value_to_hex(outline.color.as_ref())?),
         width_pt: outline.width.map(|width| width / EMU_PER_POINT),
+        dash: outline.style.clone(),
+        head_end: outline.head_end.as_ref().map(|end| end.end_type.clone()),
+        tail_end: outline.tail_end.as_ref().map(|end| end.end_type.clone()),
     })
 }
 
-fn color_value(color: &str) -> EditResult<ColorValue> {
+pub(crate) fn color_value(color: &str) -> EditResult<ColorValue> {
     let rgb = color.strip_prefix('#').unwrap_or(color);
     if rgb.len() != 6 || !rgb.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(EditError::InvalidGeometry(format!(
@@ -3711,7 +3807,7 @@ fn color_value(color: &str) -> EditResult<ColorValue> {
     })
 }
 
-fn required_string<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> EditResult<String> {
+pub(crate) fn required_string<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> EditResult<String> {
     map_string(map, txn, key)
         .ok_or_else(|| EditError::InvalidState(format!("missing string {key}")))
 }
@@ -3735,7 +3831,7 @@ fn out_string(value: &Out) -> Option<String> {
     }
 }
 
-fn required_i64<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> EditResult<i64> {
+pub(crate) fn required_i64<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> EditResult<i64> {
     let number = map_number(map, txn, key)
         .ok_or_else(|| EditError::InvalidState(format!("missing number {key}")))?;
     if !number.is_finite() || number.fract() != 0.0 || number.abs() > MAX_GEOMETRY as f64 {
@@ -3759,7 +3855,7 @@ pub(crate) fn map_bool<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> Option<b
     }
 }
 
-fn optional_json<T: DeserializeOwned, R: ReadTxn>(
+pub(crate) fn optional_json<T: DeserializeOwned, R: ReadTxn>(
     map: &MapRef,
     txn: &R,
     key: &str,

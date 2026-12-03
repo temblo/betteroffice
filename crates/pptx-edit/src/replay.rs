@@ -7,9 +7,10 @@ use serde_json::{Value, json};
 
 use crate::peer::{PeerError, PeerOpening};
 use crate::{
-    CommentFlavor, DeckSession, EditCtx, EditRequest, HyperlinkTarget, ParagraphPropertiesPatch,
-    PictureDraft, PresetShapeDraft, ProposalEdit, ProposalRequest, ShapeDraft, ShapeRect,
-    ShapeStroke, TextStyle, TextStylePatch,
+    ArrangeMode, ArrangeRelative, CommentFlavor, DeckSession, EditCtx, EditRequest,
+    HyperlinkTarget, LineDraft, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft,
+    ProposalEdit, ProposalRequest, ShapeDraft, ShapeRect, ShapeStroke, ShapeTransformEntry,
+    TextStyle, TextStylePatch,
 };
 
 const MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
@@ -94,6 +95,13 @@ enum Op {
     SetShapeFill(String, String, Option<String>),
     SetShapeStroke(String, String, ShapeStroke),
     SetShapeAdjust(String, String, BTreeMap<String, f64>),
+    SetShapeTransforms(String, Vec<ShapeTransformEntry>),
+    ArrangeShapes(String, Vec<String>, ArrangeMode, Option<ArrangeRelative>),
+    GroupShapes(String, Vec<String>),
+    UngroupShapes(String, Vec<String>),
+    RemoveShapes(String, Vec<String>),
+    DuplicateShapes(String, Vec<String>, i64, i64),
+    AddLine(String, LineDraft),
     BringShapeToFront(String, String),
     SendShapeToBack(String, String),
     BringShapeForward(String, String),
@@ -280,7 +288,9 @@ fn validate_nested(value: &Value) -> Result<(), PeerError> {
                             ],
                         )?,
                         "rect" => fields(value, &["x", "y", "width", "height"])?,
-                        "stroke" => fields(value, &["color", "widthPt"])?,
+                        "stroke" => {
+                            fields(value, &["color", "widthPt", "dash", "headEnd", "tailEnd"])?
+                        }
                         "textInsets" => fields(value, &["left", "top", "right", "bottom"])?,
                         _ => {}
                     }
@@ -339,9 +349,10 @@ impl WireOp {
             "setShapeRect" if self.args.len() >= 3 => {
                 fields(&self.args[2], &["x", "y", "width", "height"])?
             }
-            "setShapeStroke" if self.args.len() >= 3 => {
-                fields(&self.args[2], &["color", "widthPt"])?
-            }
+            "setShapeStroke" if self.args.len() >= 3 => fields(
+                &self.args[2],
+                &["color", "widthPt", "dash", "headEnd", "tailEnd"],
+            )?,
             "insertSlide" if self.args.get(2).is_some_and(|value| !value.is_null()) => {
                 fields(&self.args[2], &["instantiatePlaceholders"])?
             }
@@ -518,6 +529,34 @@ impl WireOp {
                 let (slide, shape, adj) = tuple(a, 3, 3)?;
                 Op::SetShapeAdjust(slide, shape, adj)
             }
+            "setShapeTransforms" => {
+                let (slide, entries) = tuple(a, 2, 2)?;
+                Op::SetShapeTransforms(slide, entries)
+            }
+            "arrangeShapes" => {
+                let (slide, shapes, mode, relative) = tuple(a, 3, 4)?;
+                Op::ArrangeShapes(slide, shapes, mode, relative)
+            }
+            "groupShapes" => {
+                let (slide, shapes) = tuple(a, 2, 2)?;
+                Op::GroupShapes(slide, shapes)
+            }
+            "ungroupShapes" => {
+                let (slide, shapes) = tuple(a, 2, 2)?;
+                Op::UngroupShapes(slide, shapes)
+            }
+            "removeShapes" => {
+                let (slide, shapes) = tuple(a, 2, 2)?;
+                Op::RemoveShapes(slide, shapes)
+            }
+            "duplicateShapes" => {
+                let (slide, shapes, dx, dy) = tuple(a, 4, 4)?;
+                Op::DuplicateShapes(slide, shapes, dx, dy)
+            }
+            "addLine" => {
+                let (slide, draft) = tuple(a, 2, 2)?;
+                Op::AddLine(slide, draft)
+            }
             "bringShapeToFront" => {
                 let (slide, shape) = tuple(a, 2, 2)?;
                 Op::BringShapeToFront(slide, shape)
@@ -678,6 +717,21 @@ impl Op {
             Self::SetShapeAdjust(slide, shape, adj) => {
                 value(session.set_shape_adjust(&ctx, slide, shape, adj)?)
             }
+            Self::SetShapeTransforms(slide, entries) => {
+                value(session.set_shape_transforms(&ctx, slide, entries)?)
+            }
+            Self::ArrangeShapes(slide, shapes, mode, relative) => {
+                value(session.arrange_shapes(&ctx, slide, shapes, *mode, *relative)?)
+            }
+            Self::GroupShapes(slide, shapes) => value(session.group_shapes(&ctx, slide, shapes)?),
+            Self::UngroupShapes(slide, shapes) => {
+                value(session.ungroup_shapes(&ctx, slide, shapes)?)
+            }
+            Self::RemoveShapes(slide, shapes) => value(session.remove_shapes(&ctx, slide, shapes)?),
+            Self::DuplicateShapes(slide, shapes, dx, dy) => {
+                value(session.duplicate_shapes(&ctx, slide, shapes, *dx, *dy)?)
+            }
+            Self::AddLine(slide, draft) => value(session.add_line(&ctx, slide, draft)?),
             Self::BringShapeToFront(slide, shape) => {
                 value(session.bring_to_front(&ctx, slide, shape)?)
             }
@@ -746,7 +800,12 @@ impl Op {
                 targets.insert(id.to_owned());
             }
         }
-        for key in ["changedTargets", "changedSlides", "changedStories"] {
+        for key in [
+            "changedTargets",
+            "changedSlides",
+            "changedStories",
+            "shapeIds",
+        ] {
             if let Some(ids) = result.get(key).and_then(Value::as_array) {
                 targets.extend(ids.iter().filter_map(Value::as_str).map(str::to_owned));
             }
@@ -874,6 +933,87 @@ mod tests {
     use super::*;
     use crate::peer::tests::{apply_pair, pair, replay, source};
     use crate::{ProposalEdit, ProposalRequest};
+
+    #[test]
+    fn arrangement_replays_identically_on_a_peer() {
+        let (worker, peer) = pair();
+        let slide_id = worker.snapshot().unwrap().slides[0].id.clone();
+        let line = json!({"name":"Line","start":{"x":0,"y":0},"end":{"x":900000,"y":300000},"stroke":{"tailEnd":"triangle"}});
+        apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"addLine","args":[slide_id,line]}),
+        );
+        let slide = worker.snapshot().unwrap().slides[0].clone();
+        let ids: Vec<String> = slide
+            .shapes
+            .iter()
+            .rev()
+            .take(2)
+            .map(|shape| shape.id.clone())
+            .collect();
+        let entry = json!({"shapeId": ids[0], "rotationDeg": 30, "flipH": true});
+        let reply = apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"setShapeTransforms","args":[slide.id,[entry]]}),
+        );
+        assert_eq!(reply["outcome"]["applied"], true);
+        let reply = apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"arrangeShapes","args":[slide.id,ids,"alignLeft"]}),
+        );
+        assert_eq!(reply["outcome"]["result"]["slideId"], slide.id);
+        let reply = apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"groupShapes","args":[slide.id,ids]}),
+        );
+        let group = reply["outcome"]["result"]["shapeId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            reply["outcome"]["changedTargets"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(group))
+        );
+        let reply = apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"duplicateShapes","args":[slide.id,[group],100,100]}),
+        );
+        let copy = reply["outcome"]["result"]["shapeIds"][0]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"ungroupShapes","args":[slide.id,[copy]]}),
+        );
+        apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"removeShapes","args":[slide.id,[group]]}),
+        );
+        assert_eq!(worker.snapshot().unwrap(), peer.snapshot().unwrap());
+        assert_eq!(worker.save().unwrap(), peer.save().unwrap());
+    }
+
+    #[test]
+    fn arrangement_replay_refuses_unknown_fields() {
+        let (worker, _peer) = pair();
+        let slide = worker.snapshot().unwrap().slides[0].id.clone();
+        let op = json!({"method":"addLine","args":[slide,{"name":"L","start":{"x":0,"y":0},"end":{"x":1,"y":1},"bend":1}]});
+        let sequence = worker.replay_state.borrow().sequence + 1;
+        let refused = worker.replay_json(
+            &json!({"sequence": sequence, "baseVersion": worker.version(), "op": op}).to_string(),
+        );
+        assert!(refused.is_err());
+    }
 
     #[test]
     fn story_replacement_and_duplicate_replay_report_changed_targets() {

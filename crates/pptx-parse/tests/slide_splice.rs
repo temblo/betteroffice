@@ -337,6 +337,7 @@ fn an_added_and_a_removed_shape_keep_the_survivors_byte_identical() {
                     }],
                 }]),
                 picture: None,
+                connector: false,
             })),
             ShapeWrite::Keep { source_index: 2 },
         ],

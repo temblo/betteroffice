@@ -70,11 +70,11 @@ pub enum SlideWrite {
         background: Option<BackgroundWrite>,
         layout_part_path: Option<String>,
     },
-    /// Mint a new slide part.
+    /// Mint a new slide part. `shapes` holds only new shapes and groups.
     Add {
         name: Option<String>,
         layout_part_path: Option<String>,
-        shapes: Vec<ShapeAdd>,
+        shapes: Vec<ShapeWrite>,
         background: Option<Box<ShapeFill>>,
     },
 }
@@ -98,6 +98,38 @@ pub enum ShapeWrite {
         patch: Box<ShapePatch>,
     },
     Add(Box<ShapeAdd>),
+    /// A new group around `children`, which address this level's source shapes.
+    Group {
+        group: Box<GroupAdd>,
+        children: Vec<ShapeWrite>,
+    },
+    /// A shape of source group `source_index` drawn at this level instead; `child` addresses
+    /// that group's children.
+    Lift {
+        source_index: usize,
+        child: Box<ShapeWrite>,
+    },
+    /// A copy of the source shape at `path` below this level, with fresh shape ids.
+    Copy {
+        path: Vec<usize>,
+        patch: Box<ShapePatch>,
+    },
+}
+
+/// A `p:grpSp` with its transform and child space.
+pub struct GroupAdd {
+    pub name: String,
+    pub x: i64,
+    pub y: i64,
+    pub width: i64,
+    pub height: i64,
+    pub child_x: i64,
+    pub child_y: i64,
+    pub child_width: i64,
+    pub child_height: i64,
+    pub rotation_deg: f64,
+    pub flip_h: bool,
+    pub flip_v: bool,
 }
 
 #[derive(Default)]
@@ -107,6 +139,10 @@ pub struct ShapePatch {
     /// spells out and the edit did not touch are left as they are.
     pub offset: Option<(i64, i64)>,
     pub extent: Option<(i64, i64)>,
+    pub rotation_deg: Option<f64>,
+    pub flips: Option<(bool, bool)>,
+    /// `noChangeAspect` on the shape's locks.
+    pub aspect_locked: Option<bool>,
     /// Fills in transform pieces the source never spelled out.
     pub inherited: Option<InheritedTransform>,
     /// The source spells out no transform of its own, so `inherited` also
@@ -228,6 +264,8 @@ pub struct ShapeAdd {
     pub paragraphs: Option<Vec<ParagraphWrite>>,
     /// A picture instead of an autoshape; mints its own media part and relationship.
     pub picture: Option<PictureAdd>,
+    /// Written as a `p:cxnSp`.
+    pub connector: bool,
 }
 
 pub struct PictureAdd {
@@ -1371,6 +1409,9 @@ fn only_placeholder_edits(shapes: &[ShapeWrite]) -> bool {
         ShapeWrite::Patch { patch, .. } => {
             patch.offset.is_none()
                 && patch.extent.is_none()
+                && patch.rotation_deg.is_none()
+                && patch.flips.is_none()
+                && patch.aspect_locked.is_none()
                 && patch.inherited.is_none()
                 && !patch.materializes
                 && patch.fill.is_none()
@@ -1380,14 +1421,21 @@ fn only_placeholder_edits(shapes: &[ShapeWrite]) -> bool {
                 && patch.texts.is_empty()
                 && only_placeholder_edits(&patch.children)
         }
-        ShapeWrite::Add(_) => false,
+        ShapeWrite::Add(_)
+        | ShapeWrite::Group { .. }
+        | ShapeWrite::Lift { .. }
+        | ShapeWrite::Copy { .. } => false,
     })
 }
 
 fn has_placeholder_patch(shapes: &[ShapeWrite]) -> bool {
-    shapes.iter().any(|shape| {
-        matches!(shape, ShapeWrite::Patch { patch, .. }
-        if patch.placeholder.is_some() || has_placeholder_patch(&patch.children))
+    shapes.iter().any(|shape| match shape {
+        ShapeWrite::Patch { patch, .. } | ShapeWrite::Copy { patch, .. } => {
+            patch.placeholder.is_some() || has_placeholder_patch(&patch.children)
+        }
+        ShapeWrite::Group { children, .. } => has_placeholder_patch(children),
+        ShapeWrite::Lift { child, .. } => has_placeholder_patch(std::slice::from_ref(child)),
+        ShapeWrite::Keep { .. } | ShapeWrite::Add(_) => false,
     })
 }
 
@@ -1779,13 +1827,15 @@ fn shape_write_links<'a>(shapes: &'a [ShapeWrite], links: &mut Vec<&'a LinkWrite
     for shape in shapes {
         match shape {
             ShapeWrite::Keep { .. } => {}
-            ShapeWrite::Patch { patch, .. } => {
+            ShapeWrite::Patch { patch, .. } | ShapeWrite::Copy { patch, .. } => {
                 for text in &patch.texts {
                     links.extend(paragraph_links(&text.paragraphs));
                 }
                 shape_write_links(&patch.children, links);
             }
             ShapeWrite::Add(add) => links.extend(shape_add_links(add)),
+            ShapeWrite::Group { children, .. } => shape_write_links(children, links),
+            ShapeWrite::Lift { child, .. } => shape_write_links(std::slice::from_ref(child), links),
         }
     }
 }
@@ -2001,6 +2051,19 @@ fn patch_shape_children(
         .map(Some)
         .collect();
     let mut shape_slots = shape_slots(&slots, elements);
+    let mut wanted = Vec::new();
+    for write in writes {
+        detached_paths(write, &[], false, &mut wanted);
+    }
+    let mut detached: HashMap<Vec<usize>, XmlElement> = HashMap::new();
+    for path in wanted {
+        if detached.contains_key(&path) {
+            continue;
+        }
+        let element = source_element_at(&slots, &shape_slots, &path, elements)
+            .ok_or_else(|| write_error(part, format!("source shape {path:?} is not available")))?;
+        detached.insert(path, element);
+    }
     let mut kept = vec![false; shape_slots.len()];
     for write in writes {
         if let ShapeWrite::Keep { source_index } | ShapeWrite::Patch { source_index, .. } = write
@@ -2094,21 +2157,27 @@ fn patch_shape_children(
                     )?;
                 }
             }
-            ShapeWrite::Add(add) => {
+            ShapeWrite::Add(_)
+            | ShapeWrite::Group { .. }
+            | ShapeWrite::Lift { .. }
+            | ShapeWrite::Copy { .. } => {
                 // A trailing add goes on top: after every remaining sibling
                 // except a final extLst.
                 if last_kept.is_none_or(|kept| index > kept) {
                     let flush_end = first_ext_list(&slots);
                     emit_sibling_slots(&mut slots, &mut children, flush_end, elements);
                 }
-                children.push(XmlNode::Element(add_shape_element(
-                    add,
+                let mut writer = DetachedWriter {
+                    detached: &detached,
                     next_shape_id,
+                    theme,
                     prefixes,
                     part,
+                    elements,
                     sink,
                     budget,
-                )?));
+                };
+                children.push(XmlNode::Element(writer.element(write, &[])?));
             }
         }
     }
@@ -2119,6 +2188,226 @@ fn patch_shape_children(
     }
     parent.children = children;
     Ok(())
+}
+
+/// The source paths below this level that `write` takes elements from, other than the shapes
+/// it keeps in place.
+fn detached_paths(write: &ShapeWrite, base: &[usize], nested: bool, out: &mut Vec<Vec<usize>>) {
+    let at = |index: &[usize]| [base, index].concat();
+    match write {
+        ShapeWrite::Keep { source_index } | ShapeWrite::Patch { source_index, .. } => {
+            if nested {
+                out.push(at(&[*source_index]));
+            }
+        }
+        ShapeWrite::Add(_) => {}
+        ShapeWrite::Group { children, .. } => {
+            for child in children {
+                detached_paths(child, base, true, out);
+            }
+        }
+        ShapeWrite::Lift { .. } => {
+            if let Some(path) = lift_path(write) {
+                out.push(at(&path));
+            }
+        }
+        ShapeWrite::Copy { path, .. } => out.push(at(path)),
+    }
+}
+
+/// The path a chain of lifts reads its shape from, and the write that ends it.
+fn lift_path(write: &ShapeWrite) -> Option<Vec<usize>> {
+    match write {
+        ShapeWrite::Lift {
+            source_index,
+            child,
+        } => {
+            let mut path = vec![*source_index];
+            path.extend(lift_path(child)?);
+            Some(path)
+        }
+        ShapeWrite::Keep { source_index } | ShapeWrite::Patch { source_index, .. } => {
+            Some(vec![*source_index])
+        }
+        _ => None,
+    }
+}
+
+fn lift_end(write: &ShapeWrite) -> &ShapeWrite {
+    match write {
+        ShapeWrite::Lift { child, .. } => lift_end(child),
+        other => other,
+    }
+}
+
+/// A copy of the source shape element at `path`, the first step among `shape_slots`.
+fn source_element_at(
+    slots: &[Option<XmlNode>],
+    ordinals: &[ShapeSlot],
+    path: &[usize],
+    elements: ShapeElements,
+) -> Option<XmlElement> {
+    let (first, rest) = path.split_first()?;
+    let slot = ordinals.get(*first)?;
+    let XmlNode::Element(host) = slots.get(slot.position)?.as_ref()? else {
+        return None;
+    };
+    let mut current = host;
+    for index in &slot.path {
+        match current.children.get(*index)? {
+            XmlNode::Element(child) => current = child,
+            XmlNode::Text(_) => return None,
+        }
+    }
+    if rest.is_empty() {
+        return Some(current.clone());
+    }
+    let children: Vec<Option<XmlNode>> = current.children.iter().cloned().map(Some).collect();
+    let nested = shape_slots(&children, elements);
+    source_element_at(&children, &nested, rest, elements)
+}
+
+/// Builds the elements of writes that do not patch a source shape in place.
+struct DetachedWriter<'w, 's, 'b> {
+    detached: &'w HashMap<Vec<usize>, XmlElement>,
+    next_shape_id: &'w mut Option<u32>,
+    theme: Option<&'w Theme>,
+    prefixes: &'w Prefixes,
+    part: &'w str,
+    elements: ShapeElements,
+    sink: &'w mut PartSink<'s>,
+    budget: &'w mut ParseBudget<'b>,
+}
+
+impl DetachedWriter<'_, '_, '_> {
+    fn taken(&self, path: Vec<usize>) -> Result<XmlElement, PptxError> {
+        self.detached.get(&path).cloned().ok_or_else(|| {
+            write_error(self.part, format!("source shape {path:?} is not available"))
+        })
+    }
+
+    fn patch(&mut self, element: &mut XmlElement, patch: &ShapePatch) -> Result<(), PptxError> {
+        patch_shape(
+            element,
+            patch,
+            self.next_shape_id,
+            self.theme,
+            self.prefixes,
+            self.part,
+            self.elements,
+            self.sink,
+            self.budget,
+        )
+    }
+
+    fn element(&mut self, write: &ShapeWrite, base: &[usize]) -> Result<XmlElement, PptxError> {
+        let at = |index: &[usize]| [base, index].concat();
+        match write {
+            ShapeWrite::Keep { source_index } => self.taken(at(&[*source_index])),
+            ShapeWrite::Patch {
+                source_index,
+                patch,
+            } => {
+                let mut element = self.taken(at(&[*source_index]))?;
+                self.patch(&mut element, patch)?;
+                Ok(element)
+            }
+            ShapeWrite::Add(add) => add_shape_element(
+                add,
+                self.next_shape_id,
+                self.prefixes,
+                self.part,
+                self.sink,
+                self.budget,
+            ),
+            ShapeWrite::Group { group, children } => {
+                let mut element =
+                    group_element(group, self.next_shape_id, self.prefixes, self.part)?;
+                for child in children {
+                    let child = self.element(child, base)?;
+                    element.children.push(XmlNode::Element(child));
+                }
+                Ok(element)
+            }
+            ShapeWrite::Lift { .. } => {
+                let path = lift_path(write).ok_or_else(|| {
+                    write_error(self.part, "a lifted shape must end in a source shape")
+                })?;
+                let mut element = self.taken(at(&path))?;
+                if let ShapeWrite::Patch { patch, .. } = lift_end(write) {
+                    self.patch(&mut element, patch)?;
+                }
+                Ok(element)
+            }
+            ShapeWrite::Copy { path, patch } => {
+                let mut element = self.taken(at(path))?;
+                renumber_shapes(&mut element, self.next_shape_id, self.part)?;
+                self.patch(&mut element, patch)?;
+                Ok(element)
+            }
+        }
+    }
+}
+
+/// Gives every shape in `element` a fresh `cNvPr` id.
+fn renumber_shapes(
+    element: &mut XmlElement,
+    next_shape_id: &mut Option<u32>,
+    part: &str,
+) -> Result<(), PptxError> {
+    if element.local_name() == "cNvPr" {
+        element.set_attribute("id", alloc_shape_id(next_shape_id, part)?.to_string());
+    }
+    for child in &mut element.children {
+        if let XmlNode::Element(child) = child {
+            renumber_shapes(child, next_shape_id, part)?;
+        }
+    }
+    Ok(())
+}
+
+fn group_element(
+    group: &GroupAdd,
+    next_shape_id: &mut Option<u32>,
+    prefixes: &Prefixes,
+    part: &str,
+) -> Result<XmlElement, PptxError> {
+    let shape_id = alloc_shape_id(next_shape_id, part)?;
+    let non_visual = XmlElement::new(prefixes.presentation("nvGrpSpPr"))
+        .with_child(
+            XmlElement::new(prefixes.presentation("cNvPr"))
+                .with_attribute("id", shape_id.to_string())
+                .with_attribute("name", group.name.clone()),
+        )
+        .with_child(XmlElement::new(prefixes.presentation("cNvGrpSpPr")))
+        .with_child(XmlElement::new(prefixes.presentation("nvPr")));
+    let point = |name: &str, x: i64, y: i64, keys: (&str, &str)| {
+        XmlElement::new(prefixes.drawing(name))
+            .with_attribute(keys.0, x.to_string())
+            .with_attribute(keys.1, y.to_string())
+    };
+    let mut transform = XmlElement::new(prefixes.drawing("xfrm"))
+        .with_child(point("off", group.x, group.y, ("x", "y")))
+        .with_child(point("ext", group.width, group.height, ("cx", "cy")))
+        .with_child(point("chOff", group.child_x, group.child_y, ("x", "y")))
+        .with_child(point(
+            "chExt",
+            group.child_width,
+            group.child_height,
+            ("cx", "cy"),
+        ));
+    if group.rotation_deg != 0.0 {
+        transform.set_attribute("rot", format_fixed(group.rotation_deg * 60_000.0));
+    }
+    if group.flip_h {
+        transform.set_attribute("flipH", "1");
+    }
+    if group.flip_v {
+        transform.set_attribute("flipV", "1");
+    }
+    Ok(XmlElement::new(prefixes.presentation("grpSp"))
+        .with_child(non_visual)
+        .with_child(XmlElement::new(prefixes.presentation("grpSpPr")).with_child(transform)))
 }
 
 /// Source ordinals in the order [`common_slide_data`] parses them.
@@ -2306,8 +2595,15 @@ fn patch_shape(
             }
         }
     }
-    if patch.offset.is_some() || patch.extent.is_some() {
+    if patch.offset.is_some()
+        || patch.extent.is_some()
+        || patch.rotation_deg.is_some()
+        || patch.flips.is_some()
+    {
         patch_transform(element, patch, prefixes, part)?;
+    }
+    if let Some(locked) = patch.aspect_locked {
+        set_aspect_lock(element, locked, prefixes);
     }
     if let Some(fill) = &patch.fill {
         let properties = shape_properties_mut(element, part)?;
@@ -2419,7 +2715,25 @@ fn patch_transform(
             .insert(position, XmlNode::Element(XmlElement::new(transform_name)));
     }
     let transform = parent.child_mut("xfrm").expect("transform ensured above");
+    if let Some(rotation) = patch.rotation_deg {
+        if rotation == 0.0 {
+            transform.attributes.remove("rot");
+        } else {
+            transform.set_attribute("rot", format_fixed(rotation * 60_000.0));
+        }
+    }
+    if let Some((flip_h, flip_v)) = patch.flips {
+        for (name, on) in [("flipH", flip_h), ("flipV", flip_v)] {
+            if on {
+                transform.set_attribute(name, "1");
+            } else {
+                transform.attributes.remove(name);
+            }
+        }
+    }
     if (created || patch.materializes)
+        && patch.rotation_deg.is_none()
+        && patch.flips.is_none()
         && let Some(inherited) = patch.inherited
     {
         if inherited.rotation_deg != 0.0 {
@@ -2467,6 +2781,39 @@ fn patch_transform(
         element.set_attribute("cy", height.to_string());
     }
     Ok(())
+}
+
+/// Sets or clears `noChangeAspect` on the shape's `a:spLocks` or `a:picLocks`.
+fn set_aspect_lock(element: &mut XmlElement, locked: bool, prefixes: &Prefixes) {
+    let (non_visual, properties, locks) = match element.local_name() {
+        "pic" => ("nvPicPr", "cNvPicPr", "picLocks"),
+        "sp" => ("nvSpPr", "cNvSpPr", "spLocks"),
+        "cxnSp" => ("nvCxnSpPr", "cNvCxnSpPr", "cxnSpLocks"),
+        "grpSp" => ("nvGrpSpPr", "cNvGrpSpPr", "grpSpLocks"),
+        "graphicFrame" => ("nvGraphicFramePr", "cNvGraphicFramePr", "graphicFrameLocks"),
+        _ => return,
+    };
+    let Some(container) = element
+        .child_mut(non_visual)
+        .and_then(|child| child.child_mut(properties))
+    else {
+        return;
+    };
+    if container.child_mut(locks).is_none() {
+        if !locked {
+            return;
+        }
+        container.children.insert(
+            0,
+            XmlNode::Element(XmlElement::new(prefixes.drawing(locks))),
+        );
+    }
+    let lock = container.child_mut(locks).expect("locks ensured above");
+    if locked {
+        lock.set_attribute("noChangeAspect", "1");
+    } else {
+        lock.attributes.remove("noChangeAspect");
+    }
 }
 
 const FILL_ELEMENTS: [&str; 6] = [
@@ -4304,7 +4651,12 @@ fn shape_element(
         ));
     }
     let shape_id = alloc_shape_id(next_shape_id, part)?;
-    let mut non_visual_properties = XmlElement::new(prefixes.presentation("cNvSpPr"));
+    let (shape_name, non_visual_name, properties_name) = if add.connector {
+        ("cxnSp", "nvCxnSpPr", "cNvCxnSpPr")
+    } else {
+        ("sp", "nvSpPr", "cNvSpPr")
+    };
+    let mut non_visual_properties = XmlElement::new(prefixes.presentation(properties_name));
     if add.text_box {
         non_visual_properties.set_attribute("txBox", "1");
     }
@@ -4325,7 +4677,7 @@ fn shape_element(
         }
         nv_pr = nv_pr.with_child(ph);
     }
-    let non_visual = XmlElement::new(prefixes.presentation("nvSpPr"))
+    let non_visual = XmlElement::new(prefixes.presentation(non_visual_name))
         .with_child(
             XmlElement::new(prefixes.presentation("cNvPr"))
                 .with_attribute("id", shape_id.to_string())
@@ -4356,10 +4708,10 @@ fn shape_element(
     if let Some(outline) = &add.outline {
         properties = properties.with_child(outline_element(outline, prefixes));
     }
-    let mut shape = XmlElement::new(prefixes.presentation("sp"))
+    let mut shape = XmlElement::new(prefixes.presentation(shape_name))
         .with_child(non_visual)
         .with_child(properties);
-    if let Some(paragraphs) = &add.paragraphs {
+    if let Some(paragraphs) = add.paragraphs.as_ref().filter(|_| !add.connector) {
         let mut body_properties = XmlElement::new(prefixes.drawing("bodyPr"));
         if let Some(left) = add.inset_left {
             body_properties.set_attribute("lIns", left.to_string());
@@ -4633,7 +4985,7 @@ fn picture_shape_element(
 #[allow(clippy::too_many_arguments)]
 fn slide_xml(
     name: Option<&str>,
-    shapes: &[ShapeAdd],
+    shapes: &[ShapeWrite],
     background: Option<&ShapeFill>,
     part: &str,
     slide_paths: &[String],
@@ -4650,13 +5002,9 @@ fn slide_xml(
         relationship: "r".to_owned(),
         links: HashMap::new(),
     };
-    prefixes.links = link_relationships(
-        shapes.iter().flat_map(shape_add_links),
-        part,
-        slide_paths,
-        sink,
-        budget,
-    )?;
+    let mut links = Vec::new();
+    shape_write_links(shapes, &mut links);
+    prefixes.links = link_relationships(links.into_iter(), part, slide_paths, sink, budget)?;
     let group_transform = XmlElement::new(prefixes.drawing("xfrm"))
         .with_child(
             XmlElement::new(prefixes.drawing("off"))
@@ -4691,15 +5039,19 @@ fn slide_xml(
         )
         .with_child(XmlElement::new(prefixes.presentation("grpSpPr")).with_child(group_transform));
     let mut next_shape_id = Some(2);
+    let detached = HashMap::new();
     for shape in shapes {
-        tree = tree.with_child(add_shape_element(
-            shape,
-            &mut next_shape_id,
-            &prefixes,
+        let mut writer = DetachedWriter {
+            detached: &detached,
+            next_shape_id: &mut next_shape_id,
+            theme: None,
+            prefixes: &prefixes,
             part,
+            elements: ShapeElements::WithConnectors,
             sink,
             budget,
-        )?);
+        };
+        tree = tree.with_child(writer.element(shape, &[])?);
     }
     let mut common = XmlElement::new(prefixes.presentation("cSld"));
     if let Some(name) = name {
@@ -4782,6 +5134,7 @@ mod tests {
                 }],
             }]),
             picture: None,
+            connector: false,
         };
         let mut root = XmlElement::new("p:sld");
         let prefixes = Prefixes::from_root(&mut root);

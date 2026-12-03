@@ -317,6 +317,41 @@ impl PptxDocument {
         self.inner.set_paragraph_alignment_json(args).map_err(to_js)
     }
 
+    #[wasm_bindgen(js_name = setShapeTransformsJson)]
+    pub fn set_shape_transforms_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_shape_transforms_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = arrangeShapesJson)]
+    pub fn arrange_shapes_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.arrange_shapes_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = groupShapesJson)]
+    pub fn group_shapes_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.group_shapes_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = ungroupShapesJson)]
+    pub fn ungroup_shapes_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.ungroup_shapes_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = removeShapesJson)]
+    pub fn remove_shapes_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.remove_shapes_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = duplicateShapesJson)]
+    pub fn duplicate_shapes_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.duplicate_shapes_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = addLineJson)]
+    pub fn add_line_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.add_line_json(args).map_err(to_js)
+    }
+
     #[wasm_bindgen(js_name = setParagraphPropertiesJson)]
     pub fn set_paragraph_properties_json(&self, args: &str) -> Result<String, JsValue> {
         self.inner
