@@ -524,7 +524,8 @@ function zOrderGate(
 ): Gate {
   const base = writeGate(env) ?? reviewGate(env) ?? (env.shape ? null : 'shape-required');
   if (base) return base;
-  if (!env.shape?.order) return 'unsupported-selection';
+  if (env.shape?.arrangement?.topLevelIds.length === 0) return 'unsupported-selection';
+  if (!env.shape?.order) return base;
   const { index, count } = env.shape.order;
   const top = index >= count - 1;
   const bottom = index <= 0;
