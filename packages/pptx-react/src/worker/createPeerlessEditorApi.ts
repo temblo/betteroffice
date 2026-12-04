@@ -125,7 +125,8 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
   /**
    * Selects a comment thread or reply, as a Comments pane does: goes to its slide and highlights
    * its pin, and the comment commands act on it. `null` clears the selection. A comment that no
-   * longer exists rejects with `target-changed`.
+   * longer exists, or whose slide the editor cannot show, rejects with `target-changed` and leaves
+   * the selection as it was.
    * @experimental
    */
   selectComment(commentId: string | null): Promise<void>;
@@ -293,11 +294,12 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
       run.require();
       const thread = threads.find((entry) => entry.id === commentId || entry.replies.some((reply) => reply.id === commentId));
       if (!thread) throw new PptxCommandAdmissionError('target-changed');
-      setPeerlessCommentSelection(run, commentId);
       if (run.store.getSnapshot().confirmed?.frame.slideId !== thread.slideId) {
         const index = run.client.state.slides.findIndex((slide) => slide.id === thread.slideId);
         if (index < 0 || !await navigate(index + 1)) throw new PptxCommandAdmissionError('target-changed');
+        run.require();
       }
+      setPeerlessCommentSelection(run, commentId);
     },
     findAll: (query, options) => read('findAllText', query, options),
     selectMatch: async (match) => {

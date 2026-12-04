@@ -83,7 +83,7 @@ export interface PptxBoundCommand<K extends PptxCommandId> {
   /** The shortcut in `aria-keyshortcuts` form, such as `Control+B`. */
   ariaShortcut: string | null;
   /** Executes with `args`, falling back to the arguments bound to the hook. */
-  execute(args?: PptxCommandArgs[K]): Promise<PptxCommandResult>;
+  execute(args?: PptxCommandArgs[K]): Promise<PptxCommandResult<K>>;
 }
 
 /**

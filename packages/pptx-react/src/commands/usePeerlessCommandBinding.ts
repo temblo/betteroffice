@@ -294,16 +294,27 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
           case 'addComment': case 'replyComment': case 'editComment': case 'resolveComment': case 'deleteComment': {
             operation = peerlessCommentCommand(run, env.review!, id, args as never);
             if (!operation) return { ok: false, failure: commandReason(id === 'addComment' ? 'shape-required' : 'comment-required', env) };
-            break;
+            if (id !== 'addComment') break;
+            const ack = await operation;
+            run.require();
+            const result = receipt(ack, env);
+            if (!result.ok) return result;
+            focus();
+            const commentId = (ack as PresentationCommandAck & { mutationResult?: { commentId?: unknown } }).mutationResult?.commentId;
+            return typeof commentId === 'string' ? { ...result, output: { commentId } } : result;
           }
           case 'replaceText': case 'replaceAll': {
             const ack = await peerlessFindCommand(run, id, args as never);
             run.require();
-            const result = (ack as (PresentationCommandAck & { mutationResult?: { ok?: boolean } }) | null);
+            const result = (ack as (PresentationCommandAck & { mutationResult?: { ok?: boolean; replaced?: unknown;
+              skipped?: unknown } }) | null);
             if (!ack || ack.editResult?.ok === false || result?.mutationResult?.ok === false) {
               return { ok: false, failure: commandReason('target-changed', env) };
             }
-            return receipt(ack, env);
+            const done = receipt(ack, env);
+            const counts = result?.mutationResult;
+            return done.ok && id === 'replaceAll' && typeof counts?.replaced === 'number' && typeof counts.skipped === 'number'
+              ? { ...done, output: { replaced: counts.replaced, skipped: counts.skipped } } : done;
           }
           case 'save': await save(); return { ok: true, status: 'executed' };
           case 'undo': case 'redo': operation = peerlessHistory(run.store, id); break;

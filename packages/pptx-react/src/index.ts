@@ -88,6 +88,8 @@ export type {
   PptxCommandFailureCode,
   PptxCommandId,
   PptxCommandOption,
+  PptxCommandOutput,
+  PptxCommandOutputs,
   PptxCommandResult,
   PptxCommandShortcut,
   PptxCommandState,

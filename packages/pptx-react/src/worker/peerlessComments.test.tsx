@@ -27,9 +27,19 @@ test('comment commands add, reply, edit, resolve and delete threads the view lis
   expect(api.view.getSnapshot().comments).toEqual([]);
   expect(commands.getState('addComment', { text: 'Check' }).disabledReason?.code).toBe('shape-required');
   await value.select();
-  await act(async () => { expect(await commands.execute('addComment', { text: 'Check this' })).toEqual({ ok: true, status: 'executed' }); });
+  let added: Awaited<ReturnType<typeof commands.execute<'addComment'>>> | undefined;
+  let selectedOnResolve = null as string | null;
+  await act(async () => {
+    added = await commands.execute('addComment', { text: 'Check this' });
+    selectedOnResolve = api.view.getSnapshot().selectedCommentId;
+  });
+  const made = added?.ok ? added.output?.commentId : undefined;
+  expect(added).toEqual({ ok: true, status: 'executed', output: { commentId: made! } });
+  expect(typeof made).toBe('string');
+  expect(selectedOnResolve, 'selected before the command resolves').toBe(made!);
   await waitFor(() => expect(api.view.getSnapshot().comments).toHaveLength(1));
   const thread = api.view.getSnapshot().comments[0]!;
+  expect(thread.id).toBe(made!);
   expect(thread).toMatchObject({ author: 'Ana', initials: 'A', text: 'Check this', resolved: false,
     slideId: api.view.getSnapshot().activeSlideId, anchor: { kind: 'shape', shapeId: value.box.shapeId } });
   await waitFor(() => expect(api.view.getSnapshot().selectedCommentId).toBe(thread.id));
@@ -62,6 +72,12 @@ test('comment commands add, reply, edit, resolve and delete threads the view lis
   await act(async () => { await api.selectComment(second.id); });
   expect(api.view.getSnapshot().selectedCommentId).toBe(second.id);
   await expect(api.selectComment('comment:none')).rejects.toMatchObject({ code: 'target-changed' });
+  expect(api.view.getSnapshot().selectedCommentId, 'a refused selection keeps the last one').toBe(second.id);
+  const pins = value.view.getAllByTestId('pptx-comment-pin');
+  const selectedPin = pins.find((entry) => entry.getAttribute('data-comment-id') === second.id)!;
+  expect(selectedPin.style.background).toBe('var(--bo-comment-pin-selected, #dbeafe)');
+  expect(pins.find((entry) => entry !== selectedPin)!.style.background).toBe('var(--bo-comment-pin, #fef3c7)');
+  expect(selectedPin.style.color).toBe('var(--bo-comment-pin-text, #111827)');
 
   await act(async () => { expect((await commands.execute('deleteComment', null)).ok).toBe(true); });
   await waitFor(() => expect(api.view.getSnapshot().comments.map((entry) => entry.id)).toEqual([thread.id]));
@@ -94,7 +110,7 @@ test('find lists matches with their context, selects one and replaces one or all
   });
   await act(async () => {
     expect(await commands.execute('replaceAll', { query: { text: 'beta', wholeWord: true }, replacement: 'B' }))
-      .toEqual({ ok: true, status: 'executed' });
+      .toEqual({ ok: true, status: 'executed', output: { replaced: 4, skipped: 0 } });
   });
   await waitFor(async () => expect((await story(api)).text).toBe('alpha B\nx\ngamma B'));
   expect((await api.findAll({ text: 'beta' })).matches, 'both slides').toEqual([]);

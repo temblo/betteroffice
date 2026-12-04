@@ -328,7 +328,11 @@ export interface PptxAsyncPresentationProps {
   commentAuthor?: { name: string; initials?: string };
   /**
    * Draws the current slide's comment threads as pins; defaults to true. A click on a pin selects
-   * its thread, which `api.view` reports.
+   * its thread, which `api.view` reports. Pins take their colours and font from CSS custom
+   * properties set on the editor or above it: `--bo-comment-pin` (background, `#fef3c7`),
+   * `--bo-comment-pin-text` (`#111827`), `--bo-comment-pin-selected` (`#dbeafe`),
+   * `--bo-comment-pin-selected-border` (`#1d4ed8`) and `--bo-comment-font`, a font family
+   * (`system-ui, sans-serif`).
    * @experimental
    */
   commentPins?: boolean;

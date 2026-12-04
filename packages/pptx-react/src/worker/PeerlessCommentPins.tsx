@@ -7,7 +7,10 @@ import { useTranslation } from '../i18n';
 
 const PIN = 24;
 
-/** @internal Where a thread's pin sits on the slide, in display list pixels, or `null` off it. */
+/**
+ * @internal Where a thread's pin sits on the slide, in display list pixels: the top right of its
+ * shape while the slide draws the shape, else the comment's point.
+ */
 export function commentPinPoint(thread: PptxViewCommentThread, emuToPx: number,
   shapeBounds: (shapeId: string) => { x: number; y: number; width: number; height: number } | null): { x: number; y: number } {
   const anchor = thread.anchor;
@@ -59,9 +62,10 @@ export function PeerlessCommentPins({ run }: { run: PeerlessPresentation }) {
         onClick={(event) => { event.stopPropagation(); setPeerlessCommentSelection(run, thread.id); }}
         style={{ position: 'absolute', left, top, width: PIN, height: PIN, padding: 0, margin: 0,
           pointerEvents: 'auto', cursor: 'pointer', borderRadius: '50% 50% 50% 0', boxSizing: 'border-box',
-          border: active ? '2px solid #1d4ed8' : '1px solid rgba(0, 0, 0, 0.35)',
-          background: active ? '#dbeafe' : '#fef3c7', color: '#111827', opacity: thread.resolved && !active ? 0.55 : 1,
-          font: '600 10px/1 system-ui, sans-serif', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.3)' }}>
+          border: active ? '2px solid var(--bo-comment-pin-selected-border, #1d4ed8)' : '1px solid rgba(0, 0, 0, 0.35)',
+          background: active ? 'var(--bo-comment-pin-selected, #dbeafe)' : 'var(--bo-comment-pin, #fef3c7)',
+          color: 'var(--bo-comment-pin-text, #111827)', opacity: thread.resolved && !active ? 0.55 : 1,
+          font: '600 10px/1 var(--bo-comment-font, system-ui, sans-serif)', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.3)' }}>
         {Array.from(thread.initials || thread.author).slice(0, 2).join('')}
       </button>;
     })}

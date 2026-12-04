@@ -181,9 +181,12 @@ export function peerlessCommentCommand<K extends ReviewCommand>(run: PeerlessPre
         author: author.name, ...(author.initials ? { initials: author.initials } : {}), text: value.text, created,
         ...(shapeId ? { shapeId } : {}), ...(value.point ? { xEmu: value.point.xEmu, yEmu: value.point.yEmu } : {}),
       }] });
-      return added.then((ack) => {
+      return added.then(async (ack) => {
         const made = (ack as PresentationCommandAck & { mutationResult?: { commentId?: string } }).mutationResult?.commentId;
-        if (made && !refused(ack)) setPeerlessCommentSelection(run, made);
+        if (made && !refused(ack)) {
+          await loadPeerlessComments(run).catch(() => undefined);
+          setPeerlessCommentSelection(run, made);
+        }
         return ack;
       });
     }

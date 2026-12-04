@@ -660,13 +660,28 @@ export interface PptxCommandDescriptor<K extends PptxCommandId = PptxCommandId> 
 export type PptxCommandStatus = 'executed' | 'noop' | 'opened' | 'requested';
 
 /**
- * Outcome of {@link PptxCommandStore.execute}: `executed` changed something,
- * `noop` was valid but changed nothing, `opened` showed a picker or panel,
- * and `requested` handed the change to the host.
+ * What a command reports once it changed the document: the thread `addComment` started, already
+ * the selected one, and how many matches `replaceAll` replaced and left alone in fields.
  * @experimental
  */
-export type PptxCommandResult =
-  | { ok: true; status: PptxCommandStatus }
+export interface PptxCommandOutputs {
+  addComment: { commentId: string };
+  replaceAll: { replaced: number; skipped: number };
+}
+
+/** @experimental */
+export type PptxCommandOutput<K extends PptxCommandId = PptxCommandId> =
+  K extends keyof PptxCommandOutputs ? PptxCommandOutputs[K] : never;
+
+/**
+ * Outcome of {@link PptxCommandStore.execute}: `executed` changed something,
+ * `noop` was valid but changed nothing, `opened` showed a picker or panel,
+ * and `requested` handed the change to the host. `output` carries what the
+ * commands of {@link PptxCommandOutputs} report.
+ * @experimental
+ */
+export type PptxCommandResult<K extends PptxCommandId = PptxCommandId> =
+  | { ok: true; status: PptxCommandStatus; output?: PptxCommandOutput<K> }
   | { ok: false; failure: CommandReason<PptxCommandFailureCode> };
 
 /**
@@ -712,7 +727,7 @@ export interface PptxCommandStore {
   getState(id: PptxPluginCommandId, args?: null): PptxPluginCommandState;
   subscribe(listener: () => void): () => void;
   /** Runs after input accepted before the call; availability is checked again first. */
-  execute<K extends PptxCommandId>(id: K, args: PptxCommandArgs[K]): Promise<PptxCommandResult>;
+  execute<K extends PptxCommandId>(id: K, args: PptxCommandArgs[K]): Promise<PptxCommandResult<K>>;
   /** Runs a contributed command with its plugin's own clients, outside the input queue. */
   execute(id: PptxPluginCommandId, args: null): Promise<PptxPluginCommandResult>;
 }
