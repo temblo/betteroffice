@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::batch::{EditRefusal, EditStep, SlideTarget, TextGuard};
-use crate::search::{Needle, whole_word};
+use crate::search::Needle;
 use crate::target::{Deck, TextTarget};
 use crate::{DeckSession, EditHistory, EditRequest, EditResult, EditSource};
 
@@ -84,11 +84,10 @@ fn context(content: &str, from: usize, to: usize) -> (String, String) {
     )
 }
 
-/// Byte ranges of `query` in one paragraph of plain text.
+/// Byte ranges of `query` in one paragraph of plain text, never overlapping.
 fn paragraph_hits(needle: &Needle, query: &TextQuery, content: &str) -> Vec<(usize, usize)> {
     needle
-        .matches(content, false)
-        .filter(|(from, to)| !query.whole_word || whole_word(content, *from, *to))
+        .occurrences(content, false, query.whole_word)
         .collect()
 }
 

@@ -314,3 +314,51 @@ fn search_targets_and_finds_take_case_and_whole_word_flags() {
         .unwrap();
     assert!(exact.matches.iter().all(|hit| hit.text == "CAT"));
 }
+
+#[test]
+fn whole_word_finds_a_word_an_overlapping_candidate_hides() {
+    let body = placeholder(2, "body", &text("xa a a"), false);
+    let session = DeckSession::open(&deck(&[(&body, false)], "", "", "", None), 8108).unwrap();
+    let words = TextQuery {
+        whole_word: true,
+        ..query("a a")
+    };
+    let found = session.find_all_text(&words, None).unwrap();
+    let ranges: Vec<(u32, u32)> = found
+        .matches
+        .iter()
+        .map(|hit| (hit.start, hit.end))
+        .collect();
+    assert_eq!(ranges, [(3, 6)]);
+
+    let slide = session.snapshot().unwrap().slides[0].clone();
+    let shape = &slide.shapes[0];
+    let within = json!({"slideId": slide.id, "shapeId": shape.id,
+        "storyId": shape.text_stories[0].id});
+    let target = session
+        .find_text(&FindRequest {
+            text: "a a".to_owned(),
+            within: Some(serde_json::from_value(within).unwrap()),
+            limit: None,
+            match_case: None,
+            whole_word: Some(true),
+        })
+        .unwrap()
+        .unwrap();
+    let ranges: Vec<(u32, u32)> = target
+        .matches
+        .iter()
+        .map(|hit| (hit.range.start, hit.range.end))
+        .collect();
+    assert_eq!(ranges, [(3, 6)]);
+
+    let receipt = session
+        .replace_all_text(&words, "b", EditSource::Host)
+        .unwrap()
+        .unwrap();
+    assert_eq!(receipt.replaced, 1);
+    assert_eq!(
+        session.snapshot().unwrap().slides[0].shapes[0].text_stories[0].plain_text(),
+        "xa b"
+    );
+}

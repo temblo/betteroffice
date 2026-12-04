@@ -364,10 +364,9 @@ impl<'a> StoryView<'a> {
         for paragraph in &self.paragraphs {
             let content = self.slice(paragraph.start, paragraph.end);
             let (mut byte, mut position) = (0, paragraph.start);
-            for (from, to) in needle.matches(&content, matching.overlapping) {
-                if matching.whole_word && !crate::search::whole_word(&content, from, to) {
-                    continue;
-                }
+            for (from, to) in
+                needle.occurrences(&content, matching.overlapping, matching.whole_word)
+            {
                 position += content[byte..from].encode_utf16().count() as u32;
                 byte = from;
                 let end = position + content[from..to].encode_utf16().count() as u32;

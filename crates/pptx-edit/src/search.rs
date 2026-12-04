@@ -47,6 +47,30 @@ impl Needle {
         self.matches(text, false)
     }
 
+    /// Byte ranges of the query in `text`: every occurrence with `overlapping`, else the leftmost
+    /// ones that do not overlap; with `whole_word` only those no letter, digit or underscore
+    /// touches, picked before overlaps are dropped.
+    pub(crate) fn occurrences<'a>(
+        &'a self,
+        text: &'a str,
+        overlapping: bool,
+        whole_word: bool,
+    ) -> impl Iterator<Item = (usize, usize)> + 'a {
+        let mut taken = 0;
+        self.matches(text, overlapping || whole_word)
+            .filter(move |&(from, to)| !whole_word || self::whole_word(text, from, to))
+            .filter(move |&(from, to)| {
+                if overlapping || !whole_word {
+                    return true;
+                }
+                if from < taken {
+                    return false;
+                }
+                taken = to;
+                true
+            })
+    }
+
     pub(crate) fn matches<'a>(&'a self, text: &'a str, overlapping: bool) -> Matches<'a> {
         let (haystack, origins) = if self.case_sensitive {
             (Cow::Borrowed(text), Vec::new())
