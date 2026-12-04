@@ -102,6 +102,7 @@ impl DeckSession {
         update: Update,
         adoption: Adoption,
     ) -> EditResult<()> {
+        crate::motion::start_staged_effect_orders(self, stage)?;
         let boundary = || match adoption {
             Adoption::Proposal => self.automatic_undo_barrier(),
             Adoption::Tracked | Adoption::Untracked => self.add_undo_barrier(),

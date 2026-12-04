@@ -1603,6 +1603,40 @@ fn batch_steps_refuse_bad_transitions_and_effects_before_applying() {
 }
 
 #[test]
+fn undoing_a_batch_that_started_an_effect_order_keeps_another_replicas_effect() {
+    let bytes = animated_deck();
+    let left = DeckSession::open(&bytes, 135).unwrap();
+    let right = DeckSession::open(&bytes, 136).unwrap();
+    let second = slide_id(&left, 1);
+    let shapes = left.snapshot().unwrap().slides[1].shapes.clone();
+    let outcome = batch(
+        &left,
+        serde_json::json!([{"op": "addAnimation", "target": {"slideId": second, "shapeId": shapes[0].id},
+                            "class": "entrance", "effect": "fade"}]),
+    );
+    assert_eq!(outcome["ok"], true, "{outcome}");
+    sync(&left, &right);
+    let kept = right
+        .add_animation(
+            &context(),
+            &second,
+            &draft(&shapes[1].id, AnimationClass::Exit, "wipe"),
+        )
+        .unwrap()
+        .animation_id;
+    assert!(left.undo());
+    sync(&left, &right);
+    for session in [&left, &right] {
+        let ids: Vec<String> = session.snapshot().unwrap().slides[1]
+            .animations
+            .iter()
+            .map(|effect| effect.id.clone())
+            .collect();
+        assert_eq!(ids, vec![kept.clone()]);
+    }
+}
+
+#[test]
 fn replayed_operations_reach_the_same_deck() {
     use serde_json::{Value, json};
     let bytes = animated_deck();

@@ -1254,6 +1254,36 @@ impl DeckSession {
     }
 }
 
+/// Starts on `live` the effect orders `stage` started, from the same derived client, so adopting
+/// the stage's update leaves them out of its undo step: undoing it never takes away an array
+/// another replica's effects were listed in meanwhile.
+pub(crate) fn start_staged_effect_orders(
+    live: &DeckSession,
+    stage: &DeckSession,
+) -> EditResult<()> {
+    let started: Vec<String> = {
+        let txn = live.doc.transact();
+        let staged = stage.doc.transact();
+        let slides = crate::deck::required_map(&txn, crate::SLIDES)?;
+        let staged_slides = crate::deck::required_map(&staged, crate::SLIDES)?;
+        let ordered = |slides: &MapRef, txn: &yrs::Transaction<'_>, id: &str| {
+            crate::deck::live_entry(slides, txn, id).is_some_and(|slide| {
+                slide
+                    .get(txn, ORDER)
+                    .is_some_and(|value| value.cast::<ArrayRef>().is_ok())
+            })
+        };
+        crate::deck::live_slide_ids(&txn)?
+            .into_iter()
+            .filter(|id| !ordered(&slides, &txn, id) && ordered(&staged_slides, &staged, id))
+            .collect()
+    };
+    for id in started {
+        live.ensure_effect_order(&id)?;
+    }
+    Ok(())
+}
+
 /// Points an effect at `shape_id`, a group or a shape that was in one: it plays the whole shape,
 /// a modeled effect is written again from its settings, and one the deck does not model keeps its
 /// nodes without the build entry of the shape they named.
