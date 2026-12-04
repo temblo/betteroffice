@@ -2548,7 +2548,6 @@ fn table_proposal_refusals_are_typed_and_leave_nothing_staged() {
     ] {
         for (source, invalid_index) in [
             (table_proposal_source(), true),
-            (TABLE_DECK.to_vec(), false),
             (SHAPE_DECK.to_vec(), false),
         ] {
             let session = DeckSession::open(&source, 564).unwrap();
@@ -2676,94 +2675,38 @@ fn table_proposal_wire_defaults_positions_widths_and_refs() {
 }
 
 #[test]
-fn table_proposals_preserve_collaborative_refusals_and_undo_tracking() {
+fn table_proposals_apply_while_collaborating_and_keep_their_undo() {
     for kind in [
         "insertTableRow",
         "deleteTableRow",
         "insertTableColumn",
         "deleteTableColumn",
     ] {
-        let session = DeckSession::open(&table_proposal_source(), 568).unwrap();
-        let before = session.snapshot().unwrap();
-        let slide = &before.slides[0];
-        let edit = table_proposal_edit(kind, &slide.id, &slide.shapes[0].id);
-        let proposal = session.propose(request(vec![edit.clone()])).unwrap();
-        session.accept_proposal(&proposal.id, false).unwrap();
-        assert!(session.can_undo());
-        session.set_collaborative().unwrap();
-        assert!(!session.can_undo());
-        let before = session.snapshot().unwrap();
-        assert!(matches!(
-            session.propose(request(vec![edit])),
-            Err(ProposalError::Edit(
-                pptx_edit::EditError::CollaborativeStructureOperation
-            ))
-        ));
-        assert_eq!(session.snapshot().unwrap(), before);
-        assert!(session.proposals().unwrap().is_empty());
+        for source in [table_proposal_source(), TABLE_DECK.to_vec()] {
+            let session = DeckSession::open(&source, 568).unwrap();
+            let before = session.snapshot().unwrap();
+            let slide = &before.slides[0];
+            let edit = table_proposal_edit(kind, &slide.id, &slide.shapes[0].id);
+            let proposal = session.propose(request(vec![edit.clone()])).unwrap();
+            session.accept_proposal(&proposal.id, false).unwrap();
+            assert!(session.can_undo());
+            session.set_collaborative().unwrap();
+            assert!(session.can_undo());
+            let proposal = session.propose(request(vec![edit])).unwrap();
+            let preview = session.preview_proposal(&proposal.id).unwrap();
+            session.proposal_slide_strip(&proposal.id).unwrap();
+            assert!(
+                session
+                    .accept_proposal(&proposal.id, false)
+                    .unwrap()
+                    .applied
+            );
+            assert_eq!(session.snapshot().unwrap(), preview.snapshot);
+            assert!(session.undo());
+            assert!(session.undo());
+            assert_eq!(session.snapshot().unwrap(), before);
+        }
     }
-    let session = DeckSession::open(&table_proposal_source(), 569).unwrap();
-    let before = session.snapshot().unwrap();
-    let slide = &before.slides[0];
-    let proposal = session
-        .propose(request(vec![table_proposal_edit(
-            "insertTableRow",
-            &slide.id,
-            &slide.shapes[0].id,
-        )]))
-        .unwrap();
-    session.preview_proposal(&proposal.id).unwrap();
-    session.proposal_slide_strip(&proposal.id).unwrap();
-    let story_id = slide.shapes[0].text_stories[0].id.clone();
-    let text_proposal = session
-        .propose(request(vec![ProposalEdit::ReplaceText {
-            story_id: story_id.clone(),
-            start: 0,
-            end: 0,
-            text: "Reviewed cell ".into(),
-            style: None,
-        }]))
-        .unwrap();
-    let text_preview = session.preview_proposal(&text_proposal.id).unwrap();
-    session.set_collaborative().unwrap();
-    assert!(matches!(
-        session.preview_proposal(&proposal.id),
-        Err(ProposalError::Edit(
-            pptx_edit::EditError::CollaborativeStructureOperation
-        ))
-    ));
-    assert!(matches!(
-        session.proposal_slide_strip(&proposal.id),
-        Err(ProposalError::Edit(
-            pptx_edit::EditError::CollaborativeStructureOperation
-        ))
-    ));
-    assert!(matches!(
-        session.accept_proposal(&proposal.id, false),
-        Err(ProposalError::Edit(
-            pptx_edit::EditError::CollaborativeStructureOperation
-        ))
-    ));
-    assert_eq!(session.snapshot().unwrap(), before);
-    assert_eq!(
-        session.preview_proposal(&text_proposal.id).unwrap(),
-        text_preview
-    );
-    session.proposal_slide_strip(&text_proposal.id).unwrap();
-    assert!(
-        session
-            .accept_proposal(&text_proposal.id, false)
-            .unwrap()
-            .applied
-    );
-    assert_eq!(session.snapshot().unwrap(), text_preview.snapshot);
-    assert!(
-        session
-            .story(&story_id)
-            .unwrap()
-            .plain_text()
-            .starts_with("Reviewed cell ")
-    );
 }
 
 #[test]
@@ -2791,7 +2734,7 @@ fn table_proposal_wire_refuses_malformed_edits() {
 }
 
 #[test]
-fn accepted_table_proposals_keep_remote_conflict_and_history_tracking() {
+fn accepted_table_proposals_from_two_peers_both_land() {
     let bytes = table_proposal_source();
     let first = DeckSession::open(&bytes, 570).unwrap();
     let second = DeckSession::open(&bytes, 571).unwrap();
@@ -2810,19 +2753,17 @@ fn accepted_table_proposals_keep_remote_conflict_and_history_tracking() {
     let b = second.encode_state_as_update_v1();
     first.apply_update_v1(&b).unwrap();
     second.apply_update_v1(&a).unwrap();
-    assert_eq!(first.snapshot().unwrap(), second.snapshot().unwrap());
-    assert!(!first.can_undo());
-    assert!(!second.can_undo());
-    let discarded = [
-        first.take_discarded_table_edits(),
-        second.take_discarded_table_edits(),
-    ];
+    let merged = first.snapshot().unwrap();
+    assert_eq!(merged, second.snapshot().unwrap());
+    let grid = |snapshot: &pptx_edit::DeckSnapshot| match &snapshot.slides[0].shapes[0].graphic {
+        Some(pptx_parse::GraphicFrameData::Table(table)) => (table.rows.len(), table.grid.len()),
+        _ => panic!("expected a table"),
+    };
+    let (rows, columns) = grid(&before);
+    assert_eq!(grid(&merged), (rows + 1, columns + 1));
     assert_eq!(
-        discarded
-            .iter()
-            .filter(|ids| ids.as_slice() == std::slice::from_ref(shape_id))
-            .count(),
-        1
+        merged.slides[0].shapes[0].text_stories.len(),
+        (rows + 1) * (columns + 1)
     );
 }
 

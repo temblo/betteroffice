@@ -8,7 +8,7 @@ use crate::deck::{
     live_shape_order, live_slide_ids, map_string_array, required_map, shape_ref, slide_ref,
     slide_shape_order,
 };
-use crate::{DeckSession, EditError, EditResult, STORIES, story::snapshot_story};
+use crate::{DeckSession, EditResult, STORIES, story::snapshot_story};
 
 /// Story-local UTF-16 offsets.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -167,12 +167,14 @@ impl DeckSession {
                     continue;
                 }
                 let shape = shape_ref(&txn, &shape_id)?;
-                for story_id in map_string_array(&shape, &txn, "textStories")? {
+                for story_id in crate::table::shape_story_ids(&shape, &txn)? {
                     let key = crate::table::storage_key(&txn, &story_id)?;
-                    let story = stories
+                    let Some(story) = stories
                         .get(&txn, &key)
                         .and_then(|value| value.cast::<TextRef>().ok())
-                        .ok_or_else(|| EditError::StoryNotFound(story_id.clone()))?;
+                    else {
+                        continue;
+                    };
                     let text = snapshot_story(&story, &txn, &story_id)?.plain_text();
                     let mut byte_offset = 0;
                     let mut position = 0;

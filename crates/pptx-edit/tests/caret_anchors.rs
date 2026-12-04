@@ -44,12 +44,10 @@ fn unmerged_table_session(client_id: u64) -> DeckSession {
 fn table_cell(session: &DeckSession, row: usize, column: usize) -> String {
     let snapshot = session.snapshot().unwrap();
     let table = &snapshot.slides[0].shapes[0];
-    let base = format!("story:{}:table:{row}:{column}", table.id);
-    table
-        .text_stories
-        .iter()
-        .find(|story| story.id == base || story.id.starts_with(&format!("{base}:")))
-        .unwrap()
+    let Some(pptx_parse::GraphicFrameData::Table(grid)) = &table.graphic else {
+        panic!("table")
+    };
+    table.text_stories[row * grid.grid.len() + column]
         .id
         .clone()
 }
@@ -245,7 +243,7 @@ fn caret_anchor_resolves_to_none_once_its_table_row_is_deleted() {
 }
 
 #[test]
-fn an_anchor_taken_before_a_row_insert_resolves_to_none() {
+fn an_anchor_taken_before_a_row_insert_keeps_resolving() {
     let session = unmerged_table_session(84095);
     let snapshot = session.snapshot().unwrap();
     let slide = snapshot.slides[0].id.clone();
@@ -265,11 +263,11 @@ fn an_anchor_taken_before_a_row_insert_resolves_to_none() {
             &["XY".to_owned()],
         )
         .unwrap();
-    assert_eq!(session.resolve_caret_anchor(&anchor), None);
+    assert_eq!(session.resolve_caret_anchor(&anchor), Some(0));
 }
 
 #[test]
-fn an_anchor_in_another_row_taken_before_a_row_delete_resolves_to_none() {
+fn an_anchor_in_another_row_taken_before_a_row_delete_keeps_resolving() {
     let session = unmerged_table_session(84096);
     let snapshot = session.snapshot().unwrap();
     let slide = snapshot.slides[0].id.clone();
@@ -292,7 +290,7 @@ fn an_anchor_in_another_row_taken_before_a_row_delete_resolves_to_none() {
     session
         .delete_table_row(&context, &slide, &shape, 1)
         .unwrap();
-    assert_eq!(session.resolve_caret_anchor(&anchor), None);
+    assert_eq!(session.resolve_caret_anchor(&anchor), Some(0));
 }
 
 #[test]

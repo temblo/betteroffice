@@ -480,7 +480,14 @@ impl<T: ReadTxn> Walker<'_, T> {
 
     /// A story's current text, or `None` when even its text would not fit the budget.
     fn load_story(&mut self, story_id: &str) -> EditResult<Option<StorySnapshot>> {
-        let story = story_ref(self.txn, story_id)?;
+        let story = match story_ref(self.txn, story_id) {
+            Ok(story) => story,
+            Err(error) => {
+                return crate::table::unwritten_cell(self.txn, story_id)
+                    .map(Some)
+                    .ok_or(error);
+            }
+        };
         if self.budget.bytes + story.len(self.txn) as usize > self.budget.max_bytes {
             self.budget.stopped = true;
             return Ok(None);

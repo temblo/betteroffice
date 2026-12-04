@@ -104,7 +104,7 @@ fn path_holds<T: ReadTxn>(txn: &T, story_id: &str, path: &OwnerPath) -> bool {
         };
         parent = Some(shape);
     }
-    parent.is_some_and(|owner| array_lists(&owner, txn, "textStories", story_id))
+    parent.is_some_and(|owner| crate::table::shape_owns_story(&owner, txn, story_id))
 }
 
 fn order_lists<T: ReadTxn>(order: &ArrayRef, txn: &T, id: &str) -> bool {
@@ -144,7 +144,7 @@ pub(crate) fn find_path<T: ReadTxn>(txn: &T, story_id: &str) -> Option<OwnerPath
             let Ok(shape) = shape_ref(txn, id) else {
                 continue;
             };
-            if array_lists(&shape, txn, "textStories", story_id) {
+            if crate::table::shape_owns_story(&shape, txn, story_id) {
                 let found = OwnerPath {
                     slide_id: slide_id.clone(),
                     shape_ids: path,

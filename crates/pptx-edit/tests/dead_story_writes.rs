@@ -215,14 +215,7 @@ fn ownerless_cell(client_id: u64, retire: bool, removal: Option<Removal>) -> (De
     assert_eq!(paragraph_count(&session, &cell), 2);
     if retire {
         session
-            .insert_table_row(
-                &EditCtx::local("test"),
-                &slide,
-                &shape,
-                0,
-                TableInsertPosition::After,
-                &["XY".to_owned()],
-            )
+            .delete_table_row(&EditCtx::local("test"), &slide, &shape, 1)
             .unwrap();
         assert_eq!(live_text(&session, &cell), None);
     }
@@ -242,7 +235,7 @@ fn ownerless_cell(client_id: u64, retire: bool, removal: Option<Removal>) -> (De
         );
     } else {
         assert_eq!(slide_placing(&deck, &shape), Some(slide));
-        assert_eq!(table_row_count(&deck, &shape), rows + 1);
+        assert_eq!(table_row_count(&deck, &shape), rows - usize::from(retire));
         assert!(
             matches!(session.story(&cell), Err(EditError::StoryNotFound(id)) if id == cell),
             "{:?}",
@@ -378,7 +371,7 @@ fn every_cell_write_is_refused_as_a_missing_shape_once_its_slide_is_deleted() {
 }
 
 #[test]
-fn every_write_to_a_cell_id_retired_by_a_row_insert_is_refused_as_a_missing_story() {
+fn every_write_to_a_cell_id_retired_by_a_row_delete_is_refused_as_a_missing_story() {
     let (session, cell) = ownerless_cell(84210, true, None);
     assert_every_write_refused(&session, &cell, Refusal::MissingStory);
 }

@@ -37,10 +37,10 @@ use crate::{
     SlideSnapshot, TextAutofitMode, TextInsets, TransformReceipt,
 };
 
-const SCHEMA_VERSION: f64 = 2.7;
+const SCHEMA_VERSION: f64 = 2.8;
 /// Versions [`migrate_doc`] can carry forward. Anything else is unreadable.
-const MIGRATABLE_SCHEMA_VERSIONS: [f64; 9] =
-    [1.0, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, SCHEMA_VERSION];
+const MIGRATABLE_SCHEMA_VERSIONS: [f64; 10] =
+    [1.0, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, SCHEMA_VERSION];
 const MAX_GEOMETRY: i64 = 1_000_000_000_000_000;
 const MAX_SHAPE_DEPTH: usize = 128;
 const EMU_PER_POINT: f64 = 12_700.0;
@@ -233,7 +233,18 @@ fn seed_shape(
             shape_map.insert(txn, "kind", "graphicFrame");
             shape_map.insert(txn, "geometry", "rect");
             insert_json(&shape_map, txn, "graphicJson", Some(&frame.data))?;
-            if let pptx_parse::GraphicFrameData::Table(table) = &frame.data {
+            if let pptx_parse::GraphicFrameData::Table(table) = &frame.data
+                && crate::table::is_live_candidate(table)
+            {
+                let live = crate::table::LiveTable::seeded(table);
+                crate::table::write_live_table(&shape_map, txn, &live);
+                for (row_index, row) in table.rows.iter().enumerate() {
+                    for (cell_index, cell) in row.cells.iter().enumerate() {
+                        let story_id = format!("story:{shape_id}:table:{row_index}:{cell_index}");
+                        seed_story(stories, txn, &story_id, &cell.text, theme)?;
+                    }
+                }
+            } else if let pptx_parse::GraphicFrameData::Table(table) = &frame.data {
                 for (row_index, row) in table.rows.iter().enumerate() {
                     for (cell_index, cell) in row.cells.iter().enumerate() {
                         let story_id = format!("story:{shape_id}:table:{row_index}:{cell_index}");
@@ -640,14 +651,19 @@ impl DeckSession {
                     "children".into(),
                     string_array(&children.iter().map(|id| rename(id)).collect::<Vec<_>>()).into(),
                 );
-                let texts = map_string_array(&source_shape, &txn, "textStories")?;
+                let texts = crate::table::shape_story_ids(&source_shape, &txn)?;
+                let live = crate::table::is_live(&source_shape, &txn);
                 let mut new_texts = Vec::new();
                 for text_id in texts {
                     let new_text_id = text_id.replacen(&id, &new_shape_id, 1);
                     let key = crate::table::storage_key(&txn, &text_id)?;
-                    let text = stories
-                        .get(&txn, &key)
-                        .ok_or_else(|| EditError::StoryNotFound(text_id.clone()))?
+                    let Some(text) = stories.get(&txn, &key) else {
+                        if live {
+                            continue;
+                        }
+                        return Err(EditError::StoryNotFound(text_id.clone()));
+                    };
+                    let text = text
                         .cast::<TextRef>()
                         .map_err(|_| EditError::StoryNotFound(text_id.clone()))?;
                     copies.push((
@@ -657,19 +673,11 @@ impl DeckSession {
                     ));
                     new_texts.push(new_text_id);
                 }
-                let mut structure: Option<pptx_parse::TableStructure> =
-                    optional_json(&source_shape, &txn, "tableStructureJson")?;
-                if let Some(structure) = &mut structure {
-                    structure.story_keys.clone_from(&new_texts);
-                    shape.insert("tableStoryKeys".into(), string_array(&new_texts).into());
-                    shape.insert(
-                        "tableStructureJson".into(),
-                        serde_json::to_string(structure)
-                            .map_err(|error| EditError::Json(error.to_string()))?
-                            .into(),
-                    );
+                if live {
+                    crate::table::strip_story_keys(&mut shape);
+                } else {
+                    shape.insert("textStories".into(), string_array(&new_texts).into());
                 }
-                shape.insert("textStories".into(), string_array(&new_texts).into());
                 copies.push((None, new_shape_id, shape.into()));
             }
             slide.insert(
@@ -1312,8 +1320,7 @@ impl DeckSession {
         let shape = shape_ref(&txn, shape_id)?;
         self.materialize_inherited(&mut txn, slide_id, &shape)?;
         let before = shape_rect(&shape, &txn)?;
-        shape.insert(&mut txn, "width", width as f64);
-        shape.insert(&mut txn, "height", height as f64);
+        write_shape_size(&shape, &mut txn, width, height);
         Ok(TransformReceipt {
             slide_id: slide_id.to_owned(),
             shape_id: shape_id.to_owned(),
@@ -1341,8 +1348,7 @@ impl DeckSession {
         let before = shape_rect(&shape, &txn)?;
         shape.insert(&mut txn, "x", rect.x as f64);
         shape.insert(&mut txn, "y", rect.y as f64);
-        shape.insert(&mut txn, "width", rect.width as f64);
-        shape.insert(&mut txn, "height", rect.height as f64);
+        write_shape_size(&shape, &mut txn, rect.width, rect.height);
         Ok(TransformReceipt {
             slide_id: slide_id.to_owned(),
             shape_id: shape_id.to_owned(),
@@ -1632,16 +1638,17 @@ fn validate_doc_impl(
         .collect();
     while let Some(shape) = shapes.pop() {
         shapes.extend(&shape.children);
-        crate::table::validate_structure(shape)?;
-        crate::table::validate_history(&txn, shape)?;
+        let live = shape.table_structure.is_some();
         for story in &shape.text_stories {
             let key = crate::table::storage_key(&txn, &story.id)?;
-            let text = stories
-                .get(&txn, &key)
-                .and_then(|value| value.cast::<TextRef>().ok())
-                .ok_or_else(|| {
-                    EditError::InvalidState(format!("story {} is not text", story.id))
-                })?;
+            let text = match stories.get(&txn, &key) {
+                None if live => continue,
+                value => value
+                    .and_then(|value| value.cast::<TextRef>().ok())
+                    .ok_or_else(|| {
+                        EditError::InvalidState(format!("story {} is not text", story.id))
+                    })?,
+            };
             validate_story(&text, &txn, &story.id)?;
         }
     }
@@ -1980,9 +1987,12 @@ fn backfill_table(
         && let Some(pptx_parse::GraphicFrameData::Table(mut stored)) =
             optional_json(&shape, txn, "graphicJson")?
     {
-        let changed = if map_string(&shape, txn, "tableStructureJson").is_some() {
+        let edited = map_string(&shape, txn, "tableStructureJson").is_some()
+            || map_bool(&shape, txn, "tableTemplateEdited").unwrap_or_default();
+        let reseed = !edited && stored.grid.is_empty();
+        let changed = if edited {
             false
-        } else if stored.grid.is_empty() {
+        } else if reseed {
             stored = table.clone();
             true
         } else {
@@ -1995,6 +2005,22 @@ fn backfill_table(
                 "graphicJson",
                 Some(&pptx_parse::GraphicFrameData::Table(stored)),
             )?;
+        }
+        if reseed
+            && crate::table::is_live_candidate(table)
+            && crate::table::read_live_table(&shape, txn)
+                .is_none_or(|live| live.rows.is_empty() || live.columns.is_empty())
+        {
+            for key in [
+                crate::table::ROW_IDS,
+                crate::table::COLUMN_IDS,
+                crate::table::ROWS,
+                crate::table::COLUMNS,
+                crate::table::CELLS,
+            ] {
+                shape.remove(txn, key);
+            }
+            crate::table::write_live_table(&shape, txn, &crate::table::LiveTable::seeded(table));
         }
     }
     if let ShapeNode::Group(group) = node {
@@ -2130,6 +2156,31 @@ pub(crate) fn migrate_doc(doc: &Doc) -> EditResult<()> {
         let meta = required_map(&txn, META)?;
         schema_version(&meta, &txn)?
     };
+    migrate_doc_schema(doc, version)?;
+    if version < 2.8 {
+        migrate_tables(doc)?;
+    }
+    Ok(())
+}
+
+/// Moves 2.7 tables, positional, into live tables whose rows and columns have ids.
+fn migrate_tables(doc: &Doc) -> EditResult<()> {
+    let mut txn = doc.transact_mut_with(MIGRATE_ORIGIN);
+    let shapes = required_map(&txn, SHAPES)?;
+    let ids: Vec<String> = shapes.keys(&txn).map(str::to_owned).collect();
+    for id in ids {
+        if let Some(shape) = shapes
+            .get(&txn, &id)
+            .and_then(|value| value.cast::<MapRef>().ok())
+            && map_string(&shape, &txn, "kind").as_deref() == Some("graphicFrame")
+        {
+            crate::table::migrate_positional_table(&shape, &mut txn)?;
+        }
+    }
+    Ok(())
+}
+
+fn migrate_doc_schema(doc: &Doc, version: f64) -> EditResult<()> {
     let package = if version < 2.1 {
         migrate_doc_to_v2_1(doc)?
     } else if version < 2.2 {
@@ -3107,13 +3158,23 @@ pub(crate) fn snapshot_shape<T: ReadTxn>(
     let (autofit, text_insets) = shape_body_properties(source);
     snapshot.autofit = snapshot.autofit.or(autofit);
     snapshot.text_insets = snapshot.text_insets.or(text_insets);
-    for story_id in story_ids {
-        let key = crate::table::storage_key(txn, &story_id)?;
+    let shape = shape_ref(txn, shape_id)?;
+    let view = crate::table::live_view(&shape, txn, shape_id)?;
+    for (index, story_id) in story_ids.into_iter().enumerate() {
+        let key = match &view {
+            Some(view) => view.storage_keys[index].clone(),
+            None => crate::table::storage_key(txn, &story_id)?,
+        };
         let story = stories
             .get(txn, &key)
-            .and_then(|value| value.cast::<TextRef>().ok())
-            .ok_or_else(|| EditError::InvalidState(format!("missing story {story_id}")))?;
-        let mut story = snapshot_story(&story, txn, &story_id)?;
+            .and_then(|value| value.cast::<TextRef>().ok());
+        let mut story = match story {
+            Some(story) => snapshot_story(&story, txn, &story_id)?,
+            None if view.is_some() => crate::table::empty_story(&story_id),
+            None => {
+                return Err(EditError::InvalidState(format!("missing story {story_id}")));
+            }
+        };
         for run in story
             .paragraphs
             .iter_mut()
@@ -3138,8 +3199,13 @@ pub(crate) fn snapshot_shape<T: ReadTxn>(
             source_nodes,
         )?);
     }
-    let shape = shape_ref(txn, shape_id)?;
-    snapshot.graphic = optional_json(&shape, txn, "graphicJson")?;
+    match view {
+        Some(view) => {
+            snapshot.graphic = Some(GraphicFrameData::Table(view.table));
+            snapshot.table_structure = Some(view.structure);
+        }
+        None => snapshot.graphic = optional_json(&shape, txn, "graphicJson")?,
+    }
     snapshot.pending_media = match (
         map_string(&shape, txn, "pendingMediaBase64"),
         map_string(&shape, txn, "pendingMediaContentType"),
@@ -3191,7 +3257,7 @@ pub(crate) fn shape_parts<T: ReadTxn>(
 ) -> EditResult<ShapeParts> {
     let shape = live_entry(shapes, txn, shape_id)
         .ok_or_else(|| EditError::InvalidState(format!("missing shape {shape_id}")))?;
-    let story_ids = map_string_array(&shape, txn, "textStories")?;
+    let story_ids = crate::table::shape_story_ids(&shape, txn)?;
     let fill: Option<ShapeFill> = optional_json(&shape, txn, "fillJson")?;
     let outline: Option<ShapeOutline> = optional_json(&shape, txn, "outlineJson")?;
     let resolved_fill_color = fill
@@ -3207,6 +3273,12 @@ pub(crate) fn shape_parts<T: ReadTxn>(
     let text_insets: Option<TextInsets> = optional_json(&shape, txn, "textInsetsJson")?
         .filter(|insets: &TextInsets| !insets.is_empty());
     validate_text_insets(text_insets.as_ref()).map_err(EditError::InvalidState)?;
+    let (width, height) = crate::table::framed_size(
+        &shape,
+        txn,
+        required_i64(&shape, txn, "width")?,
+        required_i64(&shape, txn, "height")?,
+    );
     let snapshot = ShapeSnapshot {
         id: shape_id.to_owned(),
         source_id: required_u32(&shape, txn, "sourceId")?,
@@ -3215,10 +3287,11 @@ pub(crate) fn shape_parts<T: ReadTxn>(
         title: map_string(&shape, txn, "title").filter(|text| !text.is_empty()),
         description: map_string(&shape, txn, "description").filter(|text| !text.is_empty()),
         decorative: map_bool(&shape, txn, "decorative").unwrap_or_default(),
+        alt_text_edited: map_bool(&shape, txn, "altTextEdited").unwrap_or_default(),
         x: required_i64(&shape, txn, "x")?,
         y: required_i64(&shape, txn, "y")?,
-        width: required_i64(&shape, txn, "width")?,
-        height: required_i64(&shape, txn, "height")?,
+        width,
+        height,
         rotation_deg: map_number(&shape, txn, "rotationDeg").unwrap_or_default(),
         flip_h: map_bool(&shape, txn, "flipH").unwrap_or_default(),
         flip_v: map_bool(&shape, txn, "flipV").unwrap_or_default(),
@@ -3238,7 +3311,8 @@ pub(crate) fn shape_parts<T: ReadTxn>(
         media_part_path: map_string(&shape, txn, "mediaPartPath"),
         pending_media: None,
         blip_effects: optional_json(&shape, txn, "blipEffectsJson")?.unwrap_or_default(),
-        table_structure: optional_json(&shape, txn, "tableStructureJson")?,
+        crop: optional_json(&shape, txn, "cropJson")?,
+        table_structure: None,
         graphic: None,
         text_stories: Vec::new(),
         children: Vec::new(),
@@ -3362,6 +3436,7 @@ fn baseline_shape(
     let mut media_part_path = None;
     let mut blip_effects = Vec::new();
     let mut graphic = None;
+    let mut table_structure = None;
     match shape {
         ShapeNode::Shape(shape) => {
             kind = ShapeKind::Shape;
@@ -3391,7 +3466,22 @@ fn baseline_shape(
             kind = ShapeKind::GraphicFrame;
             geometry = "rect".to_owned();
             graphic = Some(baseline_json(&frame.data)?);
-            if let GraphicFrameData::Table(table) = &frame.data {
+            if let Some(GraphicFrameData::Table(template)) = &graphic
+                && crate::table::is_live_candidate(template)
+                && let GraphicFrameData::Table(table) = &frame.data
+            {
+                let view = crate::table::LiveTable::seeded(template).view(&shape_id, template);
+                for (index, story_id) in view.story_ids.iter().enumerate() {
+                    let columns = table.grid.len();
+                    text_stories.push(baseline_story(
+                        story_id,
+                        &table.rows[index / columns].cells[index % columns].text,
+                        theme,
+                    )?);
+                }
+                graphic = Some(GraphicFrameData::Table(view.table));
+                table_structure = Some(view.structure);
+            } else if let GraphicFrameData::Table(table) = &frame.data {
                 for (row_index, row) in table.rows.iter().enumerate() {
                     for (cell_index, cell) in row.cells.iter().enumerate() {
                         text_stories.push(baseline_story(
@@ -3432,6 +3522,7 @@ fn baseline_shape(
         title: alt_text(&base.title).map(str::to_owned),
         description: alt_text(&base.description).map(str::to_owned),
         decorative: base.decorative,
+        alt_text_edited: false,
         x: baseline_integer("x", transform.x)?,
         y: baseline_integer("y", transform.y)?,
         width: baseline_integer("width", transform.width)?,
@@ -3459,7 +3550,8 @@ fn baseline_shape(
         media_part_path,
         pending_media: None,
         blip_effects,
-        table_structure: None,
+        crop: None,
+        table_structure,
         graphic,
         text_stories,
         children,
@@ -3735,12 +3827,30 @@ pub(crate) fn string_array(values: &[String]) -> Any {
 }
 
 pub(crate) fn shape_rect<T: ReadTxn>(shape: &MapRef, txn: &T) -> EditResult<ShapeRect> {
+    let (width, height) = crate::table::framed_size(
+        shape,
+        txn,
+        required_i64(shape, txn, "width")?,
+        required_i64(shape, txn, "height")?,
+    );
     Ok(ShapeRect {
         x: required_i64(shape, txn, "x")?,
         y: required_i64(shape, txn, "y")?,
-        width: required_i64(shape, txn, "width")?,
-        height: required_i64(shape, txn, "height")?,
+        width,
+        height,
     })
+}
+
+/// Stores `width` by `height` as the size `shape` draws.
+pub(crate) fn write_shape_size(
+    shape: &MapRef,
+    txn: &mut yrs::TransactionMut<'_>,
+    width: i64,
+    height: i64,
+) {
+    let (width, height) = crate::table::stored_size(shape, txn, width, height);
+    shape.insert(txn, "width", width as f64);
+    shape.insert(txn, "height", height as f64);
 }
 
 fn required_u32<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> EditResult<u32> {

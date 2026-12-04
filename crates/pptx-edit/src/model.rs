@@ -321,6 +321,9 @@ pub struct ShapeSnapshot {
     /// True when `cNvPr` carries the a16 decorative extension.
     #[serde(default, skip_serializing_if = "is_false")]
     pub decorative: bool,
+    /// True once an edit set the alternative text, which save then writes.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub alt_text_edited: bool,
     pub x: i64,
     pub y: i64,
     pub width: i64,
@@ -356,6 +359,10 @@ pub struct ShapeSnapshot {
     pub pending_media: Option<PendingMedia>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blip_effects: Vec<BlipEffect>,
+    /// A picture's `a:srcRect` an edit set, in thousandths of a percent of the image per edge;
+    /// absent keeps the file's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<pptx_parse::PictureCrop>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table_structure: Option<pptx_parse::TableStructure>,
     pub graphic: Option<GraphicFrameData>,
@@ -636,7 +643,7 @@ pub struct PictureDraft {
     pub media_bytes: Vec<u8>,
 }
 
-mod picture_media_base64 {
+pub(crate) mod picture_media_base64 {
     use base64::Engine as _;
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -863,10 +870,6 @@ pub enum EditError {
     InvalidAdjustment(String),
     #[error("invalid table: {0}")]
     InvalidTable(String),
-    #[error(
-        "structural table operations are unavailable in collaborative mode; edit cell text instead, or change the table structure outside the shared session"
-    )]
-    CollaborativeStructureOperation,
     #[error("invalid text: {0}")]
     InvalidText(String),
     #[error("update observer failed: {0}")]

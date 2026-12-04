@@ -391,6 +391,99 @@ struct AddPictureArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PictureCropArgs {
+    slide_id: String,
+    shape_id: String,
+    crop: crate::PictureCropFractions,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReplacePictureArgs {
+    slide_id: String,
+    shape_id: String,
+    media: crate::PictureMedia,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ResetPictureArgs {
+    slide_id: String,
+    shape_id: String,
+    #[serde(default)]
+    size: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AltTextArgs {
+    slide_id: String,
+    shape_id: String,
+    alt_text: crate::AltTextDraft,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AddTableArgs {
+    slide_id: String,
+    draft: crate::TableDraft,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TableFillArgs {
+    slide_id: String,
+    shape_id: String,
+    range: crate::TableCellRange,
+    color: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TableBordersArgs {
+    slide_id: String,
+    shape_id: String,
+    range: crate::TableCellRange,
+    border: crate::TableBorderDraft,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TableRangeArgs {
+    slide_id: String,
+    shape_id: String,
+    range: crate::TableCellRange,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TableCellArgs {
+    slide_id: String,
+    shape_id: String,
+    row: u32,
+    column: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DistributeTableArgs {
+    slide_id: String,
+    shape_id: String,
+    axis: crate::TableAxis,
+    #[serde(default)]
+    range: Option<crate::TableCellRange>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TableStyleArgs {
+    slide_id: String,
+    shape_id: String,
+    options: crate::TableStyleOptions,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TableCheckArgs {
     edit: crate::TableEdit,
     slide_id: String,
@@ -1273,6 +1366,144 @@ impl Document {
         json(
             self.session
                 .add_picture(&local_context(), &args.slide_id, &draft)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_picture_crop_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: PictureCropArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_picture_crop(&local_context(), &args.slide_id, &args.shape_id, &args.crop)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn replace_picture_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: ReplacePictureArgs = parse_args(args)?;
+        json(
+            self.session
+                .replace_picture(
+                    &local_context(),
+                    &args.slide_id,
+                    &args.shape_id,
+                    &args.media,
+                )
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn reset_picture_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: ResetPictureArgs = parse_args(args)?;
+        json(
+            self.session
+                .reset_picture(&local_context(), &args.slide_id, &args.shape_id, args.size)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_shape_alt_text_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: AltTextArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_shape_alt_text(
+                    &local_context(),
+                    &args.slide_id,
+                    &args.shape_id,
+                    &args.alt_text,
+                )
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn add_table_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: AddTableArgs = parse_args(args)?;
+        json(
+            self.session
+                .add_table(&local_context(), &args.slide_id, &args.draft)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_table_cell_fill_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: TableFillArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_table_cell_fill(
+                    &local_context(),
+                    &args.slide_id,
+                    &args.shape_id,
+                    args.range,
+                    args.color.as_deref(),
+                )
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_table_cell_borders_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: TableBordersArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_table_cell_borders(
+                    &local_context(),
+                    &args.slide_id,
+                    &args.shape_id,
+                    args.range,
+                    &args.border,
+                )
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn merge_table_cells_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: TableRangeArgs = parse_args(args)?;
+        json(
+            self.session
+                .merge_table_cells(&local_context(), &args.slide_id, &args.shape_id, args.range)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn split_table_cell_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: TableCellArgs = parse_args(args)?;
+        json(
+            self.session
+                .split_table_cell(
+                    &local_context(),
+                    &args.slide_id,
+                    &args.shape_id,
+                    args.row,
+                    args.column,
+                )
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn distribute_table_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: DistributeTableArgs = parse_args(args)?;
+        json(
+            self.session
+                .distribute_table(
+                    &local_context(),
+                    &args.slide_id,
+                    &args.shape_id,
+                    args.axis,
+                    args.range,
+                )
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_table_style_options_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: TableStyleArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_table_style_options(
+                    &local_context(),
+                    &args.slide_id,
+                    &args.shape_id,
+                    &args.options,
+                )
                 .map_err(message_error)?,
         )
     }

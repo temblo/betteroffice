@@ -10,6 +10,10 @@ use pptx_edit::structured::{
     PptxExportOptions, PptxExportResult, PptxMarkdownContent, PptxStructuredContent,
 };
 use pptx_edit::{
+    AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis,
+    TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions,
+};
+use pptx_edit::{
     ArrangeMode, ArrangeRelative, LineDraft, ShapeTransformEntry, ShapeTransformReceipt,
     ShapesReceipt,
 };
@@ -1012,6 +1016,150 @@ impl Presentation {
         Ok(self
             .session
             .check_table_edit_with_width(edit, slide_id, shape_id, index, position, cells, width)?)
+    }
+
+    /// Adds a table on top of a slide.
+    pub fn add_table(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        draft: &TableDraft,
+    ) -> Result<ShapeReceipt> {
+        Ok(self.session.add_table(context, slide_id, draft)?)
+    }
+
+    /// Gives a range of table cells a solid fill, or no fill.
+    pub fn set_table_cell_fill(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_id: &str,
+        range: TableCellRange,
+        color: Option<&str>,
+    ) -> Result<TableReceipt> {
+        Ok(self
+            .session
+            .set_table_cell_fill(context, slide_id, shape_id, range, color)?)
+    }
+
+    /// Draws or clears borders on the edges of a range of table cells.
+    pub fn set_table_cell_borders(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_id: &str,
+        range: TableCellRange,
+        border: &TableBorderDraft,
+    ) -> Result<TableReceipt> {
+        Ok(self
+            .session
+            .set_table_cell_borders(context, slide_id, shape_id, range, border)?)
+    }
+
+    /// Merges a range of table cells into its first cell.
+    pub fn merge_table_cells(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_id: &str,
+        range: TableCellRange,
+    ) -> Result<TableReceipt> {
+        Ok(self
+            .session
+            .merge_table_cells(context, slide_id, shape_id, range)?)
+    }
+
+    /// Splits the merged cell that covers a cell back into its cells.
+    pub fn split_table_cell(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_id: &str,
+        row: u32,
+        column: u32,
+    ) -> Result<TableReceipt> {
+        Ok(self
+            .session
+            .split_table_cell(context, slide_id, shape_id, row, column)?)
+    }
+
+    /// Gives the rows or columns of a range, or of the whole table, the same size.
+    pub fn distribute_table(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_id: &str,
+        axis: TableAxis,
+        range: Option<TableCellRange>,
+    ) -> Result<TableReceipt> {
+        Ok(self
+            .session
+            .distribute_table(context, slide_id, shape_id, axis, range)?)
+    }
+
+    /// Turns a table style's header row, total row, first and last column and bands on or off.
+    pub fn set_table_style_options(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_id: &str,
+        options: &TableStyleOptions,
+    ) -> Result<TableReceipt> {
+        Ok(self
+            .session
+            .set_table_style_options(context, slide_id, shape_id, options)?)
+    }
+
+    /// Crops a picture by fractions of its image, keeping the image where it is.
+    pub fn set_picture_crop(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_id: &str,
+        crop: &PictureCropFractions,
+    ) -> Result<PictureReceipt> {
+        Ok(self
+            .session
+            .set_picture_crop(context, slide_id, shape_id, crop)?)
+    }
+
+    /// Puts a new image in a picture's frame.
+    pub fn replace_picture(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_id: &str,
+        media: &PictureMedia,
+    ) -> Result<PictureReceipt> {
+        Ok(self
+            .session
+            .replace_picture(context, slide_id, shape_id, media)?)
+    }
+
+    /// Shows a picture's whole image again, and with `size` at its own size.
+    pub fn reset_picture(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_id: &str,
+        size: bool,
+    ) -> Result<PictureReceipt> {
+        Ok(self
+            .session
+            .reset_picture(context, slide_id, shape_id, size)?)
+    }
+
+    /// Sets a shape's alternative text.
+    pub fn set_shape_alt_text(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_id: &str,
+        draft: &AltTextDraft,
+    ) -> Result<AltTextReceipt> {
+        Ok(self
+            .session
+            .set_shape_alt_text(context, slide_id, shape_id, draft)?)
     }
 
     #[allow(clippy::too_many_arguments)]

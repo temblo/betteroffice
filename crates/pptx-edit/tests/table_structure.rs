@@ -175,7 +175,7 @@ fn delete_column_updates_grid_frame_and_rejects_stale_stories() {
     let deck = DeckSession::open(&source(false), 51).unwrap();
     let (slide, shape) = target(&deck);
     let before = deck.snapshot().unwrap();
-    let old = before.slides[0].shapes[0].text_stories[2].id.clone();
+    let old = before.slides[0].shapes[0].text_stories[1].id.clone();
     let receipt = deck
         .delete_table_column(&EditCtx::local("test"), &slide, &shape, 1)
         .unwrap();
@@ -291,19 +291,6 @@ fn row_edits_adjust_height_undo_and_replicate() {
 #[test]
 fn structural_refusals_leave_state_unchanged() {
     let ctx = EditCtx::local("test");
-    for op in 0..4 {
-        let deck = DeckSession::open(&source(true), 57).unwrap();
-        let (slide, shape) = target(&deck);
-        let before = deck.encode_state_as_update_v1();
-        let result = match op {
-            0 => deck.delete_table_column(&ctx, &slide, &shape, 0),
-            1 => deck.delete_table_row(&ctx, &slide, &shape, 0),
-            2 => deck.insert_table_column(&ctx, &slide, &shape, 0, TableInsertPosition::After, &[]),
-            _ => deck.insert_table_row(&ctx, &slide, &shape, 0, TableInsertPosition::After, &[]),
-        };
-        assert!(matches!(result, Err(EditError::InvalidTable(_))));
-        assert_eq!(deck.encode_state_as_update_v1(), before);
-    }
     let deck = DeckSession::open(&source(false), 58).unwrap();
     let (slide, shape) = target(&deck);
     for _ in 0..2 {
@@ -413,7 +400,7 @@ fn structural_edits_preserve_concurrent_text_in_surviving_cells() {
 }
 
 #[test]
-fn concurrent_structure_edits_converge_on_every_replica() {
+fn concurrent_row_and_column_inserts_both_land_on_every_replica() {
     let bytes = source(false);
     let first = DeckSession::open(&bytes, 83).unwrap();
     let second = DeckSession::open(&bytes, 84).unwrap();
@@ -445,19 +432,6 @@ fn concurrent_structure_edits_converge_on_every_replica() {
     let third = DeckSession::open(&bytes, 85).unwrap();
     third.apply_update_v1(&b).unwrap();
     third.apply_update_v1(&a).unwrap();
-    let discarded = [
-        first.take_discarded_table_edits(),
-        second.take_discarded_table_edits(),
-    ];
-    assert_eq!(
-        discarded
-            .iter()
-            .filter(|ids| ids.as_slice() == std::slice::from_ref(&shape))
-            .count(),
-        1
-    );
-    assert!(discarded.iter().any(Vec::is_empty));
-    assert!(third.take_discarded_table_edits().is_empty());
     let merged = first.encode_state_as_update_v1();
     let reopened = DeckSession::open_from_update(&merged, 86).unwrap();
     let expected = first.snapshot().unwrap();
@@ -466,16 +440,20 @@ fn concurrent_structure_edits_converge_on_every_replica() {
     }
     let table = table(&first);
     let shape_snapshot = &expected.slides[0].shapes[0];
-    assert!(
-        (table.rows.len(), table.grid.len()) == (4, 3)
-            || (table.rows.len(), table.grid.len()) == (3, 4)
-    );
+    assert_eq!((table.rows.len(), table.grid.len()), (4, 4));
     assert_eq!(
         shape_snapshot.text_stories.len(),
         table.rows.len() * table.grid.len()
     );
-    assert!(!first.can_undo());
-    assert!(!second.can_undo());
+    let texts: Vec<_> = shape_snapshot
+        .text_stories
+        .iter()
+        .map(|story| story.plain_text())
+        .collect();
+    assert_eq!(texts[0..4], ["R0C0", "Second", "R0C1", "R0C2"]);
+    assert_eq!(texts[4..8], ["First", "", "", ""]);
+    assert!(first.can_undo());
+    assert!(second.can_undo());
     let saved = first.save().unwrap();
     let attached = DeckSession::open_from_update_with_source(&merged, &bytes, 88).unwrap();
     assert_eq!(saved, attached.save().unwrap());
@@ -503,30 +481,27 @@ fn concurrent_structure_edits_converge_on_every_replica() {
 }
 
 #[test]
-fn all_merge_forms_refuse_structural_edits() {
-    for attribute in ["rowSpan=\"2\"", "hMerge=\"1\"", "vMerge=\"1\""] {
-        let mut parts = ooxml_opc::unzip_parts(&source(true)).unwrap();
-        let (_, xml) = parts
-            .iter_mut()
-            .find(|(name, _)| name == "ppt/slides/slide1.xml")
-            .unwrap();
-        *xml = String::from_utf8(xml.clone())
-            .unwrap()
-            .replace("gridSpan=\"2\"", attribute)
-            .into_bytes();
-        let deck = DeckSession::open(&ooxml_opc::rezip_parts(&parts).unwrap(), 85).unwrap();
-        let (slide, shape) = target(&deck);
-        let before = deck.encode_state_as_update_v1();
-        assert!(matches!(
-            deck.delete_table_row(&EditCtx::local("test"), &slide, &shape, 0),
-            Err(EditError::InvalidTable(_))
-        ));
-        assert!(matches!(
-            deck.delete_table_column(&EditCtx::local("test"), &slide, &shape, 0),
-            Err(EditError::InvalidTable(_))
-        ));
-        assert_eq!(deck.encode_state_as_update_v1(), before);
-    }
+fn structural_edits_keep_merged_cells_merged() {
+    let deck = DeckSession::open(&source(true), 85).unwrap();
+    let (slide, shape) = target(&deck);
+    let ctx = EditCtx::local("test");
+    assert_eq!(table(&deck).rows[0].cells[0].grid_span, 2);
+    deck.insert_table_column(&ctx, &slide, &shape, 0, TableInsertPosition::After, &[])
+        .unwrap();
+    let grown = table(&deck);
+    assert_eq!(grown.grid.len(), 4);
+    assert_eq!(grown.rows[0].cells[0].grid_span, 3);
+    assert!(grown.rows[0].cells[1].merged && grown.rows[0].cells[2].merged);
+    deck.delete_table_column(&ctx, &slide, &shape, 0).unwrap();
+    let moved = table(&deck);
+    assert_eq!(moved.rows[0].cells[0].grid_span, 2);
+    assert!(moved.rows[0].cells[1].merged && !moved.rows[0].cells[2].merged);
+    deck.delete_table_row(&ctx, &slide, &shape, 1).unwrap();
+    let reopened = DeckSession::open(&deck.save().unwrap(), 185).unwrap();
+    let saved = table(&reopened);
+    assert_eq!((saved.rows.len(), saved.grid.len()), (2, 3));
+    assert_eq!(saved.rows[0].cells[0].grid_span, 2);
+    assert!(saved.rows[0].cells[1].merged);
 }
 
 #[test]
@@ -630,7 +605,7 @@ fn given_text_inherits_formatting_from_an_empty_template_cell() {
 }
 
 #[test]
-fn remote_structure_drops_pending_structural_redo_for_that_table() {
+fn remote_structure_keeps_pending_structural_redo_for_that_table() {
     let bytes = source(false);
     let first = DeckSession::open(&bytes, 92).unwrap();
     let second = DeckSession::open(&bytes, 93).unwrap();
@@ -659,9 +634,9 @@ fn remote_structure_drops_pending_structural_redo_for_that_table() {
     first
         .apply_update_v1(&second.encode_state_as_update_v1())
         .unwrap();
-    assert!(!first.redo());
-    assert!(matches!(table(&first).grid.len(), 3 | 4));
-    assert_eq!(table(&first).rows.len(), 3);
+    assert_eq!((table(&first).rows.len(), table(&first).grid.len()), (3, 4));
+    assert!(first.redo());
+    assert_eq!((table(&first).rows.len(), table(&first).grid.len()), (4, 4));
     second
         .apply_update_v1(&first.encode_state_as_update_v1())
         .unwrap();
@@ -669,7 +644,7 @@ fn remote_structure_drops_pending_structural_redo_for_that_table() {
 }
 
 #[test]
-fn downstream_structure_update_applies_and_drops_only_that_tables_structural_undo() {
+fn downstream_structure_update_applies_and_keeps_local_structural_undo() {
     let bytes = source(false);
     let first = DeckSession::open(&bytes, 94).unwrap();
     let second = DeckSession::open(&bytes, 95).unwrap();
@@ -686,6 +661,7 @@ fn downstream_structure_update_applies_and_drops_only_that_tables_structural_und
             &TextStyle::default(),
         )
         .unwrap();
+    first.add_undo_barrier();
     first
         .insert_table_row(
             &EditCtx::local("test"),
@@ -718,11 +694,14 @@ fn downstream_structure_update_applies_and_drops_only_that_tables_structural_und
     assert!(first.undo());
     let snapshot = first.snapshot().unwrap();
     let stories = &snapshot.slides[0].shapes[0].text_stories;
-    assert_eq!(stories.len(), 16);
-    assert_eq!(stories[15].plain_text(), "R2C2");
-    assert_eq!(table(&first).rows.len(), 4);
-    assert_eq!(table(&first).grid.len(), 4);
-    assert!(!first.undo());
+    assert_eq!((table(&first).rows.len(), table(&first).grid.len()), (3, 4));
+    assert_eq!(stories.len(), 12);
+    assert_eq!(stories[11].plain_text(), "Local R2C2");
+    assert!(first.undo());
+    assert_eq!(
+        first.snapshot().unwrap().slides[0].shapes[0].text_stories[11].plain_text(),
+        "R2C2"
+    );
     second
         .apply_update_v1(&first.encode_state_as_update_v1())
         .unwrap();
@@ -942,7 +921,7 @@ fn inserted_rows_and_columns_get_fresh_unique_powerpoint_ids() {
 }
 
 #[test]
-fn collaborative_sessions_refuse_structure_and_drop_its_local_history() {
+fn collaborative_sessions_edit_structure_and_keep_its_local_history() {
     let deck = DeckSession::open(&source(false), 105).unwrap();
     let (slide, shape) = target(&deck);
     let ctx = EditCtx::local("test");
@@ -956,29 +935,23 @@ fn collaborative_sessions_refuse_structure_and_drop_its_local_history() {
     assert!(!deck.is_collaborative());
     deck.set_collaborative().unwrap();
     assert!(deck.is_collaborative());
-    let before = deck.encode_state_as_update_v1();
-    for op in 0..4 {
-        let result = match op {
-            0 => deck.delete_table_column(&ctx, &slide, &shape, 0),
-            1 => deck.delete_table_row(&ctx, &slide, &shape, 0),
-            2 => deck.insert_table_column(&ctx, &slide, &shape, 0, TableInsertPosition::After, &[]),
-            _ => deck.insert_table_row(&ctx, &slide, &shape, 0, TableInsertPosition::After, &[]),
-        };
-        assert!(matches!(
-            result,
-            Err(EditError::CollaborativeStructureOperation)
-        ));
-    }
-    assert_eq!(deck.encode_state_as_update_v1(), before);
+    deck.add_undo_barrier();
+    deck.delete_table_column(&ctx, &slide, &shape, 0).unwrap();
+    deck.add_undo_barrier();
+    deck.insert_table_row(&ctx, &slide, &shape, 0, TableInsertPosition::After, &[])
+        .unwrap();
+    assert_eq!((table(&deck).rows.len(), table(&deck).grid.len()), (5, 2));
     assert!(deck.undo());
-    assert_eq!(table(&deck).rows.len(), 4);
+    assert!(deck.undo());
+    assert_eq!((table(&deck).rows.len(), table(&deck).grid.len()), (4, 3));
+    assert!(deck.undo());
+    assert_eq!(table(&deck).rows.len(), 3);
     let stories = &deck.snapshot().unwrap().slides[0].shapes[0].text_stories;
-    assert_eq!(stories[11].plain_text(), "R2C2");
-    assert!(!deck.undo());
+    assert_eq!(stories[8].plain_text(), "Kept R2C2");
 }
 
 #[test]
-fn joining_a_collaborative_session_drops_pending_structural_redo() {
+fn joining_a_collaborative_session_keeps_pending_structural_redo() {
     let deck = DeckSession::open(&source(false), 106).unwrap();
     let (slide, shape) = target(&deck);
     deck.insert_table_row(
@@ -993,9 +966,8 @@ fn joining_a_collaborative_session_drops_pending_structural_redo() {
     assert!(deck.undo());
     assert!(deck.can_redo());
     deck.set_collaborative().unwrap();
-    assert!(!deck.can_redo());
-    assert!(!deck.redo());
-    assert_eq!(table(&deck).rows.len(), 3);
+    assert!(deck.redo());
+    assert_eq!(table(&deck).rows.len(), 4);
 }
 
 #[test]
@@ -1047,14 +1019,15 @@ fn table_edit_checks_change_nothing_and_refuse_like_the_edit() {
         .unwrap();
     assert_eq!(checked.snapshot().unwrap(), plain.snapshot().unwrap());
     checked.set_collaborative().unwrap();
-    assert!(matches!(
-        checked.check_table_edit(TableEdit::InsertRow, &slide, &shape, 0, after, &[]),
-        Err(EditError::CollaborativeStructureOperation)
-    ));
+    assert!(
+        checked
+            .check_table_edit(TableEdit::InsertRow, &slide, &shape, 0, after, &[])
+            .is_ok()
+    );
     let merged = DeckSession::open(&source(true), 108).unwrap();
     let (slide, shape) = target(&merged);
     assert!(matches!(
-        merged.check_table_edit(TableEdit::DeleteRow, &slide, &shape, 0, after, &[]),
+        merged.check_table_edit(TableEdit::DeleteRow, &slide, &shape, 9, after, &[]),
         Err(EditError::InvalidTable(_))
     ));
 }
@@ -1117,7 +1090,6 @@ fn splitting_a_joined_cell_paragraph_uses_the_first_source_margin() {
     assert_eq!(trailing.id, story.paragraphs[1].id);
     assert!(trailing.preserved_xml.is_none());
     assert_eq!(trailing.source_paragraphs[0].id, story.paragraphs[0].id);
-    assert!(trailing.source_paragraphs[0].xml.is_none());
 
     deck.insert_paragraph_break(&ctx, &story.id, 10).unwrap();
 

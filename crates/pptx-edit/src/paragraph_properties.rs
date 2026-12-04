@@ -408,6 +408,7 @@ impl DeckSession {
         end: u32,
         patch: &ParagraphPropertiesPatch,
     ) -> EditResult<TextReceipt> {
+        self.ensure_cell_story(context, story_id)?;
         let writes = self.paragraph_property_writes(story_id, start, end, patch)?;
         let mut txn = self.transact_for(context);
         let story = self.story_mut(&txn, story_id)?;

@@ -335,16 +335,22 @@ fn write_geometry(
     before: &ShapeGeometry,
     after: &ShapeGeometry,
 ) {
-    let rect = [
+    let position = [
         ("x", before.rect.x, after.rect.x),
         ("y", before.rect.y, after.rect.y),
-        ("width", before.rect.width, after.rect.width),
-        ("height", before.rect.height, after.rect.height),
     ];
-    for (key, old, new) in rect {
+    for (key, old, new) in position {
         if old != new {
             shape.insert(txn, key, new as f64);
         }
+    }
+    let (width, height) =
+        crate::table::stored_size(shape, txn, after.rect.width, after.rect.height);
+    if before.rect.width != after.rect.width {
+        shape.insert(txn, "width", width as f64);
+    }
+    if before.rect.height != after.rect.height {
+        shape.insert(txn, "height", height as f64);
     }
     if before.rotation_deg != after.rotation_deg {
         shape.insert(txn, "rotationDeg", after.rotation_deg);
@@ -857,13 +863,18 @@ impl DeckSession {
                     None => shape.remove("copyOf"),
                 };
                 let mut new_texts = Vec::new();
-                for text_id in map_string_array(&source, &txn, "textStories")? {
+                let live = crate::table::is_live(&source, &txn);
+                for text_id in crate::table::shape_story_ids(&source, &txn)? {
                     let new_text_id = text_id.replacen(old_id.as_str(), new_id, 1);
                     let key = crate::table::storage_key(&txn, &text_id)?;
-                    let text = stories
+                    let text = match stories
                         .get(&txn, &key)
                         .and_then(|value| value.cast::<TextRef>().ok())
-                        .ok_or_else(|| EditError::StoryNotFound(text_id.clone()))?;
+                    {
+                        Some(text) => text,
+                        None if live => continue,
+                        None => return Err(EditError::StoryNotFound(text_id.clone())),
+                    };
                     texts.push((
                         text_id,
                         key,
@@ -872,20 +883,11 @@ impl DeckSession {
                     ));
                     new_texts.push(new_text_id);
                 }
-                let mut structure: Option<pptx_parse::TableStructure> =
-                    optional_json(&source, &txn, "tableStructureJson")?;
-                if let Some(structure) = &mut structure {
-                    structure.story_keys.clone_from(&new_texts);
-                    shape.insert("tableStoryKeys".into(), string_array(&new_texts).into());
-                    shape.insert(
-                        "tableStructureJson".into(),
-                        serde_json::to_string(structure)
-                            .map_err(|error| EditError::Json(error.to_string()))?
-                            .into(),
-                    );
-                    shape.remove("tableGeneration");
+                if live {
+                    crate::table::strip_story_keys(&mut shape);
+                } else {
+                    shape.insert("textStories".into(), string_array(&new_texts).into());
                 }
-                shape.insert("textStories".into(), string_array(&new_texts).into());
                 copies.push((new_id.clone(), shape.into()));
             }
         }

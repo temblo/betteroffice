@@ -113,14 +113,6 @@ impl DeckSession {
         }
         .apply_update(update)
         .map_err(|error| EditError::InvalidUpdate(error.to_string()))?;
-        self.undo.borrow_mut().adopt_tables(&stage.undo.borrow());
-        for (shape_id, generations) in stage.table_edits.borrow().iter() {
-            self.table_edits
-                .borrow_mut()
-                .entry(shape_id.clone())
-                .or_default()
-                .extend(generations.iter().cloned());
-        }
         self.id_counter
             .store(stage.id_counter.load(Ordering::Relaxed), Ordering::Relaxed);
         boundary();

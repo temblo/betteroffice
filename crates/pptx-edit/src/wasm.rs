@@ -409,6 +409,61 @@ impl PptxDocument {
         self.inner.set_story_paragraphs_json(args).map_err(to_js)
     }
 
+    #[wasm_bindgen(js_name = setPictureCropJson)]
+    pub fn set_picture_crop_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_picture_crop_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = replacePictureJson)]
+    pub fn replace_picture_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.replace_picture_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = resetPictureJson)]
+    pub fn reset_picture_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.reset_picture_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setShapeAltTextJson)]
+    pub fn set_shape_alt_text_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_shape_alt_text_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = addTableJson)]
+    pub fn add_table_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.add_table_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setTableCellFillJson)]
+    pub fn set_table_cell_fill_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_table_cell_fill_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setTableCellBordersJson)]
+    pub fn set_table_cell_borders_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_table_cell_borders_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = mergeTableCellsJson)]
+    pub fn merge_table_cells_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.merge_table_cells_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = splitTableCellJson)]
+    pub fn split_table_cell_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.split_table_cell_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = distributeTableJson)]
+    pub fn distribute_table_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.distribute_table_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setTableStyleOptionsJson)]
+    pub fn set_table_style_options_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_table_style_options_json(args).map_err(to_js)
+    }
+
     #[wasm_bindgen(js_name = insertTableRowJson)]
     pub fn insert_table_row_json(&self, args: &str) -> Result<String, JsValue> {
         self.inner.insert_table_row_json(args).map_err(to_js)

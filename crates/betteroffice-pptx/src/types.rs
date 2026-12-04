@@ -9,6 +9,10 @@ pub use pptx_edit::structured::{
     snapshot_outcome_json,
 };
 pub use pptx_edit::{
+    AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis,
+    TableBorderDraft, TableBorderEdges, TableCellRange, TableDraft, TableStyleOptions,
+};
+pub use pptx_edit::{
     ArrangeMode, ArrangeRelative, LineDraft, LinePoint, MAX_ARRANGED_SHAPES, ShapeGeometry,
     ShapeGeometryChange, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt,
 };

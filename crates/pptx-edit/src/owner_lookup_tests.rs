@@ -251,7 +251,7 @@ fn cell_stories(session: &DeckSession, shape: &str) -> Vec<String> {
     let txn = session.doc.transact();
     shape_ref(&txn, shape)
         .ok()
-        .and_then(|map| map_string_array(&map, &txn, "textStories").ok())
+        .and_then(|map| crate::table::shape_story_ids(&map, &txn).ok())
         .unwrap_or_default()
 }
 
@@ -329,7 +329,18 @@ fn edit_row(
         session.delete_table_row(&context, &table.slide, &table.shape, index)
     };
     edited.ok()?;
-    Some((before, anchors, cell_stories(session, &table.shape)))
+    let after = cell_stories(session, &table.shape);
+    let (gone, anchors): (Vec<_>, Vec<_>) = before
+        .iter()
+        .cloned()
+        .zip(anchors)
+        .filter(|(story, _)| !after.contains(story))
+        .unzip();
+    let fresh = after
+        .into_iter()
+        .filter(|story| !before.contains(story))
+        .collect();
+    Some((gone, anchors, fresh))
 }
 
 const MAX_SLIDES: usize = 8;
@@ -471,7 +482,7 @@ fn discover(session: &DeckSession, seen: &mut BTreeSet<String>, stories: &mut Ve
             .unwrap()
             .iter(&txn)
             .filter_map(|(_, value)| value.cast::<MapRef>().ok())
-            .flat_map(|shape| map_string_array(&shape, &txn, "textStories").unwrap_or_default())
+            .flat_map(|shape| crate::table::shape_story_ids(&shape, &txn).unwrap_or_default())
             .collect()
     };
     for story in found {
@@ -640,7 +651,7 @@ fn the_lookup_search_finds_the_strict_walk_owner_on_undamaged_generated_decks() 
             if outcome.grew {
                 discover(&local, &mut seen, &mut stories);
             }
-            if !outcome.fresh.is_empty() {
+            if !outcome.fresh.is_empty() || !outcome.gone.is_empty() {
                 row_edits += 1;
                 let txn = local.doc.transact();
                 for story in &outcome.gone {

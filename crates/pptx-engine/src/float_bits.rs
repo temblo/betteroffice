@@ -124,6 +124,7 @@ impl FloatBitsWalk for pptx_edit::ShapeSnapshot {
             title,
             description,
             decorative,
+            alt_text_edited,
             x,
             y,
             width,
@@ -147,6 +148,7 @@ impl FloatBitsWalk for pptx_edit::ShapeSnapshot {
             media_part_path,
             pending_media,
             blip_effects,
+            crop,
             table_structure,
             graphic,
             text_stories,
@@ -161,6 +163,7 @@ impl FloatBitsWalk for pptx_edit::ShapeSnapshot {
         title.float_bits(out);
         description.float_bits(out);
         decorative.float_bits(out);
+        alt_text_edited.float_bits(out);
         x.float_bits(out);
         y.float_bits(out);
         width.float_bits(out);
@@ -184,6 +187,7 @@ impl FloatBitsWalk for pptx_edit::ShapeSnapshot {
         media_part_path.float_bits(out);
         pending_media.float_bits(out);
         blip_effects.float_bits(out);
+        crop.float_bits(out);
         table_structure.float_bits(out);
         graphic.float_bits(out);
         text_stories.float_bits(out);
@@ -425,19 +429,19 @@ impl FloatBitsWalk for pptx_parse::Placeholder {
 impl FloatBitsWalk for pptx_parse::TableStructure {
     fn float_bits(&self, out: &mut Vec<u64>) {
         let Self {
-            generation,
             story_keys,
             grid,
             columns,
             copied_columns,
             rows,
+            properties,
         } = self;
-        generation.float_bits(out);
         story_keys.float_bits(out);
         grid.float_bits(out);
         columns.float_bits(out);
         copied_columns.float_bits(out);
         rows.float_bits(out);
+        properties.float_bits(out);
     }
 }
 
@@ -446,15 +450,32 @@ impl FloatBitsWalk for pptx_parse::TableRowSource {
         let Self {
             source_row,
             copied,
-            copied_cells,
             height,
             cells,
         } = self;
         source_row.float_bits(out);
         copied.float_bits(out);
-        copied_cells.float_bits(out);
         height.float_bits(out);
         cells.float_bits(out);
+    }
+}
+
+impl FloatBitsWalk for pptx_parse::TableCellWrite {
+    fn float_bits(&self, out: &mut Vec<u64>) {
+        let Self {
+            grid_span,
+            row_span,
+            h_merge,
+            v_merge,
+            fill,
+            borders,
+        } = self;
+        grid_span.float_bits(out);
+        row_span.float_bits(out);
+        h_merge.float_bits(out);
+        v_merge.float_bits(out);
+        fill.float_bits(out);
+        borders.float_bits(out);
     }
 }
 

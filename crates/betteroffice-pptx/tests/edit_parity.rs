@@ -643,3 +643,162 @@ fn arrangement_matches_session() {
     assert_eq!(pair.snapshot(), before);
     assert_eq!(pair.facade.save().unwrap(), pair.session.save().unwrap());
 }
+
+#[test]
+fn pictures_and_table_cells_match_session() {
+    use betteroffice_pptx::{
+        AltTextDraft, PictureCropFractions, PictureMedia, TableAxis, TableBorderDraft,
+        TableBorderEdges, TableCellRange, TableDraft, TableStyleOptions,
+    };
+    const PIXEL: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x04\x00\x00\x00\xb5\x1c\x0c\x02\x00\x00\x00\x0bIDATx\xdacd\xf8\x0f\x00\x01\x05\x01\x01'\x18\xe3f\x00\x00\x00\x00IEND\xaeB`\x82";
+    let pair = Pair::table();
+    let (slide, table) = pair.table_target();
+    let draft = PictureDraft {
+        name: "Parity picture".into(),
+        rect: ShapeRect {
+            x: 0,
+            y: 0,
+            width: 800_000,
+            height: 400_000,
+        },
+        content_type: "image/png".into(),
+        media_bytes: PIXEL.to_vec(),
+    };
+    let picture = pair
+        .facade
+        .add_picture(&pair.context, &slide, &draft)
+        .unwrap();
+    assert_eq!(
+        picture,
+        pair.session
+            .add_picture(&pair.context, &slide, &draft)
+            .unwrap()
+    );
+    let crop = PictureCropFractions {
+        left: 0.2,
+        ..Default::default()
+    };
+    assert_eq!(
+        pair.facade
+            .set_picture_crop(&pair.context, &slide, &picture.shape_id, &crop)
+            .unwrap(),
+        pair.session
+            .set_picture_crop(&pair.context, &slide, &picture.shape_id, &crop)
+            .unwrap()
+    );
+    let media = PictureMedia {
+        content_type: "image/png".into(),
+        media_bytes: PIXEL.to_vec(),
+    };
+    assert_eq!(
+        pair.facade
+            .replace_picture(&pair.context, &slide, &picture.shape_id, &media)
+            .unwrap(),
+        pair.session
+            .replace_picture(&pair.context, &slide, &picture.shape_id, &media)
+            .unwrap()
+    );
+    assert_eq!(
+        pair.facade
+            .reset_picture(&pair.context, &slide, &picture.shape_id, true)
+            .unwrap(),
+        pair.session
+            .reset_picture(&pair.context, &slide, &picture.shape_id, true)
+            .unwrap()
+    );
+    let alt = AltTextDraft {
+        title: Some("Parity".into()),
+        description: Some("A pixel".into()),
+        decorative: None,
+    };
+    assert_eq!(
+        pair.facade
+            .set_shape_alt_text(&pair.context, &slide, &picture.shape_id, &alt)
+            .unwrap(),
+        pair.session
+            .set_shape_alt_text(&pair.context, &slide, &picture.shape_id, &alt)
+            .unwrap()
+    );
+    pair.assert_snapshot();
+
+    let all = TableCellRange {
+        first_row: 0,
+        first_column: 0,
+        last_row: 1,
+        last_column: 1,
+    };
+    let row = TableCellRange { last_row: 0, ..all };
+    let border = TableBorderDraft {
+        edges: TableBorderEdges::Inside,
+        color: Some("#445566".into()),
+        width_pt: Some(1.5),
+    };
+    let options = TableStyleOptions {
+        first_col: Some(true),
+        ..Default::default()
+    };
+    assert_eq!(
+        pair.facade
+            .set_table_cell_fill(&pair.context, &slide, &table, all, Some("#ABCDEF"))
+            .unwrap()
+            .row_count,
+        pair.session
+            .set_table_cell_fill(&pair.context, &slide, &table, all, Some("#ABCDEF"))
+            .unwrap()
+            .row_count
+    );
+    pair.facade
+        .set_table_cell_borders(&pair.context, &slide, &table, all, &border)
+        .unwrap();
+    pair.session
+        .set_table_cell_borders(&pair.context, &slide, &table, all, &border)
+        .unwrap();
+    pair.facade
+        .merge_table_cells(&pair.context, &slide, &table, row)
+        .unwrap();
+    pair.session
+        .merge_table_cells(&pair.context, &slide, &table, row)
+        .unwrap();
+    pair.assert_snapshot();
+    pair.facade
+        .split_table_cell(&pair.context, &slide, &table, 0, 1)
+        .unwrap();
+    pair.session
+        .split_table_cell(&pair.context, &slide, &table, 0, 1)
+        .unwrap();
+    pair.facade
+        .distribute_table(&pair.context, &slide, &table, TableAxis::Rows, None)
+        .unwrap();
+    pair.session
+        .distribute_table(&pair.context, &slide, &table, TableAxis::Rows, None)
+        .unwrap();
+    pair.facade
+        .set_table_style_options(&pair.context, &slide, &table, &options)
+        .unwrap();
+    pair.session
+        .set_table_style_options(&pair.context, &slide, &table, &options)
+        .unwrap();
+    let draft = TableDraft {
+        name: Some("Parity new table".into()),
+        rect: None,
+        rows: 2,
+        columns: 2,
+        cells: vec![vec!["A".into()]],
+    };
+    assert_eq!(
+        pair.facade
+            .add_table(&pair.context, &slide, &draft)
+            .unwrap(),
+        pair.session
+            .add_table(&pair.context, &slide, &draft)
+            .unwrap()
+    );
+    pair.assert_snapshot();
+    pair.assert_refusal(
+        pair.facade
+            .split_table_cell(&pair.context, &slide, &table, 0, 0),
+        pair.session
+            .split_table_cell(&pair.context, &slide, &table, 0, 0),
+    );
+    assert_eq!(pair.facade.save().unwrap(), pair.session.save().unwrap());
+}

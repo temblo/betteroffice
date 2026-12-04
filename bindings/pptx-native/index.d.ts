@@ -93,6 +93,17 @@ export declare class PptxDocument {
   addTextBoxProfiledJson(args: string): string
   addShapeJson(args: string): string
   addPictureJson(args: string): string
+  setPictureCropJson(args: string): string
+  replacePictureJson(args: string): string
+  resetPictureJson(args: string): string
+  setShapeAltTextJson(args: string): string
+  addTableJson(args: string): string
+  setTableCellFillJson(args: string): string
+  setTableCellBordersJson(args: string): string
+  mergeTableCellsJson(args: string): string
+  splitTableCellJson(args: string): string
+  distributeTableJson(args: string): string
+  setTableStyleOptionsJson(args: string): string
   removeShapeJson(args: string): string
   bringShapeToFrontJson(args: string): string
   sendShapeToBackJson(args: string): string

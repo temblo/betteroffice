@@ -1,6 +1,6 @@
+use std::collections::HashSet;
 #[cfg(any(feature = "engine", test))]
-use std::collections::BTreeSet;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -12,7 +12,7 @@ use yrs::types::{Event, PathSegment};
 use yrs::undo::StackItem;
 #[cfg(any(feature = "engine", test))]
 use yrs::{DeepObservable, Map, MapRef, Subscription};
-use yrs::{Doc, IdSet, Origin, ReadTxn, Transact};
+use yrs::{Doc, Origin, ReadTxn, Transact};
 
 use crate::{COMMENTS, EditError, EditResult, META, SHAPES, SLIDE_ORDER, SLIDES, STORIES};
 
@@ -111,8 +111,6 @@ pub struct DeckUndoManager {
     clock: Arc<CaptureClock>,
     inner: yrs::undo::UndoManager<()>,
     kept: Arc<AtomicBool>,
-    client_id: u64,
-    tables: HashMap<String, IdSet>,
     #[cfg(any(feature = "engine", test))]
     history: Option<HistoryObserver>,
 }
@@ -158,7 +156,7 @@ fn refresh_shape<T: ReadTxn>(txn: &T, state: &mut HistoryState, shape_id: &str, 
     let Ok(shape) = crate::deck::shape_ref(txn, shape_id) else {
         return;
     };
-    let Ok(stories) = crate::deck::map_string_array(&shape, txn, "textStories") else {
+    let Ok(stories) = crate::table::shape_story_ids(&shape, txn) else {
         return;
     };
     for story in stories {
@@ -308,85 +306,17 @@ impl DeckUndoManager {
             inner,
             clock,
             kept,
-            client_id,
-            tables: HashMap::new(),
             #[cfg(any(feature = "engine", test))]
             history: None,
         })
     }
 
-    /// Ties `changes` to the table `shape_id`, so its history can be dropped on its own.
-    pub(crate) fn track_table(&mut self, shape_id: &str, changes: IdSet) {
-        self.tables
-            .entry(shape_id.to_owned())
-            .or_default()
-            .merge_with(changes);
-    }
-
-    pub(crate) fn adopt_tables(&mut self, stage: &Self) {
-        for (shape_id, changes) in &stage.tables {
-            self.track_table(shape_id, changes.clone());
-        }
-    }
-
-    pub(crate) fn tracked_tables(&self) -> impl Iterator<Item = &String> {
-        self.tables.keys()
-    }
-
-    /// Drops every undo and redo item that changed the structure of table `shape_id`.
-    pub(crate) fn drop_table(&mut self, doc: &Doc, shape_id: &str) -> EditResult<()> {
-        let Some(changes) = self.tables.remove(shape_id) else {
-            return Ok(());
-        };
-        let keep = |stack: &[StackItem<()>]| -> Vec<_> {
-            stack
-                .iter()
-                .filter(|item| !touches(item, &changes))
-                .cloned()
-                .collect()
-        };
-        let undo = keep(self.inner.undo_stack());
-        let redo = keep(self.inner.redo_stack());
-        if undo.len() == self.inner.undo_stack().len()
-            && redo.len() == self.inner.redo_stack().len()
-        {
-            return Ok(());
-        }
-        self.inner = build_inner(doc, self.client_id, &self.clock, &self.kept, undo, redo)?;
-        Ok(())
-    }
-
     fn step(&mut self, redo: bool) -> bool {
-        let stacks = |inner: &yrs::undo::UndoManager<()>| {
-            if redo {
-                (inner.redo_stack().last().cloned(), inner.undo_stack().len())
-            } else {
-                (inner.undo_stack().last().cloned(), inner.redo_stack().len())
-            }
-        };
-        let (popped, before) = stacks(&self.inner);
-        let applied = if redo {
+        if redo {
             self.inner.redo_blocking()
         } else {
             self.inner.undo_blocking()
-        };
-        let target = if redo {
-            self.inner.undo_stack()
-        } else {
-            self.inner.redo_stack()
-        };
-        if applied
-            && target.len() > before
-            && let (Some(popped), Some(pushed)) = (popped, target.last())
-        {
-            let pushed = pushed.insertions().merge(pushed.deletions());
-            for changes in self.tables.values_mut() {
-                if touches(&popped, changes) {
-                    changes.merge_with(pushed.clone());
-                }
-            }
         }
-        applied
     }
 
     pub(crate) fn assert_replay_capture(&self) -> Result<(), crate::peer::PeerError> {
@@ -469,7 +399,6 @@ impl DeckUndoManager {
     pub fn clear(&mut self) {
         self.inner.clear_all();
         self.inner.reset();
-        self.tables.clear();
     }
 
     pub fn can_undo(&self) -> bool {
@@ -483,11 +412,11 @@ impl DeckUndoManager {
     pub fn add_undo_barrier(&mut self) {
         self.inner.reset();
     }
-}
 
-fn touches(item: &StackItem<()>, changes: &IdSet) -> bool {
-    !item.insertions().intersect(changes).is_empty()
-        || !item.deletions().intersect(changes).is_empty()
+    /// Whether a capture holds automatic barriers back.
+    pub(crate) fn holding(&self) -> bool {
+        self.clock.state.lock().unwrap().holds > 0
+    }
 }
 
 fn build_inner(

@@ -102,6 +102,27 @@ enum Op {
     RemoveShapes(String, Vec<String>),
     DuplicateShapes(String, Vec<String>, i64, i64),
     AddLine(String, LineDraft),
+    SetPictureCrop(String, String, crate::PictureCropFractions),
+    ReplacePicture(String, String, crate::PictureMedia),
+    ResetPicture(String, String, bool),
+    SetShapeAltText(String, String, crate::AltTextDraft),
+    AddTable(String, crate::TableDraft),
+    SetTableCellFill(String, String, crate::TableCellRange, Option<String>),
+    SetTableCellBorders(
+        String,
+        String,
+        crate::TableCellRange,
+        crate::TableBorderDraft,
+    ),
+    MergeTableCells(String, String, crate::TableCellRange),
+    SplitTableCell(String, String, u32, u32),
+    DistributeTable(
+        String,
+        String,
+        crate::TableAxis,
+        Option<crate::TableCellRange>,
+    ),
+    SetTableStyleOptions(String, String, crate::TableStyleOptions),
     BringShapeToFront(String, String),
     SendShapeToBack(String, String),
     BringShapeForward(String, String),
@@ -557,6 +578,50 @@ impl WireOp {
                 let (slide, draft) = tuple(a, 2, 2)?;
                 Op::AddLine(slide, draft)
             }
+            "setPictureCrop" => {
+                let (slide, shape, crop) = tuple(a, 3, 3)?;
+                Op::SetPictureCrop(slide, shape, crop)
+            }
+            "replacePicture" => {
+                let (slide, shape, media) = tuple(a, 3, 3)?;
+                Op::ReplacePicture(slide, shape, media)
+            }
+            "resetPicture" => {
+                let (slide, shape, size): (String, String, Option<bool>) = tuple(a, 2, 3)?;
+                Op::ResetPicture(slide, shape, size.unwrap_or_default())
+            }
+            "setShapeAltText" => {
+                let (slide, shape, alt) = tuple(a, 3, 3)?;
+                Op::SetShapeAltText(slide, shape, alt)
+            }
+            "addTable" => {
+                let (slide, draft) = tuple(a, 2, 2)?;
+                Op::AddTable(slide, draft)
+            }
+            "setTableCellFill" => {
+                let (slide, shape, range, color) = tuple(a, 4, 4)?;
+                Op::SetTableCellFill(slide, shape, range, color)
+            }
+            "setTableCellBorders" => {
+                let (slide, shape, range, border) = tuple(a, 4, 4)?;
+                Op::SetTableCellBorders(slide, shape, range, border)
+            }
+            "mergeTableCells" => {
+                let (slide, shape, range) = tuple(a, 3, 3)?;
+                Op::MergeTableCells(slide, shape, range)
+            }
+            "splitTableCell" => {
+                let (slide, shape, row, column) = tuple(a, 4, 4)?;
+                Op::SplitTableCell(slide, shape, row, column)
+            }
+            "distributeTable" => {
+                let (slide, shape, axis, range) = tuple(a, 3, 4)?;
+                Op::DistributeTable(slide, shape, axis, range)
+            }
+            "setTableStyleOptions" => {
+                let (slide, shape, options) = tuple(a, 3, 3)?;
+                Op::SetTableStyleOptions(slide, shape, options)
+            }
             "bringShapeToFront" => {
                 let (slide, shape) = tuple(a, 2, 2)?;
                 Op::BringShapeToFront(slide, shape)
@@ -732,6 +797,37 @@ impl Op {
                 value(session.duplicate_shapes(&ctx, slide, shapes, *dx, *dy)?)
             }
             Self::AddLine(slide, draft) => value(session.add_line(&ctx, slide, draft)?),
+            Self::SetPictureCrop(slide, shape, crop) => {
+                value(session.set_picture_crop(&ctx, slide, shape, crop)?)
+            }
+            Self::ReplacePicture(slide, shape, media) => {
+                value(session.replace_picture(&ctx, slide, shape, media)?)
+            }
+            Self::ResetPicture(slide, shape, size) => {
+                value(session.reset_picture(&ctx, slide, shape, *size)?)
+            }
+            Self::SetShapeAltText(slide, shape, alt) => {
+                value(session.set_shape_alt_text(&ctx, slide, shape, alt)?)
+            }
+            Self::AddTable(slide, draft) => value(session.add_table(&ctx, slide, draft)?),
+            Self::SetTableCellFill(slide, shape, range, color) => {
+                value(session.set_table_cell_fill(&ctx, slide, shape, *range, color.as_deref())?)
+            }
+            Self::SetTableCellBorders(slide, shape, range, border) => {
+                value(session.set_table_cell_borders(&ctx, slide, shape, *range, border)?)
+            }
+            Self::MergeTableCells(slide, shape, range) => {
+                value(session.merge_table_cells(&ctx, slide, shape, *range)?)
+            }
+            Self::SplitTableCell(slide, shape, row, column) => {
+                value(session.split_table_cell(&ctx, slide, shape, *row, *column)?)
+            }
+            Self::DistributeTable(slide, shape, axis, range) => {
+                value(session.distribute_table(&ctx, slide, shape, *axis, *range)?)
+            }
+            Self::SetTableStyleOptions(slide, shape, options) => {
+                value(session.set_table_style_options(&ctx, slide, shape, options)?)
+            }
             Self::BringShapeToFront(slide, shape) => {
                 value(session.bring_to_front(&ctx, slide, shape)?)
             }
@@ -1001,6 +1097,59 @@ mod tests {
         );
         assert_eq!(worker.snapshot().unwrap(), peer.snapshot().unwrap());
         assert_eq!(worker.save().unwrap(), peer.save().unwrap());
+    }
+
+    #[test]
+    fn pictures_and_tables_replay_identically_on_a_peer() {
+        let (worker, peer) = pair();
+        let slide = worker.snapshot().unwrap().slides[0].id.clone();
+        let rect = json!({"x":100,"y":200,"width":400000,"height":200000});
+        let pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ioAAAAASUVORK5CYII=";
+        let reply = apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"addPicture","args":[slide,{"name":"Image","rect":rect,"contentType":"image/png","mediaBase64":pixel}]}),
+        );
+        let picture = reply["outcome"]["result"]["shapeId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for op in [
+            json!({"method":"setPictureCrop","args":[slide,picture,{"left":0.25,"top":0,"right":0,"bottom":0.1}]}),
+            json!({"method":"setShapeAltText","args":[slide,picture,{"title":"Pixel","decorative":true}]}),
+            json!({"method":"replacePicture","args":[slide,picture,{"contentType":"image/png","mediaBase64":pixel}]}),
+            json!({"method":"resetPicture","args":[slide,picture,true]}),
+        ] {
+            let reply = apply_pair(&worker, &peer, &op);
+            assert_eq!(reply["consumed"], true, "{op}");
+        }
+        let reply = apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"addTable","args":[slide,{"rows":2,"columns":3,"cells":[["a","b","c"]]}]}),
+        );
+        let table = reply["outcome"]["result"]["shapeId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let all = json!({"firstRow":0,"firstColumn":0,"lastRow":1,"lastColumn":2});
+        for op in [
+            json!({"method":"insertTableRow","args":[slide,table,0,"after",["x"]]}),
+            json!({"method":"setTableCellFill","args":[slide,table,all,"#FFEEDD"]}),
+            json!({"method":"setTableCellBorders","args":[slide,table,all,{"edges":"outside","color":"#112233","widthPt":2}]}),
+            json!({"method":"mergeTableCells","args":[slide,table,{"firstRow":0,"firstColumn":0,"lastRow":0,"lastColumn":1}]}),
+            json!({"method":"splitTableCell","args":[slide,table,0,1]}),
+            json!({"method":"distributeTable","args":[slide,table,"rows"]}),
+            json!({"method":"setTableStyleOptions","args":[slide,table,{"bandRow":false,"firstCol":true}]}),
+            json!({"method":"setTableCellFill","args":[slide,table,all,null]}),
+            json!({"method":"deleteTableColumn","args":[slide,table,1]}),
+        ] {
+            let reply = apply_pair(&worker, &peer, &op);
+            assert_eq!(reply["consumed"], true, "{op}");
+            assert_eq!(worker.snapshot().unwrap(), peer.snapshot().unwrap(), "{op}");
+        }
+        assert_eq!(worker.save().unwrap(), peer.save().unwrap());
+        history_paths(&worker, &peer, "pictures and tables");
     }
 
     #[test]

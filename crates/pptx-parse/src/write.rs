@@ -153,6 +153,11 @@ pub struct ShapePatch {
     pub outline: Option<ShapeOutline>,
     pub adjust_values: Option<BTreeMap<String, f64>>,
     pub table_structure: Option<TableStructure>,
+    /// `a:srcRect` of a picture's `p:blipFill`.
+    pub picture_crop: Option<crate::PictureCrop>,
+    /// A new image for a picture, in a media part of its own.
+    pub picture: Option<PictureAdd>,
+    pub alt_text: Option<AltTextWrite>,
     pub texts: Vec<TextWrite>,
     /// Non-empty only when a group's child list must be rebuilt.
     pub children: Vec<ShapeWrite>,
@@ -170,25 +175,64 @@ pub struct InheritedTransform {
     pub flip_vertical: bool,
 }
 
+/// A table's rows, columns and cells as save writes them, against its source `a:tbl`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TableStructure {
-    pub generation: String,
+    /// Where each cell's text is kept, in row-major order, when not under its own id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub story_keys: Vec<String>,
     pub grid: Vec<i64>,
-    pub columns: Vec<usize>,
+    /// The source `a:gridCol` each column clones; `None` for a table an edit made.
+    pub columns: Vec<Option<usize>>,
     pub copied_columns: Vec<bool>,
     pub rows: Vec<TableRowSource>,
+    /// `a:tblPr` flags an edit set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub properties: Option<crate::TableProperties>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TableRowSource {
-    pub source_row: usize,
+    pub source_row: Option<usize>,
     pub copied: bool,
-    pub copied_cells: Vec<bool>,
     pub height: i64,
-    pub cells: Vec<[usize; 2]>,
+    pub cells: Vec<TableCellWrite>,
+}
+
+/// A cell's merge attributes, fill and borders; each one set is written, the rest keep the
+/// source cell's.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TableCellWrite {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_span: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_span: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h_merge: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v_merge: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<ShapeFill>,
+    #[serde(default, skip_serializing_if = "crate::TableCellBorders::is_empty")]
+    pub borders: crate::TableCellBorders,
+}
+
+/// A new `a:tbl`: its structure, `a:tblPr`, and each cell's paragraphs in row-major order.
+pub struct TableAdd {
+    pub structure: TableStructure,
+    pub properties: crate::TableProperties,
+    pub cells: Vec<Vec<ParagraphWrite>>,
+}
+
+/// `cNvPr` alternative text.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AltTextWrite {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub decorative: bool,
 }
 
 pub struct TextWrite {
@@ -264,13 +308,17 @@ pub struct ShapeAdd {
     pub paragraphs: Option<Vec<ParagraphWrite>>,
     /// A picture instead of an autoshape; mints its own media part and relationship.
     pub picture: Option<PictureAdd>,
+    /// A table in a `p:graphicFrame` instead of an autoshape.
+    pub table: Option<TableAdd>,
     /// Written as a `p:cxnSp`.
     pub connector: bool,
+    pub alt_text: AltTextWrite,
 }
 
 pub struct PictureAdd {
     pub media_bytes: Vec<u8>,
     pub content_type: String,
+    pub crop: crate::PictureCrop,
 }
 
 /// Writes the package with `deck` applied. Slides marked [`SlideWrite::Keep`]
@@ -2713,10 +2761,25 @@ fn patch_shape(
         set_adjust_values(properties, adjust_values, prefixes, part)?;
     }
     if let Some(structure) = &patch.table_structure {
-        patch_table(element, structure, part)?;
+        patch_table(element, structure, prefixes, part)?;
+    }
+    if let Some(crop) = &patch.picture_crop {
+        set_picture_crop(element, crop, prefixes, part)?;
+    }
+    if let Some(picture) = &patch.picture {
+        replace_picture_media(element, picture, prefixes, part, sink, budget)?;
+    }
+    if let Some(alt) = &patch.alt_text {
+        let name = non_visual_name_mut(element)
+            .ok_or_else(|| write_error(part, "shape has no non-visual properties"))?;
+        apply_alt_text(name, alt, prefixes);
     }
     for text in &patch.texts {
-        let empty_runs = if patch.table_structure.is_some() {
+        let empty_runs = if patch
+            .table_structure
+            .as_ref()
+            .is_some_and(TableStructure::has_copies)
+        {
             empty_table_runs(element, text, theme, prefixes)
         } else {
             Vec::new()
@@ -3335,22 +3398,10 @@ fn empty_table_runs(
 fn patch_table(
     element: &mut XmlElement,
     structure: &TableStructure,
+    prefixes: &Prefixes,
     part: &str,
 ) -> Result<(), PptxError> {
-    if structure.grid.is_empty()
-        || structure.rows.is_empty()
-        || structure.grid.len() != structure.columns.len()
-        || structure.grid.len() != structure.copied_columns.len()
-        || structure.rows.iter().any(|row| {
-            row.cells.len() != structure.grid.len()
-                || row.copied_cells.len() != structure.grid.len()
-        })
-    {
-        return Err(write_error(
-            part,
-            "table structure grid and cell counts must agree",
-        ));
-    }
+    validate_table_structure(structure, part)?;
     let table = element
         .child_mut("graphic")
         .and_then(|graphic| graphic.child_mut("graphicData"))
@@ -3369,22 +3420,30 @@ fn patch_table(
         .filter_map(|value| value.parse::<u64>().ok())
         .max()
         .unwrap_or(0);
+    if let Some(properties) = &structure.properties {
+        set_table_properties(table, properties, prefixes);
+    }
     let original_rows: Vec<_> = table.children_named("tr").cloned().collect();
     let grid = table
         .child_mut("tblGrid")
         .ok_or_else(|| write_error(part, "table has no grid"))?;
     let originals: Vec<_> = grid.children_named("gridCol").cloned().collect();
+    let source_columns = structure
+        .columns
+        .iter()
+        .map(|column| column.ok_or_else(|| write_error(part, "table column has no source")))
+        .collect::<Result<Vec<_>, _>>()?;
     let columns = structure
         .grid
         .iter()
-        .zip(&structure.columns)
+        .zip(&source_columns)
         .zip(&structure.copied_columns)
         .map(|((width, source), copied)| {
             let mut column = originals
                 .get(*source)
                 .cloned()
                 .ok_or_else(|| write_error(part, "table source grid column is out of range"))?;
-            column.set_attribute("w", width.to_string());
+            set_integer_attribute(&mut column, "w", *width);
             if *copied {
                 fresh_table_ids(&mut column, &mut next_id, &mut used, part)?;
             }
@@ -3396,24 +3455,29 @@ fn patch_table(
         .rows
         .iter()
         .map(|source| {
-            let mut row = original_rows
-                .get(source.source_row)
-                .cloned()
+            let source_row = source
+                .source_row
+                .ok_or_else(|| write_error(part, "table row has no source"))?;
+            let original = original_rows
+                .get(source_row)
                 .ok_or_else(|| write_error(part, "table source row is out of range"))?;
-            row.set_attribute("h", source.height.to_string());
+            let mut row = original.clone();
+            set_integer_attribute(&mut row, "h", source.height);
             let cells = source
                 .cells
                 .iter()
-                .zip(&source.copied_cells)
-                .map(|(&[r, c], copied)| {
-                    let mut cell = original_rows
-                        .get(r)
-                        .and_then(|row| row.children_named("tc").nth(c))
+                .zip(&source_columns)
+                .zip(&structure.copied_columns)
+                .map(|((write, column), copied)| {
+                    let mut cell = original
+                        .children_named("tc")
+                        .nth(*column)
                         .cloned()
                         .ok_or_else(|| write_error(part, "table source cell is out of range"))?;
                     if *copied && !source.copied {
                         fresh_table_ids(&mut cell, &mut next_id, &mut used, part)?;
                     }
+                    apply_cell_write(&mut cell, write, prefixes, part)?;
                     Ok(XmlNode::Element(cell))
                 })
                 .collect::<Result<Vec<_>, PptxError>>()?;
@@ -3425,6 +3489,464 @@ fn patch_table(
         })
         .collect::<Result<Vec<_>, PptxError>>()?;
     replace_children(table, "tr", rows);
+    Ok(())
+}
+
+fn validate_table_structure(structure: &TableStructure, part: &str) -> Result<(), PptxError> {
+    if structure.grid.is_empty()
+        || structure.rows.is_empty()
+        || structure.grid.len() != structure.columns.len()
+        || structure.grid.len() != structure.copied_columns.len()
+        || structure
+            .rows
+            .iter()
+            .any(|row| row.cells.len() != structure.grid.len())
+    {
+        return Err(write_error(
+            part,
+            "table structure grid and cell counts must agree",
+        ));
+    }
+    Ok(())
+}
+
+impl TableStructure {
+    /// Whether any row or column copies another, so its cells' empty runs keep their formatting.
+    pub fn has_copies(&self) -> bool {
+        self.copied_columns.iter().any(|copied| *copied) || self.rows.iter().any(|row| row.copied)
+    }
+}
+
+fn set_integer_attribute(element: &mut XmlElement, name: &str, value: i64) {
+    if element
+        .attribute(name)
+        .and_then(|current| current.parse::<i64>().ok())
+        != Some(value)
+    {
+        element.set_attribute(name, value.to_string());
+    }
+}
+
+fn set_span_attribute(cell: &mut XmlElement, name: &str, value: u32) {
+    let current = cell
+        .attribute(name)
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(1);
+    if current == value.max(1) {
+        return;
+    }
+    if value <= 1 {
+        cell.attributes.remove(name);
+    } else {
+        cell.set_attribute(name, value.to_string());
+    }
+}
+
+fn set_flag_attribute(cell: &mut XmlElement, name: &str, value: bool) {
+    let current = cell
+        .attribute(name)
+        .is_some_and(|value| matches!(value, "1" | "true"));
+    if current == value {
+        return;
+    }
+    if value {
+        cell.set_attribute(name, "1");
+    } else {
+        cell.attributes.remove(name);
+    }
+}
+
+const CELL_PROPERTY_ORDER: [&str; 15] = [
+    "lnL",
+    "lnR",
+    "lnT",
+    "lnB",
+    "lnTlToBr",
+    "lnBlToTr",
+    "cell3D",
+    "noFill",
+    "solidFill",
+    "gradFill",
+    "blipFill",
+    "pattFill",
+    "grpFill",
+    "headers",
+    "extLst",
+];
+
+fn insert_cell_property(properties: &mut XmlElement, element: XmlElement) {
+    let rank = |name: &str| CELL_PROPERTY_ORDER.iter().position(|value| *value == name);
+    let own = rank(element.local_name()).unwrap_or(CELL_PROPERTY_ORDER.len());
+    let position = properties
+        .children
+        .iter()
+        .position(|child| {
+            matches!(child, XmlNode::Element(child)
+                if rank(child.local_name()).is_some_and(|other| other > own))
+        })
+        .unwrap_or(properties.children.len());
+    properties
+        .children
+        .insert(position, XmlNode::Element(element));
+}
+
+fn cell_properties_mut<'a>(cell: &'a mut XmlElement, prefixes: &Prefixes) -> &'a mut XmlElement {
+    if cell.child("tcPr").is_none() {
+        let at = cell
+            .children
+            .iter()
+            .position(
+                |child| matches!(child, XmlNode::Element(child) if child.local_name() == "extLst"),
+            )
+            .unwrap_or(cell.children.len());
+        cell.children.insert(
+            at,
+            XmlNode::Element(XmlElement::new(prefixes.drawing("tcPr"))),
+        );
+    }
+    cell.child_mut("tcPr").expect("tcPr ensured above")
+}
+
+fn apply_cell_write(
+    cell: &mut XmlElement,
+    write: &TableCellWrite,
+    prefixes: &Prefixes,
+    part: &str,
+) -> Result<(), PptxError> {
+    if let Some(span) = write.grid_span {
+        set_span_attribute(cell, "gridSpan", span);
+    }
+    if let Some(span) = write.row_span {
+        set_span_attribute(cell, "rowSpan", span);
+    }
+    if let Some(merged) = write.h_merge {
+        set_flag_attribute(cell, "hMerge", merged);
+    }
+    if let Some(merged) = write.v_merge {
+        set_flag_attribute(cell, "vMerge", merged);
+    }
+    let borders = [
+        ("lnL", &write.borders.left),
+        ("lnR", &write.borders.right),
+        ("lnT", &write.borders.top),
+        ("lnB", &write.borders.bottom),
+    ];
+    if write.fill.is_none() && borders.iter().all(|(_, border)| border.is_none()) {
+        return Ok(());
+    }
+    let properties = cell_properties_mut(cell, prefixes);
+    for (name, border) in borders {
+        let Some(border) = border else {
+            continue;
+        };
+        let mut element = outline_element(border, prefixes);
+        element.name = prefixes.drawing(name);
+        properties.children.retain(
+            |child| !matches!(child, XmlNode::Element(child) if child.local_name() == name),
+        );
+        insert_cell_property(properties, element);
+    }
+    if let Some(fill) = &write.fill {
+        let element = fill_element(fill, prefixes, part)?;
+        properties.children.retain(|child| {
+            !matches!(child, XmlNode::Element(child) if FILL_ELEMENTS.contains(&child.local_name()))
+        });
+        insert_cell_property(properties, element);
+    }
+    Ok(())
+}
+
+fn set_table_properties(
+    table: &mut XmlElement,
+    properties: &crate::TableProperties,
+    prefixes: &Prefixes,
+) {
+    if table.child("tblPr").is_none() {
+        table.children.insert(
+            0,
+            XmlNode::Element(XmlElement::new(prefixes.drawing("tblPr"))),
+        );
+    }
+    set_table_properties_on(
+        table.child_mut("tblPr").expect("tblPr ensured above"),
+        properties,
+    );
+}
+
+fn table_add_element(
+    add: &ShapeAdd,
+    table: &TableAdd,
+    next_shape_id: &mut Option<u32>,
+    prefixes: &Prefixes,
+    part: &str,
+) -> Result<XmlElement, PptxError> {
+    let structure = &table.structure;
+    validate_table_structure(structure, part)?;
+    if table.cells.len() != structure.rows.len() * structure.grid.len() {
+        return Err(write_error(part, "table cells and grid must agree"));
+    }
+    let shape_id = alloc_shape_id(next_shape_id, part)?;
+    let mut name = XmlElement::new(prefixes.presentation("cNvPr"))
+        .with_attribute("id", shape_id.to_string())
+        .with_attribute("name", add.name.clone());
+    apply_alt_text(&mut name, &add.alt_text, prefixes);
+    let non_visual = XmlElement::new(prefixes.presentation("nvGraphicFramePr"))
+        .with_child(name)
+        .with_child(
+            XmlElement::new(prefixes.presentation("cNvGraphicFramePr")).with_child(
+                XmlElement::new(prefixes.drawing("graphicFrameLocks")).with_attribute("noGrp", "1"),
+            ),
+        )
+        .with_child(XmlElement::new(prefixes.presentation("nvPr")));
+    let transform = XmlElement::new(prefixes.presentation("xfrm"))
+        .with_child(
+            XmlElement::new(prefixes.drawing("off"))
+                .with_attribute("x", add.x.to_string())
+                .with_attribute("y", add.y.to_string()),
+        )
+        .with_child(
+            XmlElement::new(prefixes.drawing("ext"))
+                .with_attribute("cx", add.width.to_string())
+                .with_attribute("cy", add.height.to_string()),
+        );
+    let mut properties = XmlElement::new(prefixes.drawing("tblPr"));
+    set_table_properties_on(&mut properties, &table.properties);
+    if let Some(style) = &table.properties.style_id {
+        properties = properties
+            .with_child(XmlElement::new(prefixes.drawing("tableStyleId")).with_text(style.clone()));
+    }
+    let mut grid = XmlElement::new(prefixes.drawing("tblGrid"));
+    for width in &structure.grid {
+        grid = grid.with_child(
+            XmlElement::new(prefixes.drawing("gridCol")).with_attribute("w", width.to_string()),
+        );
+    }
+    let mut element = XmlElement::new(prefixes.drawing("tbl"))
+        .with_child(properties)
+        .with_child(grid);
+    let columns = structure.grid.len();
+    for (row_index, row) in structure.rows.iter().enumerate() {
+        let mut row_element =
+            XmlElement::new(prefixes.drawing("tr")).with_attribute("h", row.height.to_string());
+        for (column, write) in row.cells.iter().enumerate() {
+            let mut body = XmlElement::new(prefixes.drawing("txBody"))
+                .with_child(XmlElement::new(prefixes.drawing("bodyPr")))
+                .with_child(XmlElement::new(prefixes.drawing("lstStyle")));
+            let paragraphs = &table.cells[row_index * columns + column];
+            for paragraph in paragraphs {
+                body = body.with_child(build_paragraph(paragraph, None, None, prefixes));
+            }
+            if paragraphs.is_empty() {
+                body = body.with_child(XmlElement::new(prefixes.drawing("p")));
+            }
+            let mut cell = XmlElement::new(prefixes.drawing("tc"))
+                .with_child(body)
+                .with_child(XmlElement::new(prefixes.drawing("tcPr")));
+            apply_cell_write(&mut cell, write, prefixes, part)?;
+            row_element = row_element.with_child(cell);
+        }
+        element = element.with_child(row_element);
+    }
+    let graphic = XmlElement::new(prefixes.drawing("graphic")).with_child(
+        XmlElement::new(prefixes.drawing("graphicData"))
+            .with_attribute(
+                "uri",
+                "http://schemas.openxmlformats.org/drawingml/2006/table",
+            )
+            .with_child(element),
+    );
+    Ok(XmlElement::new(prefixes.presentation("graphicFrame"))
+        .with_child(non_visual)
+        .with_child(transform)
+        .with_child(graphic))
+}
+
+fn set_table_properties_on(element: &mut XmlElement, properties: &crate::TableProperties) {
+    for (name, value) in [
+        ("firstRow", properties.first_row),
+        ("lastRow", properties.last_row),
+        ("firstCol", properties.first_col),
+        ("lastCol", properties.last_col),
+        ("bandRow", properties.band_row),
+        ("bandCol", properties.band_col),
+    ] {
+        set_flag_attribute(element, name, value);
+    }
+}
+
+const DECORATIVE_URI: &str = "{C183D7F6-B498-43B3-948B-1728B52AA6E4}";
+const DECORATIVE_NS: &str = "http://schemas.microsoft.com/office/drawing/2017/decorative";
+
+fn apply_alt_text(name: &mut XmlElement, alt: &AltTextWrite, prefixes: &Prefixes) {
+    for (attribute, value) in [("title", &alt.title), ("descr", &alt.description)] {
+        match value.as_deref().filter(|value| !value.is_empty()) {
+            Some(value) => {
+                if name.attribute(attribute) != Some(value) {
+                    name.set_attribute(attribute, value.to_owned());
+                }
+            }
+            None => {
+                name.attributes.remove(attribute);
+            }
+        }
+    }
+    let marked = name.child("extLst").is_some_and(|list| {
+        list.children_named("ext").any(|ext| {
+            ext.attribute("uri") == Some(DECORATIVE_URI)
+                && ext
+                    .children_named("decorative")
+                    .any(|value| matches!(value.attribute("val"), Some("1" | "true")))
+        })
+    });
+    if marked == alt.decorative {
+        return;
+    }
+    if let Some(list) = name.child_mut("extLst") {
+        list.children.retain(|child| {
+            !matches!(child, XmlNode::Element(ext)
+                if ext.local_name() == "ext" && ext.attribute("uri") == Some(DECORATIVE_URI))
+        });
+        if !list
+            .children
+            .iter()
+            .any(|child| matches!(child, XmlNode::Element(_)))
+        {
+            name.children.retain(
+                |child| !matches!(child, XmlNode::Element(child) if child.local_name() == "extLst"),
+            );
+        }
+    }
+    if alt.decorative {
+        let ext = XmlElement::new(prefixes.drawing("ext"))
+            .with_attribute("uri", DECORATIVE_URI)
+            .with_child(
+                XmlElement::new("adec:decorative")
+                    .with_attribute("xmlns:adec", DECORATIVE_NS)
+                    .with_attribute("val", "1"),
+            );
+        match name.child_mut("extLst") {
+            Some(list) => list.children.push(XmlNode::Element(ext)),
+            None => name.children.push(XmlNode::Element(
+                XmlElement::new(prefixes.drawing("extLst")).with_child(ext),
+            )),
+        }
+    }
+}
+
+fn non_visual_name_mut(element: &mut XmlElement) -> Option<&mut XmlElement> {
+    element
+        .children
+        .iter_mut()
+        .find_map(|child| match child {
+            XmlNode::Element(child)
+                if matches!(
+                    child.local_name(),
+                    "nvSpPr" | "nvPicPr" | "nvGraphicFramePr" | "nvGrpSpPr" | "nvCxnSpPr"
+                ) =>
+            {
+                Some(child)
+            }
+            _ => None,
+        })
+        .and_then(|child| child.child_mut("cNvPr"))
+}
+
+fn crop_element(crop: &crate::PictureCrop, prefixes: &Prefixes) -> XmlElement {
+    let mut element = XmlElement::new(prefixes.drawing("srcRect"));
+    for (name, value) in [
+        ("l", crop.left),
+        ("t", crop.top),
+        ("r", crop.right),
+        ("b", crop.bottom),
+    ] {
+        if value != 0 {
+            element.set_attribute(name, value.to_string());
+        }
+    }
+    element
+}
+
+fn set_picture_crop(
+    element: &mut XmlElement,
+    crop: &crate::PictureCrop,
+    prefixes: &Prefixes,
+    part: &str,
+) -> Result<(), PptxError> {
+    let fill = element
+        .child_mut("blipFill")
+        .ok_or_else(|| write_error(part, "picture has no blip fill"))?;
+    let existing = fill.children.iter().position(
+        |child| matches!(child, XmlNode::Element(child) if child.local_name() == "srcRect"),
+    );
+    if crop.is_whole() {
+        if let Some(index) = existing {
+            fill.children.remove(index);
+        }
+        return Ok(());
+    }
+    let replacement = XmlNode::Element(crop_element(crop, prefixes));
+    match existing {
+        Some(index) => fill.children[index] = replacement,
+        None => {
+            let at = fill
+                .children
+                .iter()
+                .position(|child| {
+                    matches!(child, XmlNode::Element(child) if matches!(child.local_name(), "tile" | "stretch"))
+                })
+                .unwrap_or(fill.children.len());
+            fill.children.insert(at, replacement);
+        }
+    }
+    Ok(())
+}
+
+fn add_picture_media(
+    picture: &PictureAdd,
+    slide_part_path: &str,
+    sink: &mut PartSink<'_>,
+    budget: &mut ParseBudget<'_>,
+) -> Result<String, PptxError> {
+    let extension = image_extension(&picture.content_type)?;
+    let media_part_path = next_media_part_path(sink.package, sink.new_parts.as_slice(), extension);
+    sink.store(&media_part_path, picture.media_bytes.clone());
+    ensure_media_content_type(
+        sink,
+        extension,
+        &media_part_path,
+        &picture.content_type,
+        budget,
+    )?;
+    let relationships_path = slide_relationships_path(slide_part_path);
+    let target = relative_target(slide_part_path, &media_part_path);
+    add_relationship(
+        sink,
+        &relationships_path,
+        IMAGE_RELATIONSHIP_TYPE,
+        &target,
+        budget,
+    )
+}
+
+fn replace_picture_media(
+    element: &mut XmlElement,
+    picture: &PictureAdd,
+    prefixes: &Prefixes,
+    part: &str,
+    sink: &mut PartSink<'_>,
+    budget: &mut ParseBudget<'_>,
+) -> Result<(), PptxError> {
+    let relationship_id = add_picture_media(picture, part, sink, budget)?;
+    let blip = element
+        .child_mut("blipFill")
+        .and_then(|fill| fill.child_mut("blip"))
+        .ok_or_else(|| write_error(part, "picture has no blip"))?;
+    blip.attributes
+        .retain(|name, _| !matches!(name.rsplit(':').next(), Some("embed" | "link")));
+    blip.set_attribute(prefixes.relationship("embed"), relationship_id);
+    blip.children.retain(
+        |child| !matches!(child, XmlNode::Element(child) if child.local_name() == "extLst"),
+    );
     Ok(())
 }
 
@@ -4779,12 +5301,12 @@ fn shape_element(
         }
         nv_pr = nv_pr.with_child(ph);
     }
+    let mut name = XmlElement::new(prefixes.presentation("cNvPr"))
+        .with_attribute("id", shape_id.to_string())
+        .with_attribute("name", add.name.clone());
+    apply_alt_text(&mut name, &add.alt_text, prefixes);
     let non_visual = XmlElement::new(prefixes.presentation(non_visual_name))
-        .with_child(
-            XmlElement::new(prefixes.presentation("cNvPr"))
-                .with_attribute("id", shape_id.to_string())
-                .with_attribute("name", add.name.clone()),
-        )
+        .with_child(name)
         .with_child(non_visual_properties)
         .with_child(nv_pr);
     let mut properties = XmlElement::new(prefixes.presentation("spPr"));
@@ -4898,6 +5420,9 @@ fn add_shape_element(
     sink: &mut PartSink<'_>,
     budget: &mut ParseBudget<'_>,
 ) -> Result<XmlElement, PptxError> {
+    if let Some(table) = &add.table {
+        return table_add_element(add, table, next_shape_id, prefixes, part);
+    }
     match &add.picture {
         Some(picture) => {
             picture_shape_element(add, picture, next_shape_id, prefixes, part, sink, budget)
@@ -5029,48 +5554,31 @@ fn picture_shape_element(
     sink: &mut PartSink<'_>,
     budget: &mut ParseBudget<'_>,
 ) -> Result<XmlElement, PptxError> {
-    let extension = image_extension(&picture.content_type)?;
-    let media_part_path = next_media_part_path(sink.package, sink.new_parts.as_slice(), extension);
-    sink.store(&media_part_path, picture.media_bytes.clone());
-    ensure_media_content_type(
-        sink,
-        extension,
-        &media_part_path,
-        &picture.content_type,
-        budget,
-    )?;
-    let relationships_path = slide_relationships_path(slide_part_path);
-    let target = relative_target(slide_part_path, &media_part_path);
-    let relationship_id = add_relationship(
-        sink,
-        &relationships_path,
-        IMAGE_RELATIONSHIP_TYPE,
-        &target,
-        budget,
-    )?;
-
+    let relationship_id = add_picture_media(picture, slide_part_path, sink, budget)?;
     let shape_id = alloc_shape_id(next_shape_id, slide_part_path)?;
+    let mut name = XmlElement::new(prefixes.presentation("cNvPr"))
+        .with_attribute("id", shape_id.to_string())
+        .with_attribute("name", add.name.clone());
+    apply_alt_text(&mut name, &add.alt_text, prefixes);
     let non_visual = XmlElement::new(prefixes.presentation("nvPicPr"))
-        .with_child(
-            XmlElement::new(prefixes.presentation("cNvPr"))
-                .with_attribute("id", shape_id.to_string())
-                .with_attribute("name", add.name.clone()),
-        )
+        .with_child(name)
         .with_child(
             XmlElement::new(prefixes.presentation("cNvPicPr")).with_child(
                 XmlElement::new(prefixes.drawing("picLocks")).with_attribute("noChangeAspect", "1"),
             ),
         )
         .with_child(XmlElement::new(prefixes.presentation("nvPr")));
-    let blip_fill = XmlElement::new(prefixes.presentation("blipFill"))
-        .with_child(
-            XmlElement::new(prefixes.drawing("blip"))
-                .with_attribute(prefixes.relationship("embed"), relationship_id),
-        )
-        .with_child(
-            XmlElement::new(prefixes.drawing("stretch"))
-                .with_child(XmlElement::new(prefixes.drawing("fillRect"))),
-        );
+    let mut blip_fill = XmlElement::new(prefixes.presentation("blipFill")).with_child(
+        XmlElement::new(prefixes.drawing("blip"))
+            .with_attribute(prefixes.relationship("embed"), relationship_id),
+    );
+    if !picture.crop.is_whole() {
+        blip_fill = blip_fill.with_child(crop_element(&picture.crop, prefixes));
+    }
+    let blip_fill = blip_fill.with_child(
+        XmlElement::new(prefixes.drawing("stretch"))
+            .with_child(XmlElement::new(prefixes.drawing("fillRect"))),
+    );
     let transform = shape_add_transform(add, prefixes);
     let geometry = XmlElement::new(prefixes.drawing("prstGeom"))
         .with_attribute("prst", "rect")
@@ -5236,7 +5744,9 @@ mod tests {
                 }],
             }]),
             picture: None,
+            table: None,
             connector: false,
+            alt_text: AltTextWrite::default(),
         };
         let mut root = XmlElement::new("p:sld");
         let prefixes = Prefixes::from_root(&mut root);

@@ -378,8 +378,10 @@ fn paragraph_offsets(story: &StorySnapshot) -> Vec<u32> {
 impl DeckSession {
     pub fn story(&self, story_id: &str) -> EditResult<StorySnapshot> {
         let txn = self.doc.transact();
-        let story = story_ref(&txn, story_id)?;
-        snapshot_story(&story, &txn, story_id)
+        match story_ref(&txn, story_id) {
+            Ok(story) => snapshot_story(&story, &txn, story_id),
+            Err(error) => crate::table::unwritten_cell(&txn, story_id).ok_or(error),
+        }
     }
 
     pub fn anchor_caret(&self, story_id: &str, index: u32) -> EditResult<CaretAnchor> {
@@ -421,6 +423,7 @@ impl DeckSession {
         story_id: &str,
         paragraphs: &[crate::TextParagraphDraft],
     ) -> EditResult<StorySnapshot> {
+        self.ensure_cell_story(context, story_id)?;
         if paragraphs.is_empty() || paragraphs.len() > 100 {
             return Err(EditError::InvalidText("supply 1 to 100 paragraphs".into()));
         }
@@ -906,6 +909,7 @@ impl DeckSession {
         text: &str,
         style: &TextStyle,
     ) -> EditResult<()> {
+        self.ensure_cell_story(context, story_id)?;
         let (family, link) = if start < end && !text.is_empty() {
             let txn = self.doc.transact();
             let diffs = story_ref(&txn, story_id)?.diff(&txn, YChange::identity);
@@ -939,6 +943,7 @@ impl DeckSession {
         text: &str,
         insertion: (&TextStyle, TextInsertion<'_>),
     ) -> EditResult<TextReceipt> {
+        self.ensure_cell_story(context, story_id)?;
         let (style, mode) = insertion;
         validate_xml_text(text)?;
         validate_style_values(
@@ -1159,6 +1164,7 @@ impl DeckSession {
         end: u32,
         patch: &TextStylePatch,
     ) -> EditResult<TextReceipt> {
+        self.ensure_cell_story(context, story_id)?;
         validate_style_values(
             patch.font_family.as_deref(),
             patch.underline.as_deref(),
@@ -1223,6 +1229,7 @@ impl DeckSession {
         end: u32,
         alignment: Option<&str>,
     ) -> EditResult<TextReceipt> {
+        self.ensure_cell_story(context, story_id)?;
         validate_alignment(alignment)?;
         let mut txn = self.transact_for(context);
         let story = self.story_mut(&txn, story_id)?;
@@ -1253,6 +1260,7 @@ impl DeckSession {
         story_id: &str,
         index: u32,
     ) -> EditResult<TextReceipt> {
+        self.ensure_cell_story(context, story_id)?;
         let snapshot = self.snapshot()?;
         let fields = crate::target::field_paragraphs(&self.package, &snapshot, story_id);
         let (story, has_fields, properties, own_xml, inherited) = {
@@ -1992,8 +2000,11 @@ pub(crate) fn story_east_asian_fonts_by_id<T: ReadTxn>(
     txn: &T,
     story_id: &str,
 ) -> EditResult<Vec<Vec<Option<String>>>> {
-    let story = story_ref(txn, story_id)?;
-    Ok(story_east_asian_fonts(&story, txn))
+    match story_ref(txn, story_id) {
+        Ok(story) => Ok(story_east_asian_fonts(&story, txn)),
+        Err(_) if crate::table::unwritten_cell(txn, story_id).is_some() => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
 }
 
 pub(crate) fn story_east_asian_fonts<T: ReadTxn>(

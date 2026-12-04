@@ -125,7 +125,7 @@ fn joining_an_update_attaches_only_its_matching_source() {
 }
 
 #[test]
-fn collaborative_constructors_refuse_table_structure_edits_without_undo() {
+fn collaborative_constructors_edit_table_structure_with_undo() {
     let bytes = table_source();
     let first = Presentation::open_collaborative(&bytes, 101).unwrap();
     let joined =
@@ -154,12 +154,9 @@ fn collaborative_constructors_refuse_table_structure_edits_without_undo() {
     for replica in [&first, &joined, &limited] {
         let before = replica.snapshot().unwrap();
         assert!(replica.is_collaborative());
-        assert!(matches!(
-            insert_row(replica),
-            Err(Error::Edit(EditError::CollaborativeStructureOperation))
-        ));
-        assert!(!replica.can_undo());
-        assert!(!replica.undo());
+        assert_eq!(insert_row(replica).unwrap().row_count, 3);
+        assert!(replica.can_undo());
+        assert!(replica.undo());
         assert_eq!(replica.snapshot().unwrap(), before);
     }
 
@@ -169,7 +166,7 @@ fn collaborative_constructors_refuse_table_structure_edits_without_undo() {
 }
 
 #[test]
-fn shared_table_structure_refusals_match_the_ts_engine() {
+fn shared_table_structure_edits_match_the_ts_engine() {
     let bytes = table_source();
     let presentation = Presentation::open(&bytes).unwrap();
     let engine = Document::open_collaborative(&bytes, 1.0, host()).unwrap();
@@ -181,79 +178,65 @@ fn shared_table_structure_refusals_match_the_ts_engine() {
         .find(|shape| shape.name == "Collaboration table")
         .unwrap();
     let context = EditCtx::local("wasm");
-    presentation
-        .insert_table_row(
-            &context,
-            &slide.id,
-            &shape.id,
-            0,
-            TableInsertPosition::After,
-            &[],
-        )
-        .unwrap();
-    engine
-        .session()
-        .insert_table_row(
-            &context,
-            &slide.id,
-            &shape.id,
-            0,
-            TableInsertPosition::After,
-            &[],
-        )
-        .unwrap();
-    assert!(presentation.can_undo());
-    let edited = presentation.snapshot().unwrap();
-    assert!(!presentation.is_collaborative());
     presentation.set_collaborative().unwrap();
     engine.set_collaborative().unwrap();
     assert!(presentation.is_collaborative());
     assert!(engine.session().is_collaborative());
-    assert!(!presentation.can_undo());
-    assert!(!engine.session().can_undo());
     for edit in [
         TableEdit::InsertRow,
         TableEdit::DeleteRow,
         TableEdit::InsertColumn,
         TableEdit::DeleteColumn,
     ] {
-        let actual = presentation.check_table_edit(
-            edit,
-            &slide.id,
-            &shape.id,
-            0,
-            TableInsertPosition::Before,
-            &[],
-        );
-        let expected = engine.session().check_table_edit(
-            edit,
-            &slide.id,
-            &shape.id,
-            0,
-            TableInsertPosition::Before,
-            &[],
-        );
-        assert!(matches!(
-            actual,
-            Err(Error::Edit(EditError::CollaborativeStructureOperation))
-        ));
-        assert!(matches!(
-            expected,
-            Err(EditError::CollaborativeStructureOperation)
-        ));
+        presentation
+            .check_table_edit(
+                edit,
+                &slide.id,
+                &shape.id,
+                0,
+                TableInsertPosition::Before,
+                &[],
+            )
+            .unwrap();
+        engine
+            .session()
+            .check_table_edit(
+                edit,
+                &slide.id,
+                &shape.id,
+                0,
+                TableInsertPosition::Before,
+                &[],
+            )
+            .unwrap();
     }
-    assert!(matches!(
-        presentation.insert_table_row(
+    let receipt = presentation
+        .insert_table_row(
             &context,
             &slide.id,
             &shape.id,
             0,
             TableInsertPosition::After,
-            &[],
-        ),
-        Err(Error::Edit(EditError::CollaborativeStructureOperation))
-    ));
-    assert_eq!(presentation.snapshot().unwrap(), edited);
+            &["Shared".to_owned()],
+        )
+        .unwrap();
+    assert_eq!(
+        receipt.new_cell_refs,
+        engine
+            .session()
+            .insert_table_row(
+                &context,
+                &slide.id,
+                &shape.id,
+                0,
+                TableInsertPosition::After,
+                &["Shared".to_owned()],
+            )
+            .unwrap()
+            .new_cell_refs
+    );
+    assert!(presentation.can_undo());
+    assert!(engine.session().can_undo());
     assert_eq!(
         presentation.snapshot().unwrap(),
         engine.session().snapshot().unwrap()

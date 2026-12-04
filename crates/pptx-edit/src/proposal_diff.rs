@@ -501,7 +501,7 @@ pub(crate) fn story_owner<T: ReadTxn>(
                 .get(txn, &shape_id)
                 .and_then(|value| value.cast::<MapRef>().ok())
                 .ok_or_else(|| EditError::InvalidState(format!("missing shape {shape_id}")))?;
-            if map_string_array(&shape, txn, "textStories")?
+            if crate::table::shape_story_ids(&shape, txn)?
                 .iter()
                 .any(|id| id.as_str() == story_id)
             {

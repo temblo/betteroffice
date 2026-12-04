@@ -28,6 +28,7 @@ mod owner_lookup_tests;
 pub mod paragraph;
 mod paragraph_properties;
 mod peer;
+mod picture;
 mod proposal_diff;
 mod proposals;
 mod remote_cleanup;
@@ -62,12 +63,18 @@ pub use ooxml_drawingml::{ColorValue, GradientFill, GradientStop, ShapeFill};
 pub use paragraph_properties::AUTONUMBER_SCHEMES;
 #[doc(hidden)]
 pub use peer::{PeerError, PeerFont};
+pub use picture::{
+    AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt,
+};
 pub use proposal_diff::*;
 pub use proposals::*;
 pub use search::TextSearchMatch;
 #[doc(hidden)]
 pub use story::{baseline_story, style_from_run_properties};
-pub use table::{TableColumnWidth, TableEdit, TableInsertPosition, TableReceipt};
+pub use table::{
+    TableAxis, TableBorderDraft, TableBorderEdges, TableCellRange, TableColumnWidth, TableDraft,
+    TableEdit, TableInsertPosition, TableReceipt, TableStyleOptions,
+};
 #[cfg(any(feature = "engine", test))]
 pub use target::{CommandParagraphSource, CommandReadResponse, CommandStorySource};
 pub use target::{
@@ -116,8 +123,6 @@ pub struct DeckSession {
     id_counter: AtomicU64,
     package: Arc<PptxPackage>,
     undo: RefCell<DeckUndoManager>,
-    table_edits: RefCell<std::collections::HashMap<String, Vec<String>>>,
-    discarded_tables: RefCell<Vec<String>>,
     collaborative: std::cell::Cell<bool>,
     proposals: RefCell<proposals::ProposalStore>,
     /// Bumped on every committed transaction via `_epoch_observer`, so a value
@@ -241,8 +246,6 @@ impl DeckSession {
             id_counter: AtomicU64::new(id_counter),
             package,
             undo: RefCell::new(undo),
-            table_edits: Default::default(),
-            discarded_tables: Default::default(),
             collaborative: Default::default(),
             proposals: Default::default(),
             epoch,
@@ -413,18 +416,6 @@ impl DeckSession {
         )
         .map_err(|error| EditError::InvalidUpdate(error.to_string()))?;
         let (_, snapshot) = deck::validate_doc(&staged)?;
-        let watched: std::collections::BTreeSet<String> = self
-            .undo
-            .borrow()
-            .tracked_tables()
-            .chain(self.table_edits.borrow().keys())
-            .cloned()
-            .collect();
-        let logs: Vec<_> = watched
-            .iter()
-            .map(|id| (id, table::edit_log(&self.doc, id)))
-            .collect();
-
         let diff = staged
             .transact()
             .encode_state_as_update_v1(&self.doc.transact().state_vector());
@@ -437,13 +428,6 @@ impl DeckSession {
             .apply_update(diff)
             .map_err(|error| EditError::InvalidUpdate(error.to_string()))?;
         drop(integration);
-        for (id, before) in logs {
-            let after = table::edit_log(&self.doc, id);
-            if after != before {
-                self.undo.borrow_mut().drop_table(&self.doc, id)?;
-                self.settle_table_edits(id, &before, &after);
-            }
-        }
         if !self.undo.borrow().ever_kept() {
             collect_garbage(&self.doc, Some(&carried));
         }
@@ -499,45 +483,15 @@ impl DeckSession {
         self.undo.borrow_mut().clear();
     }
 
-    /// Marks this session as part of a shared session: structural table operations are refused
-    /// from now on, and local structural table undo and redo items are dropped.
+    /// Marks this session as part of a shared session.
     pub fn set_collaborative(&self) -> EditResult<()> {
         self.collaborative.set(true);
         self.proposals.borrow_mut().previews.clear();
-        let mut undo = self.undo.borrow_mut();
-        let tables: Vec<_> = undo.tracked_tables().cloned().collect();
-        for id in &tables {
-            undo.drop_table(&self.doc, id)?;
-        }
         Ok(())
     }
 
     pub fn is_collaborative(&self) -> bool {
         self.collaborative.get()
-    }
-
-    /// Shape ids of tables whose local structural edit lost to a concurrent remote structural
-    /// edit since the last call. The remote structure is kept and the local edit is discarded.
-    pub fn take_discarded_table_edits(&self) -> Vec<String> {
-        std::mem::take(&mut *self.discarded_tables.borrow_mut())
-    }
-
-    fn settle_table_edits(&self, shape_id: &str, before: &table::EditLog, after: &table::EditLog) {
-        let mut edits = self.table_edits.borrow_mut();
-        let Some(local) = edits.get_mut(shape_id) else {
-            return;
-        };
-        let lineage = after.lineage();
-        let count = local.len();
-        local.retain(|generation| {
-            !before.edits.contains_key(generation) || lineage.contains(generation.as_str())
-        });
-        if local.len() < count {
-            let mut discarded = self.discarded_tables.borrow_mut();
-            if !discarded.iter().any(|id| id == shape_id) {
-                discarded.push(shape_id.to_owned());
-            }
-        }
     }
 
     pub fn can_undo(&self) -> bool {
@@ -557,7 +511,7 @@ impl DeckSession {
     }
 
     pub(crate) fn automatic_undo_barrier(&self) {
-        if self.undo_capture_mode() == UndoCaptureMode::Auto {
+        if self.undo_capture_mode() == UndoCaptureMode::Auto && !self.undo.borrow().holding() {
             self.add_undo_barrier();
         }
     }

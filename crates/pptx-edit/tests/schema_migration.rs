@@ -45,7 +45,7 @@ fn a_fresh_deck_persists_its_list_styles() {
     let source = include_bytes!("../../pptx-render/tests/fixtures/list-style-bullets.pptx");
     let fresh = DeckSession::open(source, 29413).unwrap();
     let update = fresh.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&update), Some(2.7));
+    assert_eq!(stamped_version(&update), Some(2.8));
     let json = package_json(&update);
     assert!(json.contains("\"listStyle\""));
     assert!(json.contains("\"defaultListStyle\""));
@@ -75,7 +75,7 @@ fn current_main_v2_custom_snapshot_migrates_once_without_losing_shapes() {
     let left = DeckSession::open_from_update(CUSTOM_V2_UPDATE, 909).unwrap();
     let right = DeckSession::open_from_update(CUSTOM_V2_UPDATE, 910).unwrap();
     let migrated = left.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&migrated), Some(2.7));
+    assert_eq!(stamped_version(&migrated), Some(2.8));
     assert_eq!(package_json(&migrated), package_json(CUSTOM_V2_UPDATE));
     let snapshot = left.snapshot().unwrap();
     assert_eq!(
@@ -119,7 +119,7 @@ fn current_main_generated_v2_snapshot_preserves_content_and_default_serializatio
         "persisted-v2 Styled"
     );
     let migrated = session.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&migrated), Some(2.7));
+    assert_eq!(stamped_version(&migrated), Some(2.8));
     let migrated_package: pptx_parse::PptxPackage =
         serde_json::from_str(&package_json(&migrated)).unwrap();
     assert_eq!(
@@ -160,7 +160,7 @@ fn a_fresh_current_snapshot_preserves_numbering_and_theme_formatting() {
     package.presentation.first_slide_num = 10;
     let session = DeckSession::from_package(package, 9330).unwrap();
     let update = session.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&update), Some(2.7));
+    assert_eq!(stamped_version(&update), Some(2.8));
     let json = package_json(&update);
     assert!(json.contains("\"firstSlideNum\":10"));
     assert!(json.contains("formatScheme"));
@@ -180,7 +180,7 @@ fn released_v1_snapshot_migrates_and_round_trips_as_v2_1() {
     assert_v1_content(&session);
 
     let migrated = session.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&migrated), Some(2.7));
+    assert_eq!(stamped_version(&migrated), Some(2.8));
     assert!(
         package_json(&migrated).contains("\"charts\""),
         "the migrated package must carry the v2 chart field"
@@ -241,7 +241,7 @@ fn two_clients_migrating_the_same_v1_snapshot_converge() {
     assert_eq!(left.snapshot().unwrap(), right.snapshot().unwrap());
     assert_eq!(
         stamped_version(&left.encode_state_as_update_v1()),
-        Some(2.7)
+        Some(2.8)
     );
     assert_eq!(
         package_json(&left.encode_state_as_update_v1()),
@@ -253,7 +253,7 @@ fn two_clients_migrating_the_same_v1_snapshot_converge() {
 fn a_fresh_seed_persists_the_connector_filter_at_the_current_schema() {
     let session = DeckSession::open(V2_SOURCE, 909).unwrap();
     let update = session.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&update), Some(2.7));
+    assert_eq!(stamped_version(&update), Some(2.8));
     assert!(package_json(&update).contains("\"shapeElements\":\"withConnectors\""));
     let reopened = DeckSession::open_from_update_with_source(&update, V2_SOURCE, 910).unwrap();
     assert!(reopened.package().models_connectors());
@@ -266,7 +266,7 @@ fn a_v2_snapshot_migrates_without_changing_its_package_or_shape_ids() {
     assert_eq!(stamped_version(V2_UPDATE), Some(2.0));
     let session = DeckSession::open_from_update(V2_UPDATE, 911).unwrap();
     let migrated = session.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&migrated), Some(2.7));
+    assert_eq!(stamped_version(&migrated), Some(2.8));
     assert_eq!(package_json(&migrated), package_json(V2_UPDATE));
     assert!(!session.package().models_connectors());
     let snapshot = session.snapshot().unwrap();
@@ -306,7 +306,7 @@ fn v2_migration_converges_and_accepts_an_existing_peer_edit() {
     assert_eq!(left.snapshot().unwrap().slides[0].shapes[1].x, 952_500);
     assert_eq!(
         stamped_version(&left.encode_state_as_update_v1()),
-        Some(2.7)
+        Some(2.8)
     );
     assert_eq!(left.save().unwrap(), right.save().unwrap());
     assert!(!left.package().models_connectors());
@@ -315,7 +315,7 @@ fn v2_migration_converges_and_accepts_an_existing_peer_edit() {
 #[test]
 fn unmigratable_schema_versions_stay_rejected() {
     for version in [
-        0.0, 1.5, 2.05, 2.8, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0,
+        0.0, 1.5, 2.05, 2.9, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0,
         16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0,
     ] {
         assert!(
@@ -338,7 +338,7 @@ fn unmigratable_schema_versions_stay_rejected() {
 fn default_numbering_omits_the_default_at_the_current_schema() {
     let session = DeckSession::open(FIXTURE, 913).unwrap();
     let update = session.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&update), Some(2.7));
+    assert_eq!(stamped_version(&update), Some(2.8));
     assert!(!package_json(&update).contains("firstSlideNum"));
     let restored = DeckSession::open_from_update(&update, 914).unwrap();
     assert_eq!(restored.package().presentation.first_slide_num, 1);
@@ -356,7 +356,7 @@ fn default_numbering_omits_the_default_at_the_current_schema() {
 fn slide_number_offsets_survive_migration_from_released_snapshots() {
     let session = DeckSession::open(NUMBERED_FIXTURE, 910).unwrap();
     let update = session.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&update), Some(2.7));
+    assert_eq!(stamped_version(&update), Some(2.8));
     assert!(package_json(&update).contains("\"firstSlideNum\":10"));
     for version in [1.0, 2.0] {
         let restored =
@@ -364,7 +364,7 @@ fn slide_number_offsets_survive_migration_from_released_snapshots() {
         assert_eq!(restored.package().presentation.first_slide_num, 10);
         assert_eq!(restored.snapshot().unwrap(), session.snapshot().unwrap());
         let migrated = restored.encode_state_as_update_v1();
-        assert_eq!(stamped_version(&migrated), Some(2.7));
+        assert_eq!(stamped_version(&migrated), Some(2.8));
         assert_eq!(package_json(&migrated), package_json(&update));
         let reopened = DeckSession::open_from_update(&migrated, 912).unwrap();
         assert_eq!(
@@ -464,7 +464,7 @@ fn released_v2_snapshot_migrates_with_hidden_flags_backfilled() {
     assert_v2_content(&session);
 
     let migrated = session.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&migrated), Some(2.7));
+    assert_eq!(stamped_version(&migrated), Some(2.8));
     assert_eq!(hidden_keys(&migrated), V2_HIDDEN_SHAPE_IDS);
 
     let reopened = DeckSession::open_from_update(&migrated, 912).unwrap();
@@ -491,7 +491,7 @@ fn two_clients_migrating_the_same_v2_snapshot_converge() {
     assert_eq!(left.snapshot().unwrap(), right.snapshot().unwrap());
     assert_v2_content(&left);
     let merged = left.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&merged), Some(2.7));
+    assert_eq!(stamped_version(&merged), Some(2.8));
     assert_eq!(hidden_keys(&merged), V2_HIDDEN_SHAPE_IDS);
 }
 
@@ -570,7 +570,7 @@ fn v2_snapshots_migrate_once_and_import_source_comments() {
     assert!(deferred.comments().unwrap().is_empty());
     assert!(deferred.package().comments.is_empty());
     let migrated = deferred.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&migrated), Some(2.7));
+    assert_eq!(stamped_version(&migrated), Some(2.8));
     let reopened = DeckSession::open_from_update(&migrated, 9611).unwrap();
     assert_eq!(reopened.snapshot().unwrap(), deferred.snapshot().unwrap());
     assert_eq!(reopened.encode_state_as_update_v1(), migrated);
@@ -583,7 +583,7 @@ fn v2_snapshots_migrate_once_and_import_source_comments() {
     assert_eq!(snapshot.comment_flavor, CommentFlavor::Modern);
     assert_eq!(snapshot.slides.len(), 3);
     let imported = attached.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&imported), Some(2.7));
+    assert_eq!(stamped_version(&imported), Some(2.8));
     assert!(package_json(&imported).contains("\"comments\""));
     let later =
         DeckSession::open_from_update_with_source(&migrated, COMMENTS_SOURCE, 9613).unwrap();
@@ -638,14 +638,14 @@ fn a_pre_2_1_chart_carries_its_stored_text_and_recovers_it_from_a_source() {
     let source = include_bytes!("../../pptx-render/tests/fixtures/chart-text-properties.pptx");
     let fresh = DeckSession::open(source, 34700).unwrap();
     let current = fresh.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&current), Some(2.7));
+    assert_eq!(stamped_version(&current), Some(2.8));
     assert!(package_json(&current).contains("\"spacingPt\":6.0"));
 
     let stored = without_chart_text(&current, 2.0);
     assert!(!package_json(&stored).contains("spacingPt"));
     let migrated = DeckSession::open_from_update(&stored, 34701).unwrap();
     let carried = migrated.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&carried), Some(2.7));
+    assert_eq!(stamped_version(&carried), Some(2.8));
     assert!(!package_json(&carried).contains("spacingPt"));
 
     let attached = DeckSession::open_from_update_with_source(&carried, source, 34702).unwrap();
@@ -717,7 +717,7 @@ fn assert_source_recovers(
     let fresh = DeckSession::open(source, client_id + 1).unwrap();
     let migrated = DeckSession::open_from_update(&stored, client_id + 2).unwrap();
     let carried = migrated.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&carried), Some(2.7));
+    assert_eq!(stamped_version(&carried), Some(2.8));
     assert_ne!(
         serde_json::to_value(migrated.package()).unwrap(),
         serde_json::to_value(fresh.package()).unwrap()
@@ -868,7 +868,7 @@ fn a_stored_2_3_update_recovers_theme_effect_styles_from_source() {
     .unwrap();
     assert_theme_shadow(&attached);
     let imported = attached.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&imported), Some(2.7));
+    assert_eq!(stamped_version(&imported), Some(2.8));
     let reopened = DeckSession::open_from_update(&imported, 45703).unwrap();
     assert_theme_shadow(&reopened);
     let fresh = DeckSession::open(&source, 45704).unwrap();
@@ -885,7 +885,7 @@ fn a_fresh_2_3_update_stores_optional_theme_effect_styles() {
     let source = theme_effect_source();
     let fresh = DeckSession::open(&source, 45800).unwrap();
     let update = fresh.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&update), Some(2.7));
+    assert_eq!(stamped_version(&update), Some(2.8));
     let reopened = DeckSession::open_from_update(&update, 45801).unwrap();
     assert_theme_shadow(&reopened);
     assert_eq!(reopened.encode_state_as_update_v1(), update);
@@ -904,7 +904,7 @@ fn a_fresh_2_3_update_stores_optional_theme_effect_styles() {
     assert!(compatible.themes[0].format_scheme.effects.is_empty());
     let stored = DeckSession::from_package_with_source(compatible, &source, 45802).unwrap();
     let update = stored.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&update), Some(2.7));
+    assert_eq!(stamped_version(&update), Some(2.8));
     DeckSession::open_from_update(&update, 45803).unwrap();
 }
 
@@ -2158,7 +2158,7 @@ fn a_2_4_document_recovers_run_highlights_and_keeps_paragraph_values() {
 
     let migrated = DeckSession::open_from_update(&stored, 802).unwrap();
     let carried = migrated.encode_state_as_update_v1();
-    assert_eq!(stamped_version(&carried), Some(2.7));
+    assert_eq!(stamped_version(&carried), Some(2.8));
     assert_eq!(
         pending_flag(&carried, "highlightsPendingSource"),
         Some(true)
@@ -2225,7 +2225,7 @@ fn a_2_5_document_reads_its_groups_child_space_from_the_source() {
     let migrated = DeckSession::open_from_update(&stored, 812).unwrap();
     assert_eq!(
         stamped_version(&migrated.encode_state_as_update_v1()),
-        Some(2.7)
+        Some(2.8)
     );
     assert_eq!(migrated.snapshot().unwrap(), fresh.snapshot().unwrap());
 }
@@ -2238,7 +2238,225 @@ fn a_2_6_document_migrates_by_its_version_and_reads_the_same() {
     let migrated = DeckSession::open_from_update(&stored, 814).unwrap();
     assert_eq!(
         stamped_version(&migrated.encode_state_as_update_v1()),
-        Some(2.7)
+        Some(2.8)
     );
     assert_eq!(migrated.snapshot().unwrap(), fresh.snapshot().unwrap());
+}
+
+const TABLE_FIXTURE: &[u8] = include_bytes!("../../pptx-render/tests/fixtures/table-basic.pptx");
+
+/// `update` with its table written as a 2.7 engine kept it: positional story ids, and for an
+/// edited table the generation, story keys and structure of its last edit.
+fn as_2_7_table(update: &[u8], snapshot: &DeckSnapshot, edited: bool) -> Vec<u8> {
+    let table = snapshot.slides[0]
+        .shapes
+        .iter()
+        .find(|shape| shape.table_structure.is_some())
+        .unwrap();
+    let Some(pptx_parse::GraphicFrameData::Table(grid)) = &table.graphic else {
+        panic!("a table")
+    };
+    let structure = table.table_structure.clone().unwrap();
+    let columns = grid.grid.len();
+    let doc = hydrated(update);
+    {
+        let mut txn = doc.transact_mut();
+        let shapes = txn.get_map(SHAPES).unwrap();
+        let shape = shapes
+            .get(&txn, &table.id)
+            .unwrap()
+            .cast::<MapRef>()
+            .unwrap();
+        for key in [
+            "tableRowIds",
+            "tableColumnIds",
+            "tableRows",
+            "tableColumns",
+            "tableCells",
+            "tableBaseWidth",
+            "tableBaseHeight",
+        ] {
+            shape.remove(&mut txn, key);
+        }
+        let strings = |values: Vec<String>| {
+            Any::Array(values.into_iter().map(Any::from).collect::<Vec<_>>().into())
+        };
+        let keys: Vec<String> = table
+            .text_stories
+            .iter()
+            .map(|story| story.id.clone())
+            .collect();
+        if edited {
+            let public: Vec<String> = (0..keys.len())
+                .map(|index| {
+                    format!(
+                        "story:{}:table:{}:{}:g1",
+                        table.id,
+                        index / columns,
+                        index % columns
+                    )
+                })
+                .collect();
+            let legacy = serde_json::json!({
+                "generation": "g1",
+                "storyKeys": keys,
+                "grid": grid.grid,
+                "columns": structure.columns,
+                "copiedColumns": structure.copied_columns,
+                "rows": structure.rows.iter().map(|row| serde_json::json!({
+                    "sourceRow": row.source_row,
+                    "copied": row.copied,
+                    "copiedCells": vec![row.copied; columns],
+                    "height": row.height,
+                    "cells": structure.columns.iter().map(|column| [row.source_row, *column]).collect::<Vec<_>>(),
+                })).collect::<Vec<_>>(),
+            });
+            shape.insert(
+                &mut txn,
+                "graphicJson",
+                serde_json::to_string(table.graphic.as_ref().unwrap()).unwrap(),
+            );
+            shape.insert(&mut txn, "width", table.width as f64);
+            shape.insert(&mut txn, "height", table.height as f64);
+            shape.insert(&mut txn, "tableEdit:g1", "");
+            shape.insert(&mut txn, "tableGeneration", "g1");
+            shape.insert(&mut txn, "tableColumnCount", columns as f64);
+            shape.insert(&mut txn, "tableStoryKeys", strings(keys));
+            shape.insert(&mut txn, "tableStructureJson", legacy.to_string());
+            shape.insert(&mut txn, "textStories", strings(public));
+        } else {
+            shape.insert(&mut txn, "textStories", strings(keys));
+        }
+        txn.get_map(META)
+            .unwrap()
+            .insert(&mut txn, "schemaVersion", 2.7);
+    }
+    doc.transact()
+        .encode_state_as_update_v1(&StateVector::default())
+}
+
+fn table_texts(session: &DeckSession) -> Vec<String> {
+    session.snapshot().unwrap().slides[0]
+        .shapes
+        .iter()
+        .find(|shape| shape.table_structure.is_some())
+        .unwrap()
+        .text_stories
+        .iter()
+        .map(|story| story.plain_text())
+        .collect()
+}
+
+#[test]
+fn a_2_7_table_no_edit_touched_migrates_to_rows_and_columns_with_ids() {
+    let fresh = DeckSession::open(TABLE_FIXTURE, 815).unwrap();
+    let stored = as_2_7_table(
+        &fresh.encode_state_as_update_v1(),
+        &fresh.snapshot().unwrap(),
+        false,
+    );
+    assert_eq!(stamped_version(&stored), Some(2.7));
+    let migrated = DeckSession::open_from_update_with_source(&stored, TABLE_FIXTURE, 816).unwrap();
+    assert_eq!(
+        stamped_version(&migrated.encode_state_as_update_v1()),
+        Some(2.8)
+    );
+    assert_eq!(migrated.snapshot().unwrap(), fresh.snapshot().unwrap());
+    assert_eq!(migrated.save().unwrap(), fresh.save().unwrap());
+}
+
+#[test]
+fn a_2_7_table_an_edit_reshaped_keeps_its_cells_and_structure_and_edits_on() {
+    let fresh = DeckSession::open(TABLE_FIXTURE, 817).unwrap();
+    let snapshot = fresh.snapshot().unwrap();
+    let table = snapshot.slides[0]
+        .shapes
+        .iter()
+        .find(|shape| shape.table_structure.is_some())
+        .unwrap()
+        .clone();
+    let context = EditCtx::local("test");
+    fresh
+        .insert_table_row(
+            &context,
+            &snapshot.slides[0].id,
+            &table.id,
+            0,
+            pptx_edit::TableInsertPosition::After,
+            &["Added in 2.7".into()],
+        )
+        .unwrap();
+    let edited = fresh.snapshot().unwrap();
+    let stored = as_2_7_table(&fresh.encode_state_as_update_v1(), &edited, true);
+    let migrated = DeckSession::open_from_update_with_source(&stored, TABLE_FIXTURE, 818).unwrap();
+    assert_eq!(table_texts(&migrated), table_texts(&fresh));
+    let shape = migrated.snapshot().unwrap().slides[0]
+        .shapes
+        .iter()
+        .find(|shape| shape.id == table.id)
+        .unwrap()
+        .clone();
+    let structure = shape.table_structure.unwrap();
+    let before = edited.slides[0]
+        .shapes
+        .iter()
+        .find(|shape| shape.id == table.id)
+        .unwrap()
+        .table_structure
+        .clone()
+        .unwrap();
+    assert_eq!(
+        structure
+            .rows
+            .iter()
+            .map(|row| (row.source_row, row.copied))
+            .collect::<Vec<_>>(),
+        before
+            .rows
+            .iter()
+            .map(|row| (row.source_row, row.copied))
+            .collect::<Vec<_>>()
+    );
+    assert!(shape.text_stories[0].id.contains(":table:m0:m0"));
+    let slide_xml = |bytes: Vec<u8>| {
+        let parts: BTreeMap<String, Vec<u8>> = ooxml_opc::unzip_parts(&bytes)
+            .unwrap()
+            .into_iter()
+            .collect();
+        String::from_utf8(parts["ppt/slides/slide1.xml"].clone()).unwrap()
+    };
+    assert_eq!(
+        slide_xml(migrated.save().unwrap()),
+        slide_xml(fresh.save().unwrap())
+    );
+
+    let cell = shape.text_stories[0].id.clone();
+    migrated
+        .insert_text(&context, &cell, 0, "Still ", &TextStyle::default())
+        .unwrap();
+    migrated
+        .insert_table_row(
+            &context,
+            &snapshot.slides[0].id,
+            &table.id,
+            0,
+            pptx_edit::TableInsertPosition::Before,
+            &["After 2.8".into()],
+        )
+        .unwrap();
+    let texts = table_texts(&migrated);
+    assert!(texts[0].starts_with("After 2.8"));
+    let columns = texts.len() / (structure.rows.len() + 1);
+    assert!(texts[columns].starts_with("Still "));
+    let reopened = DeckSession::open(&migrated.save().unwrap(), 819).unwrap();
+    assert_eq!(table_texts(&reopened), texts);
+
+    let peer = DeckSession::open_from_update_with_source(&stored, TABLE_FIXTURE, 820).unwrap();
+    let other = DeckSession::open_from_update_with_source(&stored, TABLE_FIXTURE, 821).unwrap();
+    let a = peer.encode_state_as_update_v1();
+    let b = other.encode_state_as_update_v1();
+    peer.apply_update_v1(&b).unwrap();
+    other.apply_update_v1(&a).unwrap();
+    assert_eq!(peer.snapshot().unwrap(), other.snapshot().unwrap());
+    assert_eq!(table_texts(&peer), table_texts(&fresh));
 }

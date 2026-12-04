@@ -235,18 +235,17 @@ fn clearing_a_table_cell_space_leaves_an_empty_text_element() {
             source_index: 0,
             patch: Box::new(ShapePatch {
                 table_structure: Some(TableStructure {
-                    generation: "test".to_owned(),
                     story_keys: Vec::new(),
                     grid: vec![1000],
-                    columns: vec![0],
+                    columns: vec![Some(0)],
                     copied_columns: vec![false],
                     rows: vec![TableRowSource {
-                        source_row: 0,
-                        copied: false,
-                        copied_cells: vec![false],
+                        source_row: Some(0),
+                        copied: true,
                         height: 370840,
-                        cells: vec![[0, 0]],
+                        cells: vec![Default::default()],
                     }],
+                    properties: None,
                 }),
                 texts: vec![TextWrite {
                     target: TextTarget::TableCell { row: 0, cell: 0 },
@@ -337,7 +336,9 @@ fn an_added_and_a_removed_shape_keep_the_survivors_byte_identical() {
                     }],
                 }]),
                 picture: None,
+                table: None,
                 connector: false,
+                alt_text: Default::default(),
             })),
             ShapeWrite::Keep { source_index: 2 },
         ],

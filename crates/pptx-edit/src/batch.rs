@@ -26,6 +26,10 @@ use crate::target::{
     Deck, ParagraphView, Selection, ShapeTarget, StoryTarget, TextRange, TextTarget, keeps_fields,
 };
 use crate::{
+    AltTextDraft, PictureCropFractions, PictureMedia, TableAxis, TableBorderDraft, TableCellRange,
+    TableColumnWidth, TableDraft, TableEdit, TableInsertPosition, TableStyleOptions,
+};
+use crate::{
     ArrangeMode, ArrangeRelative, DeckSession, DeckSnapshot, EditCtx, EditError, EditResult,
     HyperlinkTarget, LineDraft, MAX_UPDATE_BYTES, ParagraphPropertiesPatch, RunLink, ShapeKind,
     ShapeRect, ShapeSnapshot, ShapeStroke, ShapeTransformEntry, StorySnapshot, TextStyle,
@@ -370,6 +374,97 @@ pub enum EditStep {
         target: SlideTarget,
         line: LineDraft,
     },
+    /// Crops a picture by fractions of its image at each edge, keeping the image in place.
+    CropPicture {
+        target: ShapeTarget,
+        crop: PictureCropFractions,
+    },
+    /// Puts a new image in a picture's frame, cropped around its center to fill it.
+    ReplacePicture {
+        target: ShapeTarget,
+        picture: PictureMedia,
+    },
+    /// Shows a picture's whole image again; `size` also gives it its own size.
+    ResetPicture {
+        target: ShapeTarget,
+        #[serde(default)]
+        size: bool,
+    },
+    /// Sets a shape's alternative text; absent fields stay and empty strings clear them.
+    SetAltText {
+        target: ShapeTarget,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        decorative: Option<bool>,
+    },
+    /// Adds a table on top of the slide; the receipt names it.
+    AddTable {
+        target: SlideTarget,
+        table: TableDraft,
+    },
+    /// Inserts a row before or after row `index`, copying its formatting.
+    InsertTableRow {
+        target: ShapeTarget,
+        index: u32,
+        position: TableInsertPosition,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        cells: Vec<String>,
+    },
+    DeleteTableRow {
+        target: ShapeTarget,
+        index: u32,
+    },
+    /// Inserts a column before or after column `index`, splitting its width by default.
+    InsertTableColumn {
+        target: ShapeTarget,
+        index: u32,
+        position: TableInsertPosition,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        cells: Vec<String>,
+        #[serde(default)]
+        width: TableColumnWidth,
+    },
+    DeleteTableColumn {
+        target: ShapeTarget,
+        index: u32,
+    },
+    /// A solid `#RRGGBB` fill on the range's cells; `None` removes their fill.
+    SetTableCellFill {
+        target: ShapeTarget,
+        range: TableCellRange,
+        #[serde(deserialize_with = "nullable")]
+        color: Option<String>,
+    },
+    SetTableCellBorders {
+        target: ShapeTarget,
+        range: TableCellRange,
+        border: TableBorderDraft,
+    },
+    /// Merges the range, grown to whole merges, moving its text into the first cell.
+    MergeTableCells {
+        target: ShapeTarget,
+        range: TableCellRange,
+    },
+    /// Splits the merged cell that covers `row`, `column` back into its cells.
+    SplitTableCell {
+        target: ShapeTarget,
+        row: u32,
+        column: u32,
+    },
+    /// Gives the rows or columns of `range`, or the whole table, the same size.
+    DistributeTable {
+        target: ShapeTarget,
+        axis: TableAxis,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<TableCellRange>,
+    },
+    SetTableStyleOptions {
+        target: ShapeTarget,
+        options: TableStyleOptions,
+    },
 }
 
 fn units(text: &str) -> usize {
@@ -383,6 +478,12 @@ impl EditStep {
             Self::InsertText { text, .. }
             | Self::ReplaceText { text, .. }
             | Self::SetSlideNotes { text, .. } => units(text),
+            Self::InsertTableRow { cells, .. } | Self::InsertTableColumn { cells, .. } => {
+                cells.iter().map(|text| units(text)).sum()
+            }
+            Self::AddTable { table, .. } => {
+                table.cells.iter().flatten().map(|text| units(text)).sum()
+            }
             _ => 0,
         }
     }
@@ -610,6 +711,7 @@ enum Property {
     Stroke,
     Adjust,
     Orientation,
+    AltText,
 }
 
 enum Effect {
@@ -662,6 +764,24 @@ enum Effect {
     Remove(Vec<String>),
     Reorder(Vec<String>, ZOrder),
     Line(LineDraft),
+    Crop(PictureCropFractions),
+    Picture(PictureMedia),
+    ResetPicture(bool),
+    AltText(AltTextDraft),
+    Table(TableDraft),
+    TableLine(
+        TableEdit,
+        u32,
+        TableInsertPosition,
+        Vec<String>,
+        TableColumnWidth,
+    ),
+    CellFill(TableCellRange, Option<String>),
+    CellBorders(TableCellRange, TableBorderDraft),
+    Merge(TableCellRange),
+    Split(u32, u32),
+    Distribute(TableAxis, Option<TableCellRange>),
+    TableStyle(TableStyleOptions),
 }
 
 impl Effect {
@@ -754,6 +874,33 @@ impl Planned {
             effect,
             location: Location::Target,
             shapes: Vec::new(),
+        }
+    }
+
+    /// A step over a whole shape, which conflicts with any other step on it.
+    fn whole_shape(index: u32, target: &ShapeTarget, effect: Option<Effect>) -> Self {
+        Self {
+            index,
+            target: EditTarget::Shape(target.clone()),
+            slide_id: target.slide_id.clone(),
+            shape_id: Some(target.shape_id.clone()),
+            story_id: None,
+            claims: Vec::new(),
+            paragraphs: Vec::new(),
+            exclusive: false,
+            property: None,
+            effect,
+            location: Location::Target,
+            shapes: vec![target.shape_id.clone()],
+        }
+    }
+
+    /// A step that formats a table's cells, which conflicts only with steps over the whole
+    /// table.
+    fn table_format(index: u32, target: &ShapeTarget, effect: Option<Effect>) -> Self {
+        Self {
+            shapes: Vec::new(),
+            ..Self::whole_shape(index, target, effect)
         }
     }
 
@@ -2003,7 +2150,269 @@ fn plan_step(
         | EditStep::RemoveShapes { .. }
         | EditStep::ReorderShapes { .. }
         | EditStep::AddLine { .. } => plan_structure(deck, index, step),
+        EditStep::CropPicture { .. }
+        | EditStep::ReplacePicture { .. }
+        | EditStep::ResetPicture { .. }
+        | EditStep::SetAltText { .. } => plan_picture(deck, index, step),
+        EditStep::AddTable { .. }
+        | EditStep::InsertTableRow { .. }
+        | EditStep::DeleteTableRow { .. }
+        | EditStep::InsertTableColumn { .. }
+        | EditStep::DeleteTableColumn { .. }
+        | EditStep::SetTableCellFill { .. }
+        | EditStep::SetTableCellBorders { .. }
+        | EditStep::MergeTableCells { .. }
+        | EditStep::SplitTableCell { .. }
+        | EditStep::DistributeTable { .. }
+        | EditStep::SetTableStyleOptions { .. } => plan_table(session, deck, index, step),
     }
+}
+
+fn plan_picture(deck: &Deck<'_>, index: u32, step: &EditStep) -> Result<Planned, EditFailure> {
+    let (target, effect, property) = match step {
+        EditStep::CropPicture { target, crop } => (target, Effect::Crop(*crop), Property::Rect),
+        EditStep::ReplacePicture { target, picture } => {
+            (target, Effect::Picture(picture.clone()), Property::Rect)
+        }
+        EditStep::ResetPicture { target, size } => {
+            (target, Effect::ResetPicture(*size), Property::Rect)
+        }
+        EditStep::SetAltText {
+            target,
+            title,
+            description,
+            decorative,
+        } => (
+            target,
+            Effect::AltText(AltTextDraft {
+                title: title.clone(),
+                description: description.clone(),
+                decorative: *decorative,
+            }),
+            Property::AltText,
+        ),
+        _ => unreachable!("only picture steps"),
+    };
+    let requested = EditTarget::Shape(target.clone());
+    let shape = slide_shape(deck, target, &requested)?;
+    match &effect {
+        Effect::AltText(draft) => {
+            for text in [&draft.title, &draft.description].into_iter().flatten() {
+                validate_xml_text(text).map_err(|error| invalid(error, &requested))?;
+            }
+        }
+        effect => {
+            if shape.kind != ShapeKind::Picture {
+                return Err(unsupported(
+                    format!("shape {} is not a picture", quoted(&shape.id)),
+                    &requested,
+                ));
+            }
+            if let Effect::Crop(crop) = effect {
+                crop.validate()
+                    .map_err(|error| invalid(error, &requested))?;
+            }
+            if let Effect::Picture(picture) = effect
+                && (picture.media_bytes.is_empty()
+                    || !pptx_parse::is_supported_image_content_type(&picture.content_type))
+            {
+                return Err(invalid(
+                    "a picture needs a PNG, JPEG, GIF, BMP, TIFF, WebP or SVG image",
+                    &requested,
+                ));
+            }
+        }
+    }
+    Ok(Planned::property(
+        index,
+        requested,
+        &target.slide_id,
+        Some(&shape.id),
+        property,
+        Some(effect),
+    ))
+}
+
+fn plan_table(
+    session: &DeckSession,
+    deck: &Deck<'_>,
+    index: u32,
+    step: &EditStep,
+) -> Result<Planned, EditFailure> {
+    if let EditStep::AddTable { target, table } = step {
+        let requested = EditTarget::Slide(target.clone());
+        deck.slide(&target.slide_id, &requested)?;
+        if table.rows == 0 || table.columns == 0 || table.rows > 75 || table.columns > 75 {
+            return Err(invalid(
+                "a new table has 1 to 75 rows and columns",
+                &requested,
+            ));
+        }
+        if let Some(rect) = table.rect {
+            validate_rect(rect).map_err(|error| invalid(error, &requested))?;
+        }
+        if table.cells.len() > table.rows as usize
+            || table
+                .cells
+                .iter()
+                .any(|row| row.len() > table.columns as usize)
+        {
+            return Err(invalid(
+                "cells must fit the table's rows and columns",
+                &requested,
+            ));
+        }
+        return Ok(Planned::structural(
+            index,
+            target,
+            Vec::new(),
+            Some(Effect::Table(table.clone())),
+        ));
+    }
+    let (target, effect) = match step {
+        EditStep::InsertTableRow {
+            target,
+            index,
+            position,
+            cells,
+        } => (
+            target,
+            Effect::TableLine(
+                TableEdit::InsertRow,
+                *index,
+                *position,
+                cells.clone(),
+                TableColumnWidth::Split,
+            ),
+        ),
+        EditStep::DeleteTableRow { target, index } => (
+            target,
+            Effect::TableLine(
+                TableEdit::DeleteRow,
+                *index,
+                TableInsertPosition::After,
+                Vec::new(),
+                TableColumnWidth::Split,
+            ),
+        ),
+        EditStep::InsertTableColumn {
+            target,
+            index,
+            position,
+            cells,
+            width,
+        } => (
+            target,
+            Effect::TableLine(
+                TableEdit::InsertColumn,
+                *index,
+                *position,
+                cells.clone(),
+                *width,
+            ),
+        ),
+        EditStep::DeleteTableColumn { target, index } => (
+            target,
+            Effect::TableLine(
+                TableEdit::DeleteColumn,
+                *index,
+                TableInsertPosition::After,
+                Vec::new(),
+                TableColumnWidth::Split,
+            ),
+        ),
+        EditStep::SetTableCellFill {
+            target,
+            range,
+            color,
+        } => (target, Effect::CellFill(*range, color.clone())),
+        EditStep::SetTableCellBorders {
+            target,
+            range,
+            border,
+        } => (target, Effect::CellBorders(*range, border.clone())),
+        EditStep::MergeTableCells { target, range } => (target, Effect::Merge(*range)),
+        EditStep::SplitTableCell {
+            target,
+            row,
+            column,
+        } => (target, Effect::Split(*row, *column)),
+        EditStep::DistributeTable {
+            target,
+            axis,
+            range,
+        } => (target, Effect::Distribute(*axis, *range)),
+        EditStep::SetTableStyleOptions { target, options } => {
+            (target, Effect::TableStyle(*options))
+        }
+        _ => unreachable!("only table steps"),
+    };
+    let requested = EditTarget::Shape(target.clone());
+    let shape = slide_shape(deck, target, &requested)?;
+    let Some(pptx_parse::GraphicFrameData::Table(table)) = shape
+        .graphic
+        .as_ref()
+        .filter(|_| shape.table_structure.is_some())
+    else {
+        return Err(unsupported(
+            format!("shape {} is not an editable table", quoted(&shape.id)),
+            &requested,
+        ));
+    };
+    let (rows, columns) = (table.rows.len() as u32, table.grid.len() as u32);
+    let in_range = |range: &TableCellRange| {
+        range.first_row.max(range.last_row) < rows
+            && range.first_column.max(range.last_column) < columns
+    };
+    match &effect {
+        Effect::TableLine(edit, line, position, cells, width) => session
+            .check_table_edit_with_width(
+                *edit,
+                &target.slide_id,
+                &target.shape_id,
+                *line,
+                *position,
+                cells,
+                *width,
+            )
+            .map_err(|error| invalid(error, &requested))?,
+        Effect::CellFill(range, color) => {
+            if !in_range(range) {
+                return Err(invalid("the cell range is outside the table", &requested));
+            }
+            shape_fill(color.as_deref()).map_err(|error| invalid(error, &requested))?;
+        }
+        Effect::CellBorders(range, border) => {
+            if !in_range(range) {
+                return Err(invalid("the cell range is outside the table", &requested));
+            }
+            if let Some(color) = &border.color {
+                crate::deck::color_value(color).map_err(|error| invalid(error, &requested))?;
+            }
+            if border
+                .width_pt
+                .is_some_and(|width| !width.is_finite() || !(0.0..=1_000.0).contains(&width))
+            {
+                return Err(invalid(
+                    "the border width is outside 0 to 1000 points",
+                    &requested,
+                ));
+            }
+        }
+        Effect::Merge(range) | Effect::Distribute(_, Some(range)) if !in_range(range) => {
+            return Err(invalid("the cell range is outside the table", &requested));
+        }
+        Effect::Split(row, column) if *row >= rows || *column >= columns => {
+            return Err(invalid("the cell is outside the table", &requested));
+        }
+        _ => {}
+    }
+    Ok(match effect {
+        Effect::TableLine(..) | Effect::Merge(_) | Effect::Split(..) => {
+            Planned::whole_shape(index, target, Some(effect))
+        }
+        effect => Planned::table_format(index, target, Some(effect)),
+    })
 }
 
 /// Runs the plan on `stage`: effects that keep offsets first, then text changes from the end
@@ -2093,6 +2502,55 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, V
             }
             Some(Effect::Line(line)) => {
                 return Ok(vec![stage.add_line(&context, slide, line)?.shape_id]);
+            }
+            Some(Effect::Crop(crop)) => {
+                stage.set_picture_crop(&context, slide, shape, crop)?;
+            }
+            Some(Effect::Picture(media)) => {
+                stage.replace_picture(&context, slide, shape, media)?;
+            }
+            Some(Effect::ResetPicture(size)) => {
+                stage.reset_picture(&context, slide, shape, *size)?;
+            }
+            Some(Effect::AltText(draft)) => {
+                stage.set_shape_alt_text(&context, slide, shape, draft)?;
+            }
+            Some(Effect::Table(draft)) => {
+                return Ok(vec![stage.add_table(&context, slide, draft)?.shape_id]);
+            }
+            Some(Effect::TableLine(edit, line, position, cells, width)) => {
+                match edit {
+                    TableEdit::InsertRow => {
+                        stage.insert_table_row(&context, slide, shape, *line, *position, cells)?
+                    }
+                    TableEdit::DeleteRow => {
+                        stage.delete_table_row(&context, slide, shape, *line)?
+                    }
+                    TableEdit::InsertColumn => stage.insert_table_column_with_width(
+                        &context, slide, shape, *line, *position, cells, *width,
+                    )?,
+                    TableEdit::DeleteColumn => {
+                        stage.delete_table_column(&context, slide, shape, *line)?
+                    }
+                };
+            }
+            Some(Effect::CellFill(range, color)) => {
+                stage.set_table_cell_fill(&context, slide, shape, *range, color.as_deref())?;
+            }
+            Some(Effect::CellBorders(range, border)) => {
+                stage.set_table_cell_borders(&context, slide, shape, *range, border)?;
+            }
+            Some(Effect::Merge(range)) => {
+                stage.merge_table_cells(&context, slide, shape, *range)?;
+            }
+            Some(Effect::Split(row, column)) => {
+                stage.split_table_cell(&context, slide, shape, *row, *column)?;
+            }
+            Some(Effect::Distribute(axis, range)) => {
+                stage.distribute_table(&context, slide, shape, *axis, *range)?;
+            }
+            Some(Effect::TableStyle(options)) => {
+                stage.set_table_style_options(&context, slide, shape, options)?;
             }
         }
         Ok(Vec::new())

@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use base64::Engine as _;
 use ooxml_drawingml::{ColorValue, ShapeFill};
 use pptx_parse::{
-    BackgroundWrite, Bullet, CommentAuthorWrite, CommentFlavor, CommentSlide, CommentWrite,
-    CommentsWrite, DeckWrite, GroupAdd, InheritedTransform, LinkWrite, NotesWrite, ParagraphWrite,
-    PictureAdd, PptxPackage, RunProperties, RunWrite, ShapeAdd, ShapeNode, ShapePatch, ShapeWrite,
-    SlideWrite, TextAutofit, TextTarget, TextWrite,
+    AltTextWrite, BackgroundWrite, Bullet, CommentAuthorWrite, CommentFlavor, CommentSlide,
+    CommentWrite, CommentsWrite, DeckWrite, GroupAdd, InheritedTransform, LinkWrite, NotesWrite,
+    ParagraphWrite, PictureAdd, PictureCrop, PptxPackage, RunProperties, RunWrite, ShapeAdd,
+    ShapeNode, ShapePatch, ShapeWrite, SlideWrite, TableAdd, TextAutofit, TextTarget, TextWrite,
 };
 use yrs::Transact;
 
@@ -924,6 +924,22 @@ fn shape_patch(
         patch.adjust_values = Some(shape.adjust_values.clone());
     }
     patch.table_structure = shape.table_structure.clone();
+    if shape.kind == ShapeKind::Picture {
+        if shape.crop != base.crop {
+            patch.picture_crop = Some(shape.crop.clone().unwrap_or_default());
+        }
+        if shape.pending_media != base.pending_media
+            && let Some(pending) = &shape.pending_media
+        {
+            patch.picture = Some(picture_add(pending, PictureCrop::default())?);
+        }
+    }
+    if shape.alt_text_edited
+        && (&shape.title, &shape.description, shape.decorative)
+            != (&base.title, &base.description, base.decorative)
+    {
+        patch.alt_text = Some(alt_text(shape));
+    }
     let baseline_stories: HashMap<&str, &StorySnapshot> = base
         .text_stories
         .iter()
@@ -932,11 +948,8 @@ fn shape_patch(
     for (index, story) in shape.text_stories.iter().enumerate() {
         let mapped_base = shape.table_structure.as_ref().and_then(|structure| {
             let columns = structure.grid.len();
-            let &[row, cell] = structure
-                .rows
-                .get(index / columns)?
-                .cells
-                .get(index % columns)?;
+            let row = structure.rows.get(index / columns)?.source_row?;
+            let cell = (*structure.columns.get(index % columns)?)?;
             let old = baseline_stories
                 .get(format!("story:{}:table:{row}:{cell}", base.id).as_str())
                 .copied()?;
@@ -958,7 +971,13 @@ fn shape_patch(
         if base_story == Some(story) && story_ea_fonts.is_none() {
             continue;
         }
-        let target = text_target(&story.id, &shape.id)?;
+        let target = match &shape.table_structure {
+            Some(structure) => TextTarget::TableCell {
+                row: index / structure.grid.len().max(1),
+                cell: index % structure.grid.len().max(1),
+            },
+            None => text_target(&story.id, &shape.id)?,
+        };
         let owned_autofit = node_autofit(source);
         let inherited_autofit = inherited_autofit(shape, context);
         let autofit = autofit
@@ -1202,6 +1221,12 @@ fn shape_add(
     if shape.kind == ShapeKind::Picture {
         return picture_shape_add(shape);
     }
+    if shape.kind == ShapeKind::GraphicFrame
+        && let (Some(structure), Some(pptx_parse::GraphicFrameData::Table(table))) =
+            (&shape.table_structure, &shape.graphic)
+    {
+        return table_shape_add(shape, structure, table, east_asian_fonts, context);
+    }
     if shape.kind != ShapeKind::Shape {
         return Err(EditError::Write(format!(
             "shape {} cannot be written as a new shape",
@@ -1261,7 +1286,78 @@ fn shape_add(
         inset_bottom: shape.text_insets.and_then(|insets| insets.bottom),
         paragraphs,
         picture: None,
+        table: None,
         connector: crate::arrange::is_line_geometry(&shape.geometry),
+        alt_text: alt_text(shape),
+    })
+}
+
+fn alt_text(shape: &ShapeSnapshot) -> AltTextWrite {
+    AltTextWrite {
+        title: shape.title.clone(),
+        description: shape.description.clone(),
+        decorative: shape.decorative,
+    }
+}
+
+fn picture_add(pending: &crate::PendingMedia, crop: PictureCrop) -> EditResult<PictureAdd> {
+    Ok(PictureAdd {
+        media_bytes: base64::engine::general_purpose::STANDARD
+            .decode(&pending.base64)
+            .map_err(|error| EditError::Write(format!("invalid pending image data: {error}")))?,
+        content_type: pending.content_type.clone(),
+        crop,
+    })
+}
+
+fn table_shape_add(
+    shape: &ShapeSnapshot,
+    structure: &pptx_parse::TableStructure,
+    table: &pptx_parse::Table,
+    east_asian_fonts: &EastAsianFonts,
+    context: &SlideContext<'_>,
+) -> EditResult<ShapeAdd> {
+    let cells = shape
+        .text_stories
+        .iter()
+        .map(|story| {
+            paragraph_writes(
+                story,
+                None,
+                east_asian_fonts.get(&story.id).map(Vec::as_slice),
+                context.slide_indices,
+            )
+        })
+        .collect::<EditResult<Vec<_>>>()?;
+    Ok(ShapeAdd {
+        name: shape.name.clone(),
+        geometry: "rect".to_owned(),
+        text_box: false,
+        x: shape.x,
+        y: shape.y,
+        width: shape.width,
+        height: shape.height,
+        rotation_deg: 0.0,
+        flip_h: false,
+        flip_v: false,
+        adjust_values: BTreeMap::new(),
+        fill: None,
+        outline: None,
+        placeholder: None,
+        autofit: None,
+        inset_left: None,
+        inset_top: None,
+        inset_right: None,
+        inset_bottom: None,
+        paragraphs: None,
+        picture: None,
+        table: Some(TableAdd {
+            structure: structure.clone(),
+            properties: table.properties.clone(),
+            cells,
+        }),
+        connector: false,
+        alt_text: alt_text(shape),
     })
 }
 
@@ -1272,9 +1368,7 @@ fn picture_shape_add(shape: &ShapeSnapshot) -> EditResult<ShapeAdd> {
             shape.id
         ))
     })?;
-    let media_bytes = base64::engine::general_purpose::STANDARD
-        .decode(&pending.base64)
-        .map_err(|error| EditError::Write(format!("invalid pending image data: {error}")))?;
+    let picture = picture_add(pending, shape.crop.clone().unwrap_or_default())?;
     Ok(ShapeAdd {
         name: shape.name.clone(),
         geometry: "rect".to_owned(),
@@ -1296,10 +1390,9 @@ fn picture_shape_add(shape: &ShapeSnapshot) -> EditResult<ShapeAdd> {
         inset_right: None,
         inset_bottom: None,
         paragraphs: None,
-        picture: Some(PictureAdd {
-            media_bytes,
-            content_type: pending.content_type.clone(),
-        }),
+        picture: Some(picture),
+        table: None,
         connector: false,
+        alt_text: alt_text(shape),
     })
 }

@@ -152,7 +152,13 @@ impl DeckSession {
                 _ => None,
             },
         };
-        let cell = cell_formatting(package, parents.master, node, &shape.snapshot, story_id);
+        let source_cell = match crate::deck::shape_ref(&txn, shape_id) {
+            Ok(map) if crate::table::is_live(&map, &txn) => {
+                crate::table::live_source_cell(&map, &txn, story_id)
+            }
+            _ => crate::table::source_cell(&shape.snapshot, story_id),
+        };
+        let cell = cell_formatting(package, parents.master, node, source_cell);
         if let Some((text, inherited)) = &cell {
             cascade = ParagraphCascade {
                 primary: Some(text),
@@ -194,7 +200,12 @@ pub(crate) fn inherited_strikes(
     let node = parents
         .slide
         .and_then(|slide| find_source_node(&slide.shapes, shape.source_id));
-    let cell = cell_formatting(package, parents.master, node, shape, &story.id);
+    let cell = cell_formatting(
+        package,
+        parents.master,
+        node,
+        crate::table::source_cell(shape, &story.id),
+    );
     let cascade = if let Some((text, inherited)) = &cell {
         ParagraphCascade {
             primary: Some(text),
@@ -348,8 +359,7 @@ pub(crate) fn cell_formatting<'a>(
     package: &'a PptxPackage,
     master: Option<&SlideMaster>,
     node: Option<&'a ShapeNode>,
-    shape: &crate::ShapeSnapshot,
-    story_id: &str,
+    source_cell: Option<[usize; 2]>,
 ) -> Option<(&'a TextBody, TextBody)> {
     let ShapeNode::GraphicFrame(frame) = node? else {
         return None;
@@ -357,7 +367,7 @@ pub(crate) fn cell_formatting<'a>(
     let GraphicFrameData::Table(table) = &frame.data else {
         return None;
     };
-    let [row, column] = crate::table::source_cell(shape, story_id)?;
+    let [row, column] = source_cell?;
     let cell = table.rows.get(row)?.cells.get(column)?;
     let style = table
         .properties
