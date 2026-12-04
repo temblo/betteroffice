@@ -402,6 +402,20 @@ export interface PresetShapeDraft {
   geometry: string;
   rect: ShapeRect;
   fill?: string | null;
+  /** Text the shape holds, centred. */
+  text?: ShapeText;
+}
+
+/** Text for a new shape: its paragraphs separated by `\n`, every run in `style`. */
+export interface ShapeText {
+  text: string;
+  style?: TextStyle;
+}
+
+/** Puts a slide's placeholder shape on the layout's placeholder shape `layoutShapeId`. */
+export interface PlaceholderMapping {
+  shapeId: string;
+  layoutShapeId: number;
 }
 
 export interface PictureDraft {

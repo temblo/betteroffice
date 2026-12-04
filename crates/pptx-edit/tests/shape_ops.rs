@@ -31,6 +31,7 @@ fn shape_operations_round_trip_through_history_and_updates() {
                     height: 1_400_000,
                 },
                 fill: Some("#D9EAF7".to_owned()),
+                text: None,
             },
         )
         .unwrap();
@@ -157,6 +158,7 @@ fn add_shape_rejects_unknown_geometry_and_invalid_colors() {
             height: 1_000_000,
         },
         fill: None,
+        text: None,
     };
     assert!(session.add_shape(&context, &slide_id, &draft).is_err());
 
@@ -189,6 +191,7 @@ fn adjustable_presets_expose_engine_defaults() {
                     height: 1_000_000,
                 },
                 fill: None,
+                text: None,
             },
         )
         .unwrap();
@@ -221,6 +224,7 @@ fn set_shape_adjust_rejects_unknown_names_and_oversized_maps() {
                     height: 1_000_000,
                 },
                 fill: None,
+                text: None,
             },
         )
         .unwrap();
@@ -371,6 +375,7 @@ fn a_deck_without_any_text_opens_and_accepts_edits() {
                     height: 400_000,
                 },
                 fill: None,
+                text: None,
             },
         )
         .unwrap();
@@ -473,6 +478,7 @@ fn layered_presets_can_be_inserted() {
                         height: 952_500,
                     },
                     fill: Some("#DCE9F7".to_owned()),
+                    text: None,
                 },
             )
             .unwrap();

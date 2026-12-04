@@ -2021,6 +2021,7 @@ impl PyPresentation {
             geometry,
             rect: rect(x, y, width, height),
             fill,
+            text: None,
         };
         let receipt = self.committed(self.presentation.add_shape(
             &self.edit_ctx(),

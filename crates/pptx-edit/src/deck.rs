@@ -530,6 +530,42 @@ impl DeckSession {
         layout_part_path: &str,
         mapping: &[(String, u32)],
     ) -> EditResult<()> {
+        let Some((slide, layout_changed, changes)) =
+            self.slide_layout_changes(slide_id, layout_part_path, mapping)?
+        else {
+            return Ok(());
+        };
+        let mut txn = self.transact_for(context);
+        if layout_changed {
+            slide.insert(&mut txn, "layoutPartPath", layout_part_path);
+        }
+        for (shape, json) in changes {
+            shape.insert(&mut txn, "placeholderJson", json);
+        }
+        Ok(())
+    }
+
+    /// Checks a layout change as [`Self::set_slide_layout`] does, without writing it.
+    pub(crate) fn check_slide_layout(
+        &self,
+        slide_id: &str,
+        layout_part_path: &str,
+        mapping: &[(String, u32)],
+    ) -> EditResult<bool> {
+        Ok(self
+            .slide_layout_changes(slide_id, layout_part_path, mapping)?
+            .is_some())
+    }
+
+    /// The slide, whether its layout changes, and the placeholders it remaps; `None` when the
+    /// change changes nothing.
+    #[allow(clippy::type_complexity)]
+    fn slide_layout_changes(
+        &self,
+        slide_id: &str,
+        layout_part_path: &str,
+        mapping: &[(String, u32)],
+    ) -> EditResult<Option<(MapRef, bool, Vec<(MapRef, String)>)>> {
         let target = self
             .package
             .layouts
@@ -542,7 +578,7 @@ impl DeckSession {
         let slide = slide_ref(&txn, slide_id)?;
         let current_path = map_string(&slide, &txn, "layoutPartPath");
         if current_path.as_deref() == Some(layout_part_path) && mapping.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let current = self
             .package
@@ -595,18 +631,17 @@ impl DeckSession {
             }
         }
         let layout_changed = current_path.as_deref() != Some(layout_part_path);
-        drop(txn);
         if !layout_changed && changes.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
-        let mut txn = self.transact_for(context);
-        if layout_changed {
-            slide.insert(&mut txn, "layoutPartPath", layout_part_path);
-        }
-        for (shape, json) in changes {
-            shape.insert(&mut txn, "placeholderJson", json);
-        }
-        Ok(())
+        Ok(Some((slide, layout_changed, changes)))
+    }
+
+    /// The ids of a slide's top-level shapes, back to front.
+    pub(crate) fn slide_shape_ids(&self, slide_id: &str) -> EditResult<Vec<String>> {
+        let txn = self.doc.transact();
+        let slide = slide_ref(&txn, slide_id)?;
+        live_shape_order(&slide_shape_order(&slide, &txn)?, &txn)
     }
 
     pub fn duplicate_slide(
@@ -918,6 +953,7 @@ impl DeckSession {
         })
     }
 
+    /// Adds a preset shape on top of the slide, with its text centred when it has some.
     pub fn add_shape(
         &self,
         context: &EditCtx,
@@ -926,20 +962,34 @@ impl DeckSession {
     ) -> EditResult<ShapeReceipt> {
         validate_rect(draft.rect)?;
         crate::model::validate_xml_text(&draft.name)?;
-        let aspect_ratio = draft.rect.width as f64 / draft.rect.height as f64;
-        if preset_geometry_to_path(&draft.geometry, &Default::default(), aspect_ratio).is_none()
-            && ooxml_drawingml::preset_geometry_layers(
-                &draft.geometry,
-                &Default::default(),
-                aspect_ratio,
-            )
-            .is_none()
-        {
-            return Err(EditError::InvalidGeometry(format!(
-                "unsupported preset geometry {}",
-                draft.geometry
-            )));
+        validate_preset_geometry(&draft.geometry, draft.rect)?;
+        let text = draft
+            .text
+            .as_ref()
+            .filter(|text| !text.text.is_empty())
+            .map(|text| text_paragraphs(&text.text, &text.style, Some("ctr")))
+            .transpose()?;
+        match text {
+            Some(paragraphs) => self.with_undo_capture(|| {
+                let receipt = self.add_preset_shape(context, slide_id, draft, true)?;
+                self.set_story_paragraphs(
+                    context,
+                    &format!("story:{}:0", receipt.shape_id),
+                    &paragraphs,
+                )?;
+                Ok(receipt)
+            }),
+            None => self.add_preset_shape(context, slide_id, draft, false),
         }
+    }
+
+    fn add_preset_shape(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        draft: &PresetShapeDraft,
+        with_text: bool,
+    ) -> EditResult<ShapeReceipt> {
         let fill = shape_fill(draft.fill.as_deref())?;
         let adjust_values = preset_geometry_default_adjustments(&draft.geometry)
             .into_iter()
@@ -948,15 +998,31 @@ impl DeckSession {
             .map_err(|error| EditError::Json(error.to_string()))?;
         let fill_json =
             serde_json::to_string(&fill).map_err(|error| EditError::Json(error.to_string()))?;
-        let (order, index, shapes) = {
+        let (order, index, shapes, stories) = {
             let txn = self.doc.transact();
             let slide = slide_ref(&txn, slide_id)?;
             let order = slide_shape_order(&slide, &txn)?;
             let index = order.len(&txn);
-            (order, index, required_map(&txn, SHAPES)?)
+            (
+                order,
+                index,
+                required_map(&txn, SHAPES)?,
+                required_map(&txn, STORIES)?,
+            )
         };
         let shape_id = self.next_id("shape");
+        let story = with_text.then(|| (format!("story:{shape_id}:0"), self.next_id("para")));
         let mut txn = self.transact_for(context);
+        if let Some((story_id, paragraph_id)) = &story {
+            seed_plain_story(
+                &stories,
+                &mut txn,
+                story_id,
+                paragraph_id,
+                "",
+                &crate::TextStyle::default(),
+            );
+        }
         let shape = shapes.insert(&mut txn, shape_id.as_str(), MapPrelim::default());
         shape.insert(&mut txn, "id", shape_id.as_str());
         shape.insert(&mut txn, "sourceId", 0_f64);
@@ -972,7 +1038,8 @@ impl DeckSession {
         shape.insert(&mut txn, "geometry", draft.geometry.as_str());
         shape.insert(&mut txn, "adjustValuesJson", adjust_values_json);
         shape.insert(&mut txn, "fillJson", fill_json);
-        shape.insert(&mut txn, "textStories", string_array(&[]));
+        let story_ids: Vec<String> = story.into_iter().map(|(id, _)| id).collect();
+        shape.insert(&mut txn, "textStories", string_array(&story_ids));
         shape.insert(&mut txn, "children", string_array(&[]));
         order.push_back(&mut txn, shape_id.as_str());
         Ok(ShapeReceipt {
@@ -1012,7 +1079,8 @@ impl DeckSession {
     ) -> EditResult<ShapeReceipt> {
         validate_rect(draft.rect)?;
         crate::model::validate_xml_text(&draft.name)?;
-        let content_type = crate::picture::validate_picture(&draft.content_type, &draft.media_bytes)?;
+        let content_type =
+            crate::picture::validate_picture(&draft.content_type, &draft.media_bytes)?;
         let (order, index, shapes) = {
             let txn = self.doc.transact();
             let slide = slide_ref(&txn, slide_id)?;
@@ -2163,14 +2231,11 @@ fn migrate_tables(doc: &Doc) -> EditResult<()> {
             let Some(shape) = shapes
                 .get(&txn, &id)
                 .and_then(|value| value.cast::<MapRef>().ok())
-                .filter(|shape| {
-                    map_string(shape, &txn, "kind").as_deref() == Some("graphicFrame")
-                })
+                .filter(|shape| map_string(shape, &txn, "kind").as_deref() == Some("graphicFrame"))
             else {
                 continue;
             };
-            let Some(migration) =
-                crate::table::plan_positional_migration(&shape, &txn, &stories)?
+            let Some(migration) = crate::table::plan_positional_migration(&shape, &txn, &stories)?
             else {
                 continue;
             };
@@ -3910,6 +3975,70 @@ fn required_u32<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> EditResult<u32>
     })
 }
 
+/// Refuses a preset geometry the engine cannot draw.
+pub(crate) fn validate_preset_geometry(geometry: &str, rect: ShapeRect) -> EditResult<()> {
+    let aspect_ratio = rect.width as f64 / rect.height.max(1) as f64;
+    if preset_geometry_to_path(geometry, &Default::default(), aspect_ratio).is_none()
+        && ooxml_drawingml::preset_geometry_layers(geometry, &Default::default(), aspect_ratio)
+            .is_none()
+    {
+        return Err(EditError::InvalidGeometry(format!(
+            "unsupported preset geometry {geometry}"
+        )));
+    }
+    Ok(())
+}
+
+/// The paragraphs of `text`, split at `\n`, each run in `style`, checked as
+/// [`DeckSession::set_story_paragraphs`] checks them.
+pub(crate) fn text_paragraphs(
+    text: &str,
+    style: &crate::TextStyle,
+    alignment: Option<&str>,
+) -> EditResult<Vec<crate::TextParagraphDraft>> {
+    crate::model::validate_xml_text(text)?;
+    if text.contains('\r') {
+        return Err(EditError::InvalidText(
+            "separate paragraphs with line feeds".into(),
+        ));
+    }
+    if text.encode_utf16().count() > 16_000 {
+        return Err(EditError::InvalidText(
+            "text exceeds the 16000-character limit".into(),
+        ));
+    }
+    crate::story::validate_style_values(
+        style.font_family.as_deref(),
+        style.underline.as_deref(),
+        style.strike.as_deref(),
+        style.color.as_deref(),
+        style.font_size_pt,
+        style.spacing_pt,
+        style.baseline_pct,
+        style.kern_pt,
+    )?;
+    crate::story::validate_hex_color(style.highlight.as_deref())?;
+    let paragraphs: Vec<_> = text
+        .split('\n')
+        .map(|line| crate::TextParagraphDraft {
+            alignment: alignment.map(str::to_owned),
+            bullet: None,
+            runs: if line.is_empty() {
+                Vec::new()
+            } else {
+                vec![crate::TextRunDraft {
+                    text: line.to_owned(),
+                    style: style.clone(),
+                }]
+            },
+        })
+        .collect();
+    if paragraphs.len() > 100 {
+        return Err(EditError::InvalidText("supply 1 to 100 paragraphs".into()));
+    }
+    Ok(paragraphs)
+}
+
 pub(crate) fn validate_rect(rect: ShapeRect) -> EditResult<()> {
     validate_coordinate(rect.x)?;
     validate_coordinate(rect.y)?;
@@ -4388,6 +4517,7 @@ mod tests {
             geometry: "rect".into(),
             rect,
             fill: None,
+            text: None,
         };
         let picture = PictureDraft {
             name: "Picture".into(),
@@ -4866,6 +4996,7 @@ mod tests {
                     geometry: "rect".into(),
                     rect,
                     fill: None,
+                    text: None,
                 },
             )
         });

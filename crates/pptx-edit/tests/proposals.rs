@@ -71,6 +71,7 @@ fn formatting_geometry_and_notes_preview_and_survive_save() {
                 geometry: "roundRect".into(),
                 rect,
                 fill: None,
+                text: None,
             },
         )
         .unwrap();
@@ -1231,6 +1232,7 @@ fn created_shape_refs_do_not_capture_unrelated_live_shapes() {
                     height: 100000,
                 },
                 fill: None,
+                text: None,
             },
         )
         .unwrap();

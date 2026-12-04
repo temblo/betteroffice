@@ -376,6 +376,18 @@ const rows: Row<Pptx>[] = [
   },
   { method: 'PptxDocument.validateEditsJson', call: ({ doc }) => doc.validateEditsJson(editRequest(doc)) },
   { method: 'PptxDocument.applyEditsJson', mutates: true, call: ({ doc }) => doc.applyEditsJson(editRequest(doc)) },
+  {
+    method: 'PptxDocument.applyEditsJson',
+    name: 'PptxDocument.applyEditsJson slide and shape steps',
+    mutates: true,
+    call: ({ doc }) => doc.applyEditsJson(json({ expectVersion: doc.documentVersion(), steps: [
+      { op: 'insertSlide', index: 0 },
+      { op: 'duplicateSlide', target: { slideId: slideId(doc, 1) } },
+      { op: 'addTextBox', target: { slideId: slideId(doc, 0) }, rect: RECT, text: 'One\nTwo', style: { bold: true } },
+      { op: 'addShape', target: { slideId: slideId(doc, 0) }, geometry: 'ellipse', rect: RECT, fill: '#4472C4', text: 'Hi' },
+      { op: 'addPicture', target: { slideId: slideId(doc, 0) }, rect: RECT, picture: { contentType: 'image/png', mediaBase64: PNG_BASE64 } },
+    ] })),
+  },
   { method: 'PptxDocument.insertTableRowJson', mutates: true, call: ({ doc }) => doc.insertTableRowJson(table(doc, { index: 0, position: 'after', cells: ['E', 'F'] })) },
   { method: 'PptxDocument.deleteTableRowJson', mutates: true, call: ({ doc }) => doc.deleteTableRowJson(table(doc, { index: 1 })) },
   {

@@ -12456,6 +12456,7 @@ mod tests {
                         height: 952_500,
                     },
                     fill: None,
+                    text: None,
                 },
             )
             .unwrap();
@@ -12524,6 +12525,7 @@ mod tests {
                         height: 952_500,
                     },
                     fill: None,
+                    text: None,
                 },
             )
             .unwrap();

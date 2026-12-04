@@ -631,6 +631,26 @@ pub struct PresetShapeDraft {
     pub geometry: String,
     pub rect: ShapeRect,
     pub fill: Option<String>,
+    /// Text the shape holds, centred.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<ShapeText>,
+}
+
+/// Text for a new shape: its paragraphs separated by `\n`, every run in `style`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ShapeText {
+    pub text: String,
+    #[serde(default)]
+    pub style: TextStyle,
+}
+
+/// Puts a slide's placeholder shape on the layout's placeholder shape `layout_shape_id`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlaceholderMapping {
+    pub shape_id: String,
+    pub layout_shape_id: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

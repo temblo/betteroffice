@@ -365,7 +365,7 @@ impl WireOp {
                 &["name", "rect", "text", "style", "autofit", "textInsets"],
             )?,
             "addShape" if self.args.len() >= 2 => {
-                fields(&self.args[1], &["name", "geometry", "rect", "fill"])?
+                fields(&self.args[1], &["name", "geometry", "rect", "fill", "text"])?
             }
             "setShapeRect" if self.args.len() >= 3 => {
                 fields(&self.args[2], &["x", "y", "width", "height"])?
@@ -1150,6 +1150,57 @@ mod tests {
         }
         assert_eq!(worker.save().unwrap(), peer.save().unwrap());
         history_paths(&worker, &peer, "pictures and tables");
+    }
+
+    #[test]
+    fn slide_and_shape_steps_replay_identically_on_a_peer() {
+        let (worker, peer) = pair();
+        let slide = worker.snapshot().unwrap().slides[0].id.clone();
+        let rect = json!({"x":100,"y":200,"width":400000,"height":200000});
+        let pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ioAAAAASUVORK5CYII=";
+        let batch = |worker: &DeckSession, steps: Value| json!({"method":"applyEdits","args":[{"expectVersion":worker.version(),"steps":steps}]});
+        let reply = apply_pair(
+            &worker,
+            &peer,
+            &batch(
+                &worker,
+                json!([
+                    {"op":"insertSlide","index":0},
+                    {"op":"duplicateSlide","target":{"slideId":slide}},
+                ]),
+            ),
+        );
+        assert_eq!(reply["outcome"]["result"]["ok"], true, "{reply}");
+        let inserted = reply["outcome"]["result"]["receipts"][0]["slideIds"][0]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for steps in [
+            json!([
+                {"op":"addTextBox","target":{"slideId":slide},"rect":rect,"text":"One\nTwo","style":{"bold":true}},
+                {"op":"addShape","target":{"slideId":slide},"geometry":"ellipse","rect":rect,"fill":"#4472C4","stroke":{"widthPt":2},"text":"Hi"},
+                {"op":"addPicture","target":{"slideId":slide},"rect":rect,"picture":{"contentType":"image/png","mediaBase64":pixel}},
+                {"op":"moveSlide","target":{"slideId":inserted},"index":2},
+            ]),
+            json!([{"op":"deleteSlide","target":{"slideId":inserted}}]),
+        ] {
+            let reply = apply_pair(&worker, &peer, &batch(&worker, steps.clone()));
+            assert_eq!(reply["outcome"]["result"]["ok"], true, "{steps}: {reply}");
+            assert_eq!(
+                worker.snapshot().unwrap(),
+                peer.snapshot().unwrap(),
+                "{steps}"
+            );
+        }
+        let reply = apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"addShape","args":[slide,{"name":"Badge","geometry":"rect","rect":rect,"fill":null,"text":{"text":"Badge","style":{"italic":true}}}]}),
+        );
+        assert_eq!(reply["consumed"], true, "{reply}");
+        assert_eq!(worker.snapshot().unwrap(), peer.snapshot().unwrap());
+        assert_eq!(worker.save().unwrap(), peer.save().unwrap());
+        history_paths(&worker, &peer, "slide and shape steps");
     }
 
     #[test]

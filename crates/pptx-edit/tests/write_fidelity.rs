@@ -1705,6 +1705,7 @@ fn added_text_boxes_save_their_identity_without_changing_existing_shapes() {
                     geometry: "rect".to_owned(),
                     rect,
                     fill: None,
+                    text: None,
                 },
             )
             .unwrap();
@@ -2752,6 +2753,7 @@ fn an_exhausted_shape_id_space_errors_instead_of_panicking() {
                     height: 1_000_000,
                 },
                 fill: None,
+                text: None,
             },
         )
         .unwrap();
@@ -2803,6 +2805,7 @@ fn an_exhausted_shape_id_space_still_saves_edits_that_allocate_nothing() {
                     height: 1_000_000,
                 },
                 fill: None,
+                text: None,
             },
         )
         .unwrap();

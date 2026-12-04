@@ -22,19 +22,20 @@ use crate::model::validate_xml_text;
 use crate::proposals::inherited_style;
 use crate::staging::Adoption;
 use crate::story::{validate_alignment, validate_style_values};
+use crate::table::TableCheck;
 use crate::target::{
     Deck, ParagraphView, Selection, ShapeTarget, StoryTarget, TextRange, TextTarget, keeps_fields,
 };
-use crate::table::TableCheck;
 use crate::{
     AltTextDraft, PictureCropFractions, PictureMedia, TableAxis, TableBorderDraft, TableCellRange,
     TableColumnWidth, TableDraft, TableEdit, TableInsertPosition, TableStyleOptions,
 };
 use crate::{
     ArrangeMode, ArrangeRelative, DeckSession, DeckSnapshot, EditCtx, EditError, EditResult,
-    HyperlinkTarget, LineDraft, MAX_UPDATE_BYTES, ParagraphPropertiesPatch, RunLink, ShapeKind,
-    ShapeRect, ShapeSnapshot, ShapeStroke, ShapeTransformEntry, StorySnapshot, TextStyle,
-    TextStylePatch, ZOrder,
+    HyperlinkTarget, LineDraft, MAX_UPDATE_BYTES, ParagraphPropertiesPatch, PictureDraft,
+    PlaceholderMapping, PresetShapeDraft, RunLink, ShapeDraft, ShapeKind, ShapeRect, ShapeSnapshot,
+    ShapeStroke, ShapeText, ShapeTransformEntry, StorySnapshot, TextAutofitMode,
+    TextParagraphDraft, TextStyle, TextStylePatch, ZOrder,
 };
 
 const MAX_STEPS: usize = 128;
@@ -466,6 +467,78 @@ pub enum EditStep {
         target: ShapeTarget,
         options: TableStyleOptions,
     },
+    /// Inserts a slide after slide `after`, at `index`, or at the end, on `layoutPartPath` with
+    /// that layout's text placeholders; the receipt names the slide and its placeholders. Slide
+    /// steps run in request order, each on the deck the earlier ones left.
+    InsertSlide {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layout_part_path: Option<String>,
+    },
+    /// Copies a slide to `index`, or right after it; the receipt names the copy and its shapes.
+    DuplicateSlide {
+        target: SlideTarget,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<u32>,
+    },
+    /// Deletes a slide; a deck keeps at least one.
+    DeleteSlide {
+        target: SlideTarget,
+    },
+    MoveSlide {
+        target: SlideTarget,
+        index: u32,
+    },
+    /// Puts a slide on another layout of its master; `placeholders` moves placeholder shapes onto
+    /// the layout's placeholder shapes.
+    SetSlideLayout {
+        target: SlideTarget,
+        layout_part_path: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        placeholders: Vec<PlaceholderMapping>,
+    },
+    /// Adds a text box on top of the slide, `\n` separating the paragraphs of `text`; the
+    /// receipt names it.
+    AddTextBox {
+        target: SlideTarget,
+        rect: ShapeRect,
+        #[serde(default)]
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<TextStyle>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        autofit: Option<TextAutofitMode>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
+    /// Adds a preset shape on top of the slide: a solid `#RRGGBB` fill or none, an outline, and
+    /// text centred in it; the receipt names it.
+    AddShape {
+        target: SlideTarget,
+        geometry: String,
+        rect: ShapeRect,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fill: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stroke: Option<ShapeStroke>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<TextStyle>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
+    /// Adds a picture on top of the slide; the receipt names it.
+    AddPicture {
+        target: SlideTarget,
+        rect: ShapeRect,
+        picture: PictureMedia,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
 }
 
 fn units(text: &str) -> usize {
@@ -485,6 +558,8 @@ impl EditStep {
             Self::AddTable { table, .. } => {
                 table.cells.iter().flatten().map(|text| units(text)).sum()
             }
+            Self::AddTextBox { text, .. } => units(text),
+            Self::AddShape { text, .. } => text.as_deref().map_or(0, units),
             _ => 0,
         }
     }
@@ -630,9 +705,13 @@ pub struct EditReceipt {
     pub step_index: u32,
     pub changed: bool,
     pub target: EditTarget,
-    /// The shapes a structural step made: a group, ungrouped children, copies or a line.
+    /// The shapes a structural step made: a group, ungrouped children, copies, a line, a table,
+    /// a text box, a shape, a picture, or a new slide's placeholders or copied shapes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shape_ids: Vec<String>,
+    /// The slide an insertion or copy made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slide_ids: Vec<String>,
 }
 
 /// What one step would do at its resolved pre-batch target. It reserves nothing.
@@ -707,6 +786,8 @@ impl Claim {
 enum Property {
     Notes,
     Background,
+    Layout,
+    Order,
     Rect,
     Fill,
     Stroke,
@@ -783,6 +864,25 @@ enum Effect {
     Split(u32, u32),
     Distribute(TableAxis, Option<TableCellRange>),
     TableStyle(TableStyleOptions),
+    InsertSlide {
+        after: Option<String>,
+        index: Option<u32>,
+        layout: Option<String>,
+    },
+    DuplicateSlide(Option<u32>),
+    DeleteSlide,
+    MoveSlide(u32),
+    SlideLayout(String, Vec<(String, u32)>),
+    TextBox(ShapeDraft, Vec<TextParagraphDraft>),
+    PresetShape(PresetShapeDraft, Option<ShapeStroke>),
+    NewPicture(PictureDraft),
+}
+
+/// What a step made: slides and shapes its receipt names.
+#[derive(Default)]
+struct Made {
+    slides: Vec<String>,
+    shapes: Vec<String>,
 }
 
 impl Effect {
@@ -826,6 +926,8 @@ struct Planned {
     /// Every shape a step over several shapes reads or writes; it conflicts with any other
     /// step on one of them.
     shapes: Vec<String>,
+    /// Slides a step deletes or copies whole; it conflicts with any other step on one of them.
+    slides: Vec<String>,
 }
 
 impl Planned {
@@ -851,6 +953,7 @@ impl Planned {
             effect,
             location,
             shapes: Vec::new(),
+            slides: Vec::new(),
         }
     }
 
@@ -875,6 +978,7 @@ impl Planned {
             effect,
             location: Location::Target,
             shapes: Vec::new(),
+            slides: Vec::new(),
         }
     }
 
@@ -893,6 +997,7 @@ impl Planned {
             effect,
             location: Location::Target,
             shapes: vec![target.shape_id.clone()],
+            slides: Vec::new(),
         }
     }
 
@@ -924,6 +1029,7 @@ impl Planned {
             effect,
             location: Location::Target,
             shapes,
+            slides: Vec::new(),
         }
     }
 
@@ -936,10 +1042,18 @@ impl Planned {
                 || other.shapes.iter().any(|id| self.shapes.contains(id)))
     }
 
+    fn claims_slide_of(&self, other: &Self) -> bool {
+        self.slides
+            .iter()
+            .any(|id| *id == other.slide_id || other.slides.contains(id))
+    }
+
     fn owned_property(&self) -> Option<(&str, Property)> {
         let property = self.property?;
         let owner = match property {
-            Property::Notes | Property::Background => self.slide_id.as_str(),
+            Property::Notes | Property::Background | Property::Layout | Property::Order => {
+                self.slide_id.as_str()
+            }
             _ => self.shape_id.as_deref()?,
         };
         Some((owner, property))
@@ -950,7 +1064,11 @@ impl Planned {
     }
 
     fn conflicts(&self, other: &Self) -> bool {
-        if self.touches(other) || other.touches(self) {
+        if self.touches(other)
+            || other.touches(self)
+            || self.claims_slide_of(other)
+            || other.claims_slide_of(self)
+        {
             return true;
         }
         if self.property.is_some() && self.owned_property() == other.owned_property() {
@@ -994,7 +1112,7 @@ impl Plan {
         self,
         applied: bool,
         version: DocumentVersion,
-        created: &BTreeMap<u32, Vec<String>>,
+        created: &BTreeMap<u32, Made>,
     ) -> EditApplication {
         let changed = |id: fn(&Planned) -> Option<&String>| -> Vec<String> {
             self.steps
@@ -1006,8 +1124,17 @@ impl Plan {
                 .into_iter()
                 .collect()
         };
+        let mut changed_slides: BTreeSet<String> = changed(|planned| Some(&planned.slide_id))
+            .into_iter()
+            .filter(|id| !id.is_empty())
+            .collect();
+        changed_slides.extend(
+            created
+                .values()
+                .flat_map(|made| made.slides.iter().cloned()),
+        );
         EditApplication {
-            changed_slides: changed(|planned| Some(&planned.slide_id)),
+            changed_slides: changed_slides.into_iter().collect(),
             changed_stories: changed(|planned| planned.story_id.as_ref()),
             receipts: receipts(&self.steps, applied, created),
             base_version: self.base_version,
@@ -1022,7 +1149,7 @@ impl Plan {
 struct Staged {
     stage: DeckSession,
     update: Update,
-    created: BTreeMap<u32, Vec<String>>,
+    created: BTreeMap<u32, Made>,
 }
 
 fn unsupported(message: impl Into<String>, target: &EditTarget) -> EditFailure {
@@ -2019,6 +2146,7 @@ fn plan_step(
     deck: &Deck<'_>,
     index: u32,
     step: &EditStep,
+    order: &mut Vec<String>,
 ) -> Result<Planned, EditFailure> {
     match step {
         EditStep::InsertText {
@@ -2166,7 +2294,259 @@ fn plan_step(
         | EditStep::SplitTableCell { .. }
         | EditStep::DistributeTable { .. }
         | EditStep::SetTableStyleOptions { .. } => plan_table(session, deck, index, step),
+        EditStep::InsertSlide { .. }
+        | EditStep::DuplicateSlide { .. }
+        | EditStep::DeleteSlide { .. }
+        | EditStep::MoveSlide { .. }
+        | EditStep::SetSlideLayout { .. } => plan_slide(session, deck, index, step, order),
+        EditStep::AddTextBox { .. } | EditStep::AddShape { .. } | EditStep::AddPicture { .. } => {
+            plan_addition(deck, index, step)
+        }
     }
+}
+
+/// Plans a slide step against `order`, the deck's slides as the earlier steps leave them.
+fn plan_slide(
+    session: &DeckSession,
+    deck: &Deck<'_>,
+    index: u32,
+    step: &EditStep,
+    order: &mut Vec<String>,
+) -> Result<Planned, EditFailure> {
+    let made = format!("\u{0}new:{index}");
+    let place = |order: &[String], slide_id: &str, requested: &EditTarget| {
+        deck.slide(slide_id, requested)?;
+        order.iter().position(|id| id == slide_id).ok_or_else(|| {
+            failure(
+                EditFailureCode::MissingTarget,
+                format!("slide {} is deleted by an earlier step", quoted(slide_id)),
+                Some(requested),
+            )
+        })
+    };
+    let past = |at: u32, length: usize, requested: &EditTarget| {
+        invalid(
+            format!("index {at} is past the deck's {length} slides"),
+            requested,
+        )
+    };
+    match step {
+        EditStep::InsertSlide {
+            after,
+            index: at,
+            layout_part_path,
+        } => {
+            let target = SlideTarget {
+                slide_id: after.clone().unwrap_or_default(),
+            };
+            let requested = EditTarget::Slide(target.clone());
+            if after.is_some() && at.is_some() {
+                return Err(invalid("give `after` or `index`, not both", &requested));
+            }
+            if let Some(path) = layout_part_path
+                && !session
+                    .package
+                    .layouts
+                    .iter()
+                    .any(|layout| layout.part_path == *path)
+            {
+                return Err(invalid(
+                    format!("slide layout {} was not found", quoted(path)),
+                    &requested,
+                ));
+            }
+            let position = match (after, at) {
+                (Some(after), _) => place(order, after, &requested)? + 1,
+                (_, Some(at)) if *at as usize > order.len() => {
+                    return Err(past(*at, order.len(), &requested));
+                }
+                (_, Some(at)) => *at as usize,
+                _ => order.len(),
+            };
+            order.insert(position, made);
+            Ok(Planned::structural(
+                index,
+                &target,
+                Vec::new(),
+                Some(Effect::InsertSlide {
+                    after: after.clone(),
+                    index: *at,
+                    layout: layout_part_path.clone(),
+                }),
+            ))
+        }
+        EditStep::DuplicateSlide { target, index: at } => {
+            let requested = EditTarget::Slide(target.clone());
+            let from = place(order, &target.slide_id, &requested)?;
+            let position = match at {
+                Some(at) if *at as usize > order.len() => {
+                    return Err(past(*at, order.len(), &requested));
+                }
+                Some(at) => *at as usize,
+                None => from + 1,
+            };
+            order.insert(position, made);
+            let mut planned =
+                Planned::structural(index, target, Vec::new(), Some(Effect::DuplicateSlide(*at)));
+            planned.slides = vec![target.slide_id.clone()];
+            Ok(planned)
+        }
+        EditStep::DeleteSlide { target } => {
+            let requested = EditTarget::Slide(target.clone());
+            let at = place(order, &target.slide_id, &requested)?;
+            if order.len() <= 1 {
+                return Err(invalid("a deck keeps at least one slide", &requested));
+            }
+            order.remove(at);
+            let mut planned =
+                Planned::structural(index, target, Vec::new(), Some(Effect::DeleteSlide));
+            planned.slides = vec![target.slide_id.clone()];
+            Ok(planned)
+        }
+        EditStep::MoveSlide { target, index: to } => {
+            let requested = EditTarget::Slide(target.clone());
+            let from = place(order, &target.slide_id, &requested)?;
+            if *to as usize >= order.len() {
+                return Err(invalid(
+                    format!("index {to} is past the deck's last slide"),
+                    &requested,
+                ));
+            }
+            let moved = order.remove(from);
+            order.insert(*to as usize, moved);
+            let effect = (from != *to as usize).then_some(Effect::MoveSlide(*to));
+            Ok(Planned::property(
+                index,
+                requested,
+                &target.slide_id,
+                None,
+                Property::Order,
+                effect,
+            ))
+        }
+        EditStep::SetSlideLayout {
+            target,
+            layout_part_path,
+            placeholders,
+        } => {
+            let requested = EditTarget::Slide(target.clone());
+            place(order, &target.slide_id, &requested)?;
+            let mapping: Vec<(String, u32)> = placeholders
+                .iter()
+                .map(|mapping| (mapping.shape_id.clone(), mapping.layout_shape_id))
+                .collect();
+            let changes = session
+                .check_slide_layout(&target.slide_id, layout_part_path, &mapping)
+                .map_err(|error| invalid(error, &requested))?;
+            let effect =
+                changes.then(|| Effect::SlideLayout(layout_part_path.clone(), mapping.clone()));
+            Ok(Planned::property(
+                index,
+                requested,
+                &target.slide_id,
+                None,
+                Property::Layout,
+                effect,
+            ))
+        }
+        _ => unreachable!("only slide steps"),
+    }
+}
+
+/// Plans a step that adds a text box, shape or picture on top of a slide.
+fn plan_addition(deck: &Deck<'_>, index: u32, step: &EditStep) -> Result<Planned, EditFailure> {
+    let (target, rect, name) = match step {
+        EditStep::AddTextBox {
+            target, rect, name, ..
+        }
+        | EditStep::AddShape {
+            target, rect, name, ..
+        }
+        | EditStep::AddPicture {
+            target, rect, name, ..
+        } => (target, *rect, name.as_deref()),
+        _ => unreachable!("only additions"),
+    };
+    let requested = EditTarget::Slide(target.clone());
+    deck.slide(&target.slide_id, &requested)?;
+    let check = |result: EditResult<()>| result.map_err(|error| invalid(error, &requested));
+    check(validate_rect(rect))?;
+    if let Some(name) = name {
+        check(validate_xml_text(name))?;
+    }
+    let effect = match step {
+        EditStep::AddTextBox {
+            text,
+            style,
+            autofit,
+            ..
+        } => {
+            let style = style.clone().unwrap_or_default();
+            let paragraphs = crate::deck::text_paragraphs(text, &style, None)
+                .map_err(|error| invalid(error, &requested))?;
+            let several = paragraphs.len() > 1;
+            Effect::TextBox(
+                ShapeDraft {
+                    name: name.unwrap_or("TextBox").to_owned(),
+                    rect,
+                    text: if several { String::new() } else { text.clone() },
+                    style,
+                    autofit: *autofit,
+                    text_insets: None,
+                },
+                if several { paragraphs } else { Vec::new() },
+            )
+        }
+        EditStep::AddShape {
+            geometry,
+            fill,
+            stroke,
+            text,
+            style,
+            ..
+        } => {
+            check(crate::deck::validate_preset_geometry(geometry, rect))?;
+            check(shape_fill(fill.as_deref()).map(drop))?;
+            if let Some(stroke) = stroke {
+                check(stroked_outline(None, stroke).map(drop))?;
+            }
+            let text = text
+                .as_ref()
+                .filter(|text| !text.is_empty())
+                .map(|text| ShapeText {
+                    text: text.clone(),
+                    style: style.clone().unwrap_or_default(),
+                });
+            if let Some(text) = &text {
+                check(
+                    crate::deck::text_paragraphs(&text.text, &text.style, Some("ctr")).map(drop),
+                )?;
+            }
+            Effect::PresetShape(
+                PresetShapeDraft {
+                    name: name.unwrap_or("Shape").to_owned(),
+                    geometry: geometry.clone(),
+                    rect,
+                    fill: fill.clone(),
+                    text,
+                },
+                stroke.clone(),
+            )
+        }
+        EditStep::AddPicture { picture, .. } => {
+            let content_type =
+                crate::picture::validate_picture(&picture.content_type, &picture.media_bytes)
+                    .map_err(|error| invalid(error, &requested))?;
+            Effect::NewPicture(PictureDraft {
+                name: name.unwrap_or("Picture").to_owned(),
+                rect,
+                content_type: content_type.to_owned(),
+                media_bytes: picture.media_bytes.clone(),
+            })
+        }
+        _ => unreachable!("only additions"),
+    };
+    Ok(Planned::structural(index, target, Vec::new(), Some(effect)))
 }
 
 fn plan_picture(deck: &Deck<'_>, index: u32, step: &EditStep) -> Result<Planned, EditFailure> {
@@ -2345,10 +2725,8 @@ fn plan_table(
     };
     let requested = EditTarget::Shape(target.clone());
     let shape = slide_shape(deck, target, &requested)?;
-    if !matches!(
-        shape.graphic,
-        Some(pptx_parse::GraphicFrameData::Table(_))
-    ) || shape.table_structure.is_none()
+    if !matches!(shape.graphic, Some(pptx_parse::GraphicFrameData::Table(_)))
+        || shape.table_structure.is_none()
     {
         return Err(unsupported(
             format!("shape {} is not an editable table", quoted(&shape.id)),
@@ -2390,9 +2768,32 @@ fn plan_table(
 
 /// Runs the plan on `stage`: effects that keep offsets first, then text changes from the end
 /// of each story backwards, so every captured offset stays valid when its step runs.
-fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, Vec<String>>> {
+fn made_shapes(shapes: Vec<String>) -> Made {
+    Made {
+        shapes,
+        ..Made::default()
+    }
+}
+
+/// Where a slide step puts a slide: after `after`, at `index`, or at the end.
+fn slide_position(stage: &DeckSession, after: Option<&str>, index: Option<u32>) -> EditResult<u32> {
+    let order = crate::deck::live_slide_ids(&stage.doc.transact())?;
+    Ok(match (after, index) {
+        (Some(after), _) => {
+            order
+                .iter()
+                .position(|id| id == after)
+                .ok_or_else(|| EditError::SlideNotFound(after.to_owned()))? as u32
+                + 1
+        }
+        (_, Some(index)) => index,
+        _ => order.len() as u32,
+    })
+}
+
+fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, Made>> {
     let context = EditCtx::local("batch");
-    let run = |planned: &Planned| -> EditResult<Vec<String>> {
+    let run = |planned: &Planned| -> EditResult<Made> {
         let slide = planned.slide_id.as_str();
         let shape = planned.shape_id.as_deref().unwrap_or_default();
         let story = planned.story_id.as_deref().unwrap_or_default();
@@ -2457,15 +2858,21 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, V
                 stage.arrange_shapes(&context, slide, ids, *mode, *relative)?;
             }
             Some(Effect::Group(ids)) => {
-                return Ok(vec![stage.group_shapes(&context, slide, ids)?.shape_id]);
+                return Ok(made_shapes(vec![
+                    stage.group_shapes(&context, slide, ids)?.shape_id,
+                ]));
             }
             Some(Effect::Ungroup(ids)) => {
-                return Ok(stage.ungroup_shapes(&context, slide, ids)?.shape_ids);
+                return Ok(made_shapes(
+                    stage.ungroup_shapes(&context, slide, ids)?.shape_ids,
+                ));
             }
             Some(Effect::Duplicate(ids, dx, dy)) => {
-                return Ok(stage
-                    .duplicate_shapes(&context, slide, ids, *dx, *dy)?
-                    .shape_ids);
+                return Ok(made_shapes(
+                    stage
+                        .duplicate_shapes(&context, slide, ids, *dx, *dy)?
+                        .shape_ids,
+                ));
             }
             Some(Effect::Remove(ids)) => {
                 stage.remove_shapes(&context, slide, ids)?;
@@ -2474,7 +2881,9 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, V
                 stage.reorder_shapes(&context, slide, ids, *order)?;
             }
             Some(Effect::Line(line)) => {
-                return Ok(vec![stage.add_line(&context, slide, line)?.shape_id]);
+                return Ok(made_shapes(vec![
+                    stage.add_line(&context, slide, line)?.shape_id,
+                ]));
             }
             Some(Effect::Crop(crop)) => {
                 stage.set_picture_crop(&context, slide, shape, crop)?;
@@ -2489,7 +2898,9 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, V
                 stage.set_shape_alt_text(&context, slide, shape, draft)?;
             }
             Some(Effect::Table(draft)) => {
-                return Ok(vec![stage.add_table(&context, slide, draft)?.shape_id]);
+                return Ok(made_shapes(vec![
+                    stage.add_table(&context, slide, draft)?.shape_id,
+                ]));
             }
             Some(Effect::TableLine(edit, line, position, cells, width)) => {
                 match edit {
@@ -2525,8 +2936,64 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, V
             Some(Effect::TableStyle(options)) => {
                 stage.set_table_style_options(&context, slide, shape, options)?;
             }
+            Some(Effect::InsertSlide {
+                after,
+                index,
+                layout,
+            }) => {
+                let at = slide_position(stage, after.as_deref(), *index)?;
+                let receipt =
+                    stage.insert_slide_with_placeholders(&context, at, layout.as_deref())?;
+                return Ok(Made {
+                    shapes: stage.slide_shape_ids(&receipt.slide_id)?,
+                    slides: vec![receipt.slide_id],
+                });
+            }
+            Some(Effect::DuplicateSlide(index)) => {
+                let at = match index {
+                    Some(index) => *index,
+                    None => slide_position(stage, Some(slide), None)?,
+                };
+                let receipt = stage.duplicate_slide(&context, slide, at)?;
+                return Ok(Made {
+                    shapes: stage.slide_shape_ids(&receipt.slide_id)?,
+                    slides: vec![receipt.slide_id],
+                });
+            }
+            Some(Effect::DeleteSlide) => {
+                stage.delete_slide(&context, slide)?;
+            }
+            Some(Effect::MoveSlide(index)) => {
+                stage.move_slide(&context, slide, *index)?;
+            }
+            Some(Effect::SlideLayout(path, mapping)) => {
+                stage.set_slide_layout(&context, slide, path, mapping)?;
+            }
+            Some(Effect::TextBox(draft, paragraphs)) => {
+                let shape = stage.add_text_box(&context, slide, draft)?.shape_id;
+                if !paragraphs.is_empty() {
+                    stage.set_story_paragraphs(
+                        &context,
+                        &format!("story:{shape}:0"),
+                        paragraphs,
+                    )?;
+                }
+                return Ok(made_shapes(vec![shape]));
+            }
+            Some(Effect::PresetShape(draft, stroke)) => {
+                let shape = stage.add_shape(&context, slide, draft)?.shape_id;
+                if let Some(stroke) = stroke {
+                    stage.set_shape_stroke(&context, slide, &shape, stroke)?;
+                }
+                return Ok(made_shapes(vec![shape]));
+            }
+            Some(Effect::NewPicture(draft)) => {
+                return Ok(made_shapes(vec![
+                    stage.add_picture(&context, slide, draft)?.shape_id,
+                ]));
+            }
         }
-        Ok(Vec::new())
+        Ok(Made::default())
     };
     let (mut moving, fixed): (Vec<&Planned>, Vec<&Planned>) = steps
         .iter()
@@ -2535,22 +3002,18 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, V
     moving.sort_by_key(|planned| Reverse(planned.shift().map(|(start, _)| start)));
     let mut created = BTreeMap::new();
     for planned in fixed.into_iter().chain(moving) {
-        let ids = run(planned).map_err(|error| {
+        let made = run(planned).map_err(|error| {
             EditError::InvalidState(format!("staged step {} failed: {error}", planned.index))
         })?;
-        if !ids.is_empty() {
-            created.insert(planned.index, ids);
+        if !made.slides.is_empty() || !made.shapes.is_empty() {
+            created.insert(planned.index, made);
         }
     }
     Ok(created)
 }
 
 /// Receipts in request order; unapplied receipts keep their pre-batch targets.
-fn receipts(
-    steps: &[Planned],
-    applied: bool,
-    created: &BTreeMap<u32, Vec<String>>,
-) -> Vec<EditReceipt> {
+fn receipts(steps: &[Planned], applied: bool, created: &BTreeMap<u32, Made>) -> Vec<EditReceipt> {
     let shifted = |story: Option<&str>, raw: u32| -> u32 {
         if !applied {
             return raw;
@@ -2584,11 +3047,19 @@ fn receipts(
                 }),
                 _ => planned.target.clone(),
             };
+            let made = created.get(&planned.index);
+            let target = match made.and_then(|made| made.slides.first()) {
+                Some(slide_id) => EditTarget::Slide(SlideTarget {
+                    slide_id: slide_id.clone(),
+                }),
+                None => target,
+            };
             EditReceipt {
                 step_index: planned.index,
                 changed: applied && planned.effect.is_some(),
                 target,
-                shape_ids: created.get(&planned.index).cloned().unwrap_or_default(),
+                shape_ids: made.map(|made| made.shapes.clone()).unwrap_or_default(),
+                slide_ids: made.map(|made| made.slides.clone()).unwrap_or_default(),
             }
         })
         .collect()
@@ -2619,9 +3090,11 @@ impl DeckSession {
         let mut steps: Vec<Planned> = Vec::with_capacity(request.steps.len());
         {
             let deck = Deck::new(&before, &self.package);
+            let mut order: Vec<String> =
+                before.slides.iter().map(|slide| slide.id.clone()).collect();
             for (index, step) in request.steps.iter().enumerate() {
                 let index = index as u32;
-                let planned = match plan_step(self, &deck, index, step) {
+                let planned = match plan_step(self, &deck, index, step, &mut order) {
                     Ok(planned) => planned,
                     Err(failure) => return refuse(failure.at(index)),
                 };

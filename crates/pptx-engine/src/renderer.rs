@@ -1311,6 +1311,7 @@ mod tests {
                         height: 1_000_000,
                     },
                     fill: Some("#123456".to_owned()),
+                    text: None,
                 },
             )
             .unwrap();

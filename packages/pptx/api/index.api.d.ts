@@ -261,8 +261,8 @@ export interface PptxPresence {
  * within one session; they are not promised to survive save and reopen.
  */
 import type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess } from '../../../shared/host-contracts/edits';
-import type { PictureCropFractions, PictureMedia, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions } from './types';
-import type { ArrangeMode, ArrangeRelative, HyperlinkTarget, LineDraft, ParagraphAlignment, ParagraphPropertiesPatch, ShapeFill, ShapeOutline, ShapeRect, ShapeStroke, SlideSnapshot, TextStylePatch, ZOrder } from './types';
+import type { PictureCropFractions, PictureMedia, PlaceholderMapping, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions } from './types';
+import type { ArrangeMode, ArrangeRelative, HyperlinkTarget, LineDraft, ParagraphAlignment, ParagraphPropertiesPatch, ShapeFill, ShapeOutline, ShapeRect, ShapeStroke, SlideSnapshot, TextAutofitMode, TextStyle, TextStylePatch, ZOrder } from './types';
 export type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess, } from '../../../shared/host-contracts/edits';
 /** Provenance only: it selects neither permissions nor history. */
 export type PptxEditSource = 'host' | 'agent';
@@ -536,6 +536,69 @@ export type PptxEditStep = {
     op: 'setTableStyleOptions';
     target: PptxShapeTarget;
     options: TableStyleOptions;
+}
+/**
+ * A slide after slide `after`, at `index`, or at the end, on `layoutPartPath` with that layout's text
+ * placeholders; the receipt names the slide and its placeholders. Slide steps run in request order,
+ * each on the deck the earlier ones left.
+ */
+ | {
+    op: 'insertSlide';
+    after?: string;
+    index?: number;
+    layoutPartPath?: string;
+}
+/** Copies a slide to `index`, or right after it; the receipt names the copy and its shapes. */
+ | {
+    op: 'duplicateSlide';
+    target: PptxSlideTarget;
+    index?: number;
+}
+/** Deletes a slide; a deck keeps at least one. */
+ | {
+    op: 'deleteSlide';
+    target: PptxSlideTarget;
+} | {
+    op: 'moveSlide';
+    target: PptxSlideTarget;
+    index: number;
+}
+/** Puts a slide on another layout of its master; `placeholders` moves placeholder shapes onto the layout's. */
+ | {
+    op: 'setSlideLayout';
+    target: PptxSlideTarget;
+    layoutPartPath: string;
+    placeholders?: PlaceholderMapping[];
+}
+/** A text box on top of the slide, `\n` separating the paragraphs of `text`; the receipt names it. */
+ | {
+    op: 'addTextBox';
+    target: PptxSlideTarget;
+    rect: ShapeRect;
+    text?: string;
+    style?: TextStyle;
+    autofit?: TextAutofitMode;
+    name?: string;
+}
+/** A preset shape on top of the slide with a solid `#RRGGBB` fill, an outline and centred text; the receipt names it. */
+ | {
+    op: 'addShape';
+    target: PptxSlideTarget;
+    geometry: string;
+    rect: ShapeRect;
+    fill?: string;
+    stroke?: ShapeStroke;
+    text?: string;
+    style?: TextStyle;
+    name?: string;
+}
+/** A picture on top of the slide; the receipt names it. */
+ | {
+    op: 'addPicture';
+    target: PptxSlideTarget;
+    rect: ShapeRect;
+    picture: PictureMedia;
+    name?: string;
 };
 export interface PptxEditRequest {
     /** The version the targets were read at; a changed deck refuses with `stale-version`. */
@@ -562,8 +625,13 @@ export interface PptxEditReceipt {
     stepIndex: number;
     changed: boolean;
     target: PptxEditTarget;
-    /** The shapes a structural step made: a group, ungrouped children, copies, a line or a table. */
+    /**
+     * The shapes a structural step made: a group, ungrouped children, copies, a line, a table, a text
+     * box, a shape, a picture, or a new slide's placeholders or copied shapes.
+     */
     shapeIds?: string[];
+    /** The slide an insertion or copy made. */
+    slideIds?: string[];
 }
 /** What one step would do at its resolved pre-batch target; it cannot be committed later. */
 export interface PptxEditPreview {
@@ -663,7 +731,7 @@ export { PptxExportError } from './structuredExport';
 export type { ExportCompletion, ExportDiagnostic, ExportSeverity, MarkdownAnchor, PptxAnchor, PptxAnchorScope, PptxExportComment, PptxExportDiagnostic, PptxExportDiagnosticCode, PptxExportFailure, PptxExportFailureCode, PptxExportList, PptxExportMark, PptxExportNotes, PptxExportObject, PptxExportObjectKind, PptxExportOptions, PptxExportParagraph, PptxExportRefusal, PptxExportResult, PptxExportRun, PptxExportShape, PptxExportShapeKind, PptxExportSlide, PptxExportStory, PptxExportTable, PptxExportTableCell, PptxMarkdownContent, PptxMarkdownOptions, PptxSourceProvenance, PptxStructuredContent, PptxTextSpan, } from './structuredExport';
 export type { InspectPresentationOptions, OpenPresentationOptions, SavePresentationOptions, PresentationHandle, UndoCaptureMode, WasmInitInput, } from './wasm/loader';
 export type { EditSuccess, OperationFailure, OperationRefusal, PptxEditFailure, PptxEditFailureCode, PptxEditHistory, PptxEditPreview, PptxEditReceipt, PptxEditRefusal, PptxEditRequest, PptxEditResult, PptxEditSource, PptxEditStep, PptxEditTarget, PptxFindMatch, PptxFindRequest, PptxFindResult, PptxFindScope, PptxParagraphText, PptxReadRequest, PptxReadResult, PptxShapeTarget, PptxSlideTarget, PptxStoryTarget, PptxStoryText, PptxTextField, PptxTextGuard, PptxTextRange, PptxTextTarget, PptxValidationResult, ValidationSuccess, } from './edits';
-export type { BlipEffect, BulletFont, CaretStop, ColorTransform, ColorValue, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, EditProfile, GeometryPathCommand, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ImageEffect, ImageCrop, ImagePrimitive, InheritedGeometry, LayoutProfile, Paint, ParagraphAlignment, ParagraphPropertiesPatch, ParagraphSnapshot, ParagraphSpacing, PictureDraft, PlaceholderPrimitive, PositionedGlyph, PositionedTextLine, PositionedTextRun, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, PrimitiveTransform, ShapeAdjustReceipt, ShapeDraft, ShapeFill, ShapeFillReceipt, ShapeGradient, ShapeKind, ShapeLineEnd, ShapeOutline, ShapePrimitive, ShapeReceipt, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapeGeometry, ShapesReceipt, ArrangeMode, ArrangeRelative, ZOrder, LineDash, LineEndType, LineDraft, ShapeAltText, TextLanguage, TextLink, TextLinkTarget, TableGrid, TableGridCell, ChartData, ChartDataSeries, SlideDisplayList, SlidePrimitive, SlideReceipt, SlideSnapshot, SlideLayoutSnapshot, HeaderFooterSettings, SlideHeaderFooterText, SlideDateText, SlideHeaderFooter, StorySnapshot, Stroke, StrokeEnd, TextAutofitMode, TextBoxPrimitive, TextInsets, TextReceipt, TextParagraphDraft, TextRunLink, TextRunSnapshot, TextStyle, TextStylePatch, TextStyleSnapshot, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableBorderEdges, TableCellRange, TableDraft, TableStyleOptions, UpdateEvent, } from './types';
+export type { BlipEffect, BulletFont, CaretStop, ColorTransform, ColorValue, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, EditProfile, GeometryPathCommand, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ImageEffect, ImageCrop, ImagePrimitive, InheritedGeometry, LayoutProfile, Paint, ParagraphAlignment, ParagraphPropertiesPatch, ParagraphSnapshot, ParagraphSpacing, PictureDraft, PlaceholderPrimitive, PositionedGlyph, PositionedTextLine, PositionedTextRun, PlaceholderMapping, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, PrimitiveTransform, ShapeAdjustReceipt, ShapeDraft, ShapeText, ShapeFill, ShapeFillReceipt, ShapeGradient, ShapeKind, ShapeLineEnd, ShapeOutline, ShapePrimitive, ShapeReceipt, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapeGeometry, ShapesReceipt, ArrangeMode, ArrangeRelative, ZOrder, LineDash, LineEndType, LineDraft, ShapeAltText, TextLanguage, TextLink, TextLinkTarget, TableGrid, TableGridCell, ChartData, ChartDataSeries, SlideDisplayList, SlidePrimitive, SlideReceipt, SlideSnapshot, SlideLayoutSnapshot, HeaderFooterSettings, SlideHeaderFooterText, SlideDateText, SlideHeaderFooter, StorySnapshot, Stroke, StrokeEnd, TextAutofitMode, TextBoxPrimitive, TextInsets, TextReceipt, TextParagraphDraft, TextRunLink, TextRunSnapshot, TextStyle, TextStylePatch, TextStyleSnapshot, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableBorderEdges, TableCellRange, TableDraft, TableStyleOptions, UpdateEvent, } from './types';
 /** @internal */
 export { metafileImageBytes } from './render/image';
 /** @internal */
@@ -2917,6 +2985,18 @@ export interface PresetShapeDraft {
     geometry: string;
     rect: ShapeRect;
     fill?: string | null;
+    /** Text the shape holds, centred. */
+    text?: ShapeText;
+}
+/** Text for a new shape: its paragraphs separated by `\n`, every run in `style`. */
+export interface ShapeText {
+    text: string;
+    style?: TextStyle;
+}
+/** Puts a slide's placeholder shape on the layout's placeholder shape `layoutShapeId`. */
+export interface PlaceholderMapping {
+    shapeId: string;
+    layoutShapeId: number;
 }
 export interface PictureDraft {
     name: string;
