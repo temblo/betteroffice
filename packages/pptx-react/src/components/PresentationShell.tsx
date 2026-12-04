@@ -25,6 +25,16 @@ export interface PresentationShellProps {
   onExit: (focusStage: boolean) => void;
 }
 
+/** A show that keeps its own place, which the shell steps instead of its own index. */
+export interface PresentationNavigation {
+  index: number;
+  count: number;
+  /** `click` is true for a click or tap on the slide. */
+  next(click: boolean): void;
+  previous(): void;
+  go(index: number): void;
+}
+
 const IDLE_MS = 2500;
 const SWIPE_PX = 50;
 
@@ -38,8 +48,10 @@ export function PresentationShell({
   nextLabel,
   controls,
   onExit,
+  navigation,
   children,
 }: PresentationShellProps & {
+  navigation?: PresentationNavigation;
   children: (index: number, viewport: { width: number; height: number }, exit: () => void,
     go: (index: number) => void) => ReactNode;
 }) {
@@ -54,15 +66,29 @@ export function PresentationShell({
     if (focusStage) dialogRef.current?.close();
     exitRef.current(focusStage);
   }, []);
-  const [requestedIndex, setIndex] = useState(startIndex);
-  const index = Math.max(0, Math.min(requestedIndex, slideCount - 1));
+  const [requestedIndex, setOwnIndex] = useState(startIndex);
+  const total = navigation ? navigation.count : slideCount;
+  const index = navigation ? navigation.index : Math.max(0, Math.min(requestedIndex, slideCount - 1));
+  const setIndex = (value: number | ((current: number) => number)) => {
+    if (!navigation) {
+      setOwnIndex(value);
+      return;
+    }
+    navigation.go(typeof value === 'function' ? value(index) : value);
+  };
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [shown, setShown] = useState(true);
   const shownRef = useRef(true);
   const idle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const press = useRef<{ x: number; y: number; touch: boolean; hidden: boolean; swiped: boolean } | null>(null);
-  const step = (delta: number) =>
-    setIndex(Math.max(0, Math.min(index + delta, slideCount - 1)));
+  const step = (delta: number, click = false) => {
+    if (!navigation) {
+      setOwnIndex(Math.max(0, Math.min(index + delta, slideCount - 1)));
+      return;
+    }
+    if (delta > 0) navigation.next(click);
+    else navigation.previous();
+  };
   const show = (hold: boolean) => {
     clearTimeout(idle.current);
     shownRef.current = true;
@@ -121,13 +147,13 @@ export function PresentationShell({
   }, [exit]);
 
   useEffect(() => {
-    setIndex((current) => Math.max(0, Math.min(current, slideCount - 1)));
+    setOwnIndex((current) => Math.max(0, Math.min(current, slideCount - 1)));
     if (slideCount === 0) exit();
   }, [exit, slideCount]);
 
   const state: PresentationControls = {
     current: index + 1,
-    total: slideCount,
+    total,
     previous: () => step(-1),
     next: () => step(1),
     exit,
@@ -168,7 +194,7 @@ export function PresentationShell({
           const start = press.current;
           press.current = null;
           if (start?.swiped || (start?.touch && start.hidden)) return;
-          step(1);
+          step(1, true);
         }}
         onKeyDown={(event) => {
           if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -192,7 +218,7 @@ export function PresentationShell({
               setIndex(0);
               break;
             case 'End':
-              setIndex(Math.max(0, slideCount - 1));
+              setIndex(Math.max(0, total - 1));
               break;
             case 'Escape':
               exit();
@@ -204,7 +230,7 @@ export function PresentationShell({
           event.stopPropagation();
         }}
       >
-        {children(index, viewport, exit, (target) => setIndex(Math.max(0, Math.min(target, slideCount - 1))))}
+        {children(index, viewport, exit, (target) => setIndex(Math.max(0, Math.min(target, total - 1))))}
         <div
           ref={layerRef}
           style={{

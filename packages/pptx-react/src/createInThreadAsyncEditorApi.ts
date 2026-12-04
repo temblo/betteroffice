@@ -63,6 +63,7 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
   const save = () => read(() => { const bytes = api.save(); saved?.(bytes); return bytes; });
   return {
     get view(): never { throw workerOnly('view'); },
+    get slideshow(): never { throw workerOnly('slideshow'); },
     paintThumbnail: () => Promise.reject(workerOnly('paintThumbnail')),
     paintLayout: () => Promise.reject(workerOnly('paintLayout')),
     selectSlides: () => { throw workerOnly('selectSlides'); },

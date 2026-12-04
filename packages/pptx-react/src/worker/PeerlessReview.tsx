@@ -10,6 +10,7 @@ import { commandReason } from '../commands/evaluate';
 import { useProposalTranslation } from '../i18n/useProposalTranslation';
 import { proposalsPanelStyles as styles } from '../components/proposalsPanelStyles';
 import { PeerlessPresentationOverlay } from './PeerlessPresentationOverlay';
+import { peerlessShow } from './peerlessSlideshow';
 import type { RenderPresentationControls } from '../components/PresentationShell';
 import type { PeerlessPresentation } from './usePeerlessPresentation';
 import { peerlessFrameSource, peerlessProposalFrameSource } from './peerlessFrameSource';
@@ -96,6 +97,7 @@ export function PeerlessReview({ run, diffHost, state, proposals, commands, pres
   selected.current = state.diff ? state.selectedId : null;
   const onPreview = useCallback((proposal: Proposal | null) => setReviewed(proposal), [run]);
   const shown = useRef<number[]>([]);
+  const presented = useRef(false);
   const frameSource = useCallback((index: number) => peerlessFrameSource(run, shown.current[index] ?? index), [run]);
   const subscribeRevision = useCallback((listener: () => void) => {
     const offStructure = run.store.subscribeStructure(listener);
@@ -174,7 +176,14 @@ export function PeerlessReview({ run, diffHost, state, proposals, commands, pres
       }
     }
   };
-  shown.current = slideshowOrder(run.client.state.slides, run.client.state.activeSlideId);
+  const show = peerlessShow(run);
+  if (state.presenting && !presented.current) show.setStart(run.client.state.activeSlideId);
+  presented.current = state.presenting;
+  shown.current = show.shown();
+  useEffect(() => {
+    show.setErrors((error) => { onError(error instanceof Error ? error : new Error(String(error))); exit(false); });
+    return () => show.setErrors(null);
+  }, [show, onError, exit]);
   return <>
     {state.open && <aside data-testid="pptx-proposals-panel" aria-label={t('proposals.title')} style={styles.panel}>
       <header style={styles.header}>
@@ -210,6 +219,7 @@ export function PeerlessReview({ run, diffHost, state, proposals, commands, pres
     </aside>}
     {state.diff && state.selectedId && diffHost.current && createPortal(<Diff key={previewGeneration} run={run} id={state.selectedId} slideId={state.slideVersion && state.slideVersion !== run.client.state.version ? null : state.slideId} onPreview={onPreview} onError={onError} onTarget={() => { void commands.execute('proposalsPanel', { open: true }); }} />, diffHost.current)}
     {state.presenting && <PeerlessPresentationOverlay frameSource={frameSource} fontCoverage={run.fontCoverage}
+      session={show.session}
       subscribeRevision={subscribeRevision} revision={revision}
       slideIndex={(slideId) => { const index = shown.current.indexOf(run.client.state.slides.findIndex((slide) => slide.id === slideId)); return index < 0 ? null : index; }}
       slideCount={shown.current.length} startIndex={shown.current.indexOf(run.client.state.slides.findIndex((slide) => slide.id === run.client.state.activeSlideId))}

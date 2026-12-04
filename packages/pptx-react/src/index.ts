@@ -5,6 +5,8 @@ export { PptxEditor, PptxWorkerEditorChunkLoadError } from './PptxEditor';
 export type { PresentationControls, RenderPresentationControls } from './components/PresentationShell';
 export type { PptxAsyncEditorApi, PptxAsyncEditorAccess } from './worker/createPeerlessEditorApi';
 export type { PptxView, PptxViewPeer, PptxViewSelection, PptxViewSlide, PptxViewSnapshot } from './worker/peerlessHostView';
+export type { PptxSlideshow } from './worker/peerlessSlideshow';
+export type { PptxSlideshowSnapshot } from './slideshow/controller';
 export type { PptxWorkerEditorApi } from './worker/createWorkerEditorApi';
 export type { PptxWorkerEditorProps } from './worker/PptxWorkerEditor';
 export type {
@@ -98,6 +100,8 @@ export type {
   PptxPluginCommandState,
   PptxSelectCommandId,
   PptxZOrderMove,
+  PptxAnimationValue,
+  PptxTransitionValue,
 } from './commands/types';
 export {
   ToolbarCommand,

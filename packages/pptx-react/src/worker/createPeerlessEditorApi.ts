@@ -7,6 +7,7 @@ import type {
 import { invokePeerless } from './peerlessObjectCommands';
 import { peerlessGestureActive } from './peerlessViewStore';
 import { loadPeerlessSlideMotion } from './peerlessMotion';
+import { peerlessSlideshowApi, type PptxSlideshow } from './peerlessSlideshow';
 import { PptxCommandAdmissionError } from '../commands/createPptxCommandStore';
 import type { PptxCommandStore } from '../commands/types';
 import type { PptxPointPosition } from '../PptxEditor';
@@ -45,6 +46,13 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
    * @experimental
    */
   readonly view: PptxView;
+  /**
+   * The slideshow, for a presenter view a host draws: its place, stepping through effects and
+   * slides, and playing or painting slides into canvases of any same-origin window. The Present
+   * button's slideshow is the same one, so a host drives it too.
+   * @experimental
+   */
+  readonly slideshow: PptxSlideshow;
   /**
    * Paints a slide into `canvas` at `cssWidth` CSS pixels wide and the device pixel ratio, from the
    * thumbnails the editor keeps, fetching one the editor does not have yet. Slides off the stage
@@ -230,8 +238,10 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
       throw late ? new PptxCommandAdmissionError(late) : error;
     }
   };
+  let slideshow: PptxSlideshow | null = null;
   const api: PptxAsyncEditorApi = {
     get view() { run.require(); return host ?? unsupported('view'); },
+    get slideshow() { run.require(); return slideshow ??= peerlessSlideshowApi(run); },
     paintThumbnail: (slideId, target, cssWidth) => host ? host.paintThumbnail(slideId, target, cssWidth)
       : Promise.reject(new PptxWorkerUnsupportedError('paintThumbnail')),
     paintLayout: (layoutPartPath, target, cssWidth) => host ? host.paintLayout(layoutPartPath, target, cssWidth)

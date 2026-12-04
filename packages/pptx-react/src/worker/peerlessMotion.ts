@@ -49,6 +49,12 @@ export function loadPeerlessSlideMotion(run: PeerlessPresentation, slideId: stri
   const current = state(run);
   const stamp = stampOf(run, slideId);
   if (stamp === null) return Promise.resolve({});
+  const summary = run.client.state.slides.find((slide) => slide.id === slideId);
+  if (!summary?.animations) {
+    const motion: SlideMotion = summary?.transition ? { transition: summary.transition } : {};
+    if (current.records.get(slideId)?.stamp !== stamp) current.records.set(slideId, { stamp, motion });
+    return Promise.resolve(current.records.get(slideId)!.motion);
+  }
   const record = current.records.get(slideId);
   if (record?.stamp === stamp) return Promise.resolve(record.motion);
   const pending = current.pending.get(slideId);
@@ -71,11 +77,10 @@ export function loadPeerlessSlideMotion(run: PeerlessPresentation, slideId: stri
 /** @internal The last motion read of a slide, refreshed in the background when it went stale. */
 export function peerlessSlideMotion(run: PeerlessPresentation, slideId: string): SlideMotion | null {
   const current = state(run);
-  const record = current.records.get(slideId);
-  if (record?.stamp !== stampOf(run, slideId)) {
+  if (current.records.get(slideId)?.stamp !== stampOf(run, slideId)) {
     void loadPeerlessSlideMotion(run, slideId).catch(() => undefined);
   }
-  return record?.motion ?? null;
+  return current.records.get(slideId)?.motion ?? null;
 }
 
 /** @internal Calls `listener` when a motion read lands or the selected effect changes. */
