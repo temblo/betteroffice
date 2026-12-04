@@ -1,5 +1,7 @@
 import { PRESENTATION_COMMAND_MUTATIONS, hitGeometry, indexGeometry, PptxWorkerUnsupportedError } from '@betteroffice/pptx/worker';
-import type { AnimationSnapshot, PptxEditRefusal, PptxFontFace } from '@betteroffice/pptx';
+import type { AnimationSnapshot, PptxEditRefusal, PptxFontFace, PptxTextQuery, PptxTextQueryMatch,
+  PptxTextQueryResult } from '@betteroffice/pptx';
+import { loadPeerlessComments, setPeerlessCommentSelection } from './peerlessComments';
 import type {
   PresentationCommandAccessMethods, PresentationCommandMutationMethods, PresentationCommandMutation,
   PresentationCommandAccessMethod,
@@ -120,6 +122,25 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
    * @experimental
    */
   setSlideNotes(slideId: string, text: string): Promise<void>;
+  /**
+   * Selects a comment thread or reply, as a Comments pane does: goes to its slide and highlights
+   * its pin, and the comment commands act on it. `null` clears the selection. A comment that no
+   * longer exists rejects with `target-changed`.
+   * @experimental
+   */
+  selectComment(commentId: string | null): Promise<void>;
+  /**
+   * Every occurrence of `query` in the slides' text, tables and notes, as a find dialog lists
+   * them, at most `limit` (10,000 by default and at most). Works while `readOnly`.
+   * @experimental
+   */
+  findAll(query: PptxTextQuery, options?: { limit?: number }): Promise<PptxTextQueryResult>;
+  /**
+   * Goes to a match's slide and selects its text; a match in the notes goes to its slide, whose
+   * notes the host draws. Resolves false when the slide or its text is gone.
+   * @experimental
+   */
+  selectMatch(match: PptxTextQueryMatch): Promise<boolean>;
 };
 
 const caller = { reportRefusal: false } as const;
@@ -262,6 +283,33 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
       (await mutations.duplicateSlides(slideIds)).map((receipt) => receipt.slideId)),
     deleteSlides: (slideIds) => slideGroup('delete', slideIds, async () => { await mutations.deleteSlides(slideIds); }),
     setSlideNotes: (slideId, text) => mutations.setSlideNotes(slideId, text),
+    selectComment: async (commentId) => {
+      run.require();
+      if (commentId !== null && typeof commentId !== 'string') throw new PptxCommandAdmissionError('invalid-arguments');
+      if (commentId === null) { setPeerlessCommentSelection(run, null); return; }
+      const threads = await loadPeerlessComments(run);
+      run.require();
+      const thread = threads.find((entry) => entry.id === commentId || entry.replies.some((reply) => reply.id === commentId));
+      if (!thread) throw new PptxCommandAdmissionError('target-changed');
+      setPeerlessCommentSelection(run, commentId);
+      if (run.store.getSnapshot().confirmed?.frame.slideId !== thread.slideId) {
+        const index = run.client.state.slides.findIndex((slide) => slide.id === thread.slideId);
+        if (index < 0 || !await navigate(index + 1)) throw new PptxCommandAdmissionError('target-changed');
+      }
+    },
+    findAll: (query, options) => read('findAllText', query, options),
+    selectMatch: async (match) => {
+      run.require();
+      if (!match || typeof match.slideId !== 'string') throw new PptxCommandAdmissionError('invalid-arguments');
+      const index = run.client.state.slides.findIndex((slide) => slide.id === match.slideId);
+      if (index < 0) return false;
+      if (match.shapeId === undefined || match.storyId === undefined) {
+        return run.store.getSnapshot().confirmed?.frame.slideId === match.slideId || navigate(index + 1);
+      }
+      if (run.store.getSnapshot().confirmed?.frame.slideId !== match.slideId && !await navigate(index + 1)) return false;
+      return api.selectText({ slide: index + 1, shapeId: match.shapeId, storyId: match.storyId,
+        start: match.start, end: match.end });
+    },
     get commands() { run.require(); return commands ?? unsupported('commands'); },
     get hydrated() { run.require(); return run.hydrated; },
     get failure() { return run.failure; },
@@ -336,6 +384,8 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
     layoutProposalDiffSlideById: (id, slideId) => read('layoutProposalDiffSlideById', id, slideId),
     previewProposal: (id) => read('previewProposal', id), layoutSlide: (index) => read('layoutSlide', index),
     slideMotion: (slideId) => read('slideMotion', slideId),
+    findAllText: (query, options) => read('findAllText', query, options),
+    commentFlavor: () => read('commentFlavor'),
     layoutProposalSlide: (id, index) => read('layoutProposalSlide', id, index), layoutProposalDiffSlide: (id, index) => read('layoutProposalDiffSlide', id, index),
     comments: () => read('comments'), snapshot: () => read('snapshot'), story: (id) => read('story', id), findText: api.findText,
     searchText: (query, options) => read('searchText', query, options), listProposals: () => read('listProposals'),

@@ -20,7 +20,7 @@ const mutations = {
   acceptProposal: true, rejectProposal: true, applyEdits: true, addUndoBoundary: true, undo: true, redo: true,
   setSlideHidden: true, setSlideBackground: true, addSection: true, renameSection: true, removeSection: true,
   moveSection: true, setSlideSize: true, materializeMasters: true, setSlideTransition: true, addAnimation: true,
-  setAnimation: true, removeAnimation: true, moveAnimation: true,
+  setAnimation: true, removeAnimation: true, moveAnimation: true, setCommentText: true, replaceAllText: true,
 } satisfies Record<PptxWorkerEditorOperation['method'], true>;
 
 export interface WorkerInputCoordinator extends PptxInputCoordinator {

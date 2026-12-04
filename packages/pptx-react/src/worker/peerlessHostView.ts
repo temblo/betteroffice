@@ -6,6 +6,8 @@ import { peerlessPainterFactories, type PeerlessPresentation } from './usePeerle
 import { peerlessSlideSelection, setPeerlessSlideSelection, subscribePeerlessSlideSelection } from './peerlessSlideSelection';
 import { peerlessAnimationSelection, peerlessSlideMotion, setPeerlessAnimationSelection,
   subscribePeerlessMotion } from './peerlessMotion';
+import { peerlessCommentSelection, peerlessComments, subscribePeerlessComments,
+  type PptxViewCommentThread } from './peerlessComments';
 
 /** @experimental */
 export interface PptxViewSlide {
@@ -75,6 +77,10 @@ export interface PptxViewSnapshot {
   animations: readonly AnimationSnapshot[];
   /** The effect the host selected with `selectAnimation`, which the animation commands act on. */
   selectedAnimationId: string | null;
+  /** Every comment thread of the deck, in slide order and then as they were made, read again as anyone edits them. */
+  comments: readonly PptxViewCommentThread[];
+  /** The thread or reply selected with `selectComment` or a pin, which the comment commands act on. */
+  selectedCommentId: string | null;
 }
 
 /**
@@ -180,7 +186,8 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
     changed();
   };
   const releases = [run.store.subscribePresentation(presented), run.store.subscribeStructure(changed),
-    run.store.subscribeEditState(changed), subscribePeerlessSlideSelection(run, changed), subscribePeerlessMotion(run, changed)];
+    run.store.subscribeEditState(changed), subscribePeerlessSlideSelection(run, changed), subscribePeerlessMotion(run, changed),
+    subscribePeerlessComments(run, changed)];
 
   function revisionOf(id: string, frame: PeerlessConfirmedFrame | null | undefined, title: string | null): number {
     const record = records.get(id);
@@ -261,10 +268,15 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
     const sameAnimations = previous !== null && JSON.stringify(previous.animations) === JSON.stringify(animations);
     const selectedAnimationId = animations.some((effect) => effect.id === peerlessAnimationSelection(run))
       ? peerlessAnimationSelection(run) : null;
+    const comments = peerlessComments(run);
+    const chosen = peerlessCommentSelection(run);
+    const selectedCommentId = chosen && comments.some((thread) => thread.id === chosen ||
+      thread.replies.some((reply) => reply.id === chosen)) ? chosen : null;
     if (previous && sameSlides && samePeers && sameSections && sameSelected && previous.masterView === masterView &&
       previous.readOnly === readOnly && previous.activeSlideId === activeSlideId &&
       previous.notes === notes && sameSelection(previous.selection, selection) && sameAnimations &&
-      previous.selectedAnimationId === selectedAnimationId) return previous;
+      previous.selectedAnimationId === selectedAnimationId && previous.comments === comments &&
+      previous.selectedCommentId === selectedCommentId) return previous;
     return Object.freeze({
       readOnly,
       slides: sameSlides ? previous!.slides : Object.freeze(slides.map((slide) =>
@@ -280,6 +292,8 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
       peers: samePeers ? previous!.peers : Object.freeze(nextPeers.map((peer) => Object.freeze(peer))),
       animations: sameAnimations ? previous!.animations : Object.freeze(animations.map((effect) => Object.freeze({ ...effect }))),
       selectedAnimationId,
+      comments,
+      selectedCommentId,
     });
   }
 

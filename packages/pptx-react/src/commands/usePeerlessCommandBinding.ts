@@ -15,6 +15,7 @@ import {
 import { commitComposition, hitConfirmedGeometry } from '../worker/peerlessViewStore';
 import { peerlessHistory } from '../worker/peerlessHistory';
 import { peerlessClipboard, peerlessPaste } from '../worker/peerlessClipboard';
+import { PeerlessPasteError, pastePeerlessClipboard, readClipboard, readPlainClipboard } from '../worker/peerlessPaste';
 import { peerlessObjectCommand } from '../worker/peerlessObjectCommands';
 import { peerlessArrangeCommand } from '../worker/peerlessArrangeCommands';
 import { peerlessDeleteSlide, peerlessInsertSlide } from '../worker/peerlessSlideCommands';
@@ -27,6 +28,10 @@ import { clipboardRefusal, pptxMenuGates } from './menuGates';
 import { pptxCellGates } from './cellGates';
 import { pptxDesignGates } from './designGates';
 import { pptxMotionGates } from './motionGates';
+import { pptxReviewGates, type PptxCommentAuthor } from './reviewGates';
+import { peerlessCommentCommand, peerlessReviewEnvironment, subscribePeerlessComments } from '../worker/peerlessComments';
+import { peerlessFindCommand } from '../worker/peerlessFind';
+import { peerlessSelectedShapes } from '../worker/peerlessMotion';
 import { peerlessMotionCommand, peerlessMotionEnvironment, subscribePeerlessMotion } from '../worker/peerlessMotion';
 import { peerlessDesignCommand, peerlessDesignEnvironment } from '../worker/peerlessDesignCommands';
 import { subscribePeerlessSlideSelection } from '../worker/peerlessSlideSelection';
@@ -43,7 +48,10 @@ const supported = new Set<PptxCommandId>(['bold', 'italic', 'underline', 'strike
   'insertTable', 'tableCellFill', 'tableBorders', 'mergeCells', 'splitCell', 'tableDistribute', 'tableStyleOptions',
   'cropPicture', 'replaceImage', 'resetPicture', 'altText', 'slideLayout', 'slideBackground', 'hideSlide', 'addSection',
   'renameSection', 'removeSection', 'moveSection', 'slideSize', 'editMaster', 'slideTransition', 'addAnimation', 'animation',
-  'removeAnimation', 'moveAnimation']);
+  'removeAnimation', 'moveAnimation', 'addComment', 'replyComment', 'editComment', 'resolveComment', 'deleteComment',
+  'replaceText', 'replaceAll']);
+const UNTARGETED = new Set<PptxCommandId>(['undo', 'redo', 'save', 'tool', 'insertImage', 'insertTable', 'replyComment',
+  'editComment', 'resolveComment', 'deleteComment', 'replaceText', 'replaceAll']);
 
 const IMMEDIATE = new Set<PptxCommandId>(['tool', 'insertImage', 'replaceImage', 'cropPicture', 'cut', 'copy', 'paste', 'pasteAsPlainText']);
 
@@ -66,6 +74,7 @@ function receipt(ack: PresentationCommandAck | null, env: PptxCommandEnvironment
 
 export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
   tool, setTool, openPicture, openReplacement, startCrop, save, focus, i18n, zoom, setZoom, review, proposals, setReview, exportPng, fontFamilies,
+  commentAuthor,
 }: { tool: PptxEditorTool; setTool(tool: PptxEditorTool): void; openPicture(): void;
   /** Picks a file whose image replaces the selected picture's. */
   openReplacement?(): void;
@@ -73,7 +82,7 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
   startCrop?(): boolean;
   save(): Promise<void>;
   focus(): void; i18n?: Translations; zoom: number | 'fit'; setZoom(value: number | 'fit'): void; review: PeerlessReviewState; proposals: Proposal[]; setReview: Dispatch<SetStateAction<PeerlessReviewState>>; exportPng(): Promise<void>;
-  fontFamilies?: readonly string[] },
+  fontFamilies?: readonly string[]; commentAuthor?: PptxCommentAuthor },
   hiddenCommands?: ReadonlySet<PptxCommandId>) {
   const { t } = useMenuTranslation();
   const controller = useMemo(() => createPptxCommandController(), [run]);
@@ -81,6 +90,8 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
   latestHiddenCommands.current = hiddenCommands;
   const latestFontFamilies = useRef(fontFamilies);
   latestFontFamilies.current = fontFamilies;
+  const latestAuthor = useRef(commentAuthor);
+  latestAuthor.current = commentAuthor;
   const binding = useMemo(() => {
     const environment = (executing: boolean): PptxCommandEnvironment => {
       const view = run?.store.getSnapshot();
@@ -111,9 +122,12 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
         fontFamilies: latestFontFamilies.current ?? DEFAULT_FONT_FAMILIES, fontSizes: DEFAULT_FONT_SIZES, proposals: { open: review.open, pending: proposals.map((proposal) => ({ id: proposal.id, label: proposal.note ?? proposal.agentId, stale: proposal.staleTargets.length > 0 })), canvas: { available: proposals.filter((proposal) => proposal.changes.some((change) => change.slideId === slideId || change.kind && change.kind !== 'content' || change.oldText !== change.newText || JSON.stringify(change.before) !== JSON.stringify(change.after))).map((proposal) => ({ id: proposal.id, label: proposal.note ?? proposal.agentId, stale: proposal.staleTargets.length > 0 })), selectedId: review.selectedId, diff: review.diff } },
         design: run ? peerlessDesignEnvironment(run) : undefined,
         motion: run ? peerlessMotionEnvironment(run) : undefined,
+        review: run ? peerlessReviewEnvironment(run, latestAuthor.current?.name.trim() ? latestAuthor.current : null,
+          peerlessSelectedShapes(run)) : undefined,
         hostDisabled: (id) => !supported.has(id),
         gates: (id, args, current) => pptxDesignGates(id, args, current) ?? pptxMotionGates(id, args, current) ??
-          pptxMenuGates(id, args, current) ?? pptxCellGates(id, args, current), translate: t };
+          pptxReviewGates(id, args, current) ?? pptxMenuGates(id, args, current) ?? pptxCellGates(id, args, current),
+        translate: t };
     };
     const value: PptxCommandBinding = {
       environment,
@@ -130,7 +144,7 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
         const origin = captured as Origin;
         if (!run?.current || origin.run !== run) return 'document-replaced';
         if (origin.slideId !== (run.store.getSnapshot().confirmed?.frame.slideId ?? null)) return 'target-changed';
-        if (!['undo', 'redo', 'save', 'tool', 'insertImage', 'insertTable'].includes(origin.id) && origin.target !== target(run)) return 'target-changed';
+        if (!UNTARGETED.has(origin.id) && origin.target !== target(run)) return 'target-changed';
         return null;
       },
       async perform<K extends PptxCommandId>(id: K, args: PptxCommandArgs[K], env: PptxCommandEnvironment) {
@@ -146,8 +160,24 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
           case 'cut': case 'copy': case 'paste': case 'pasteAsPlainText': {
             try {
               if (id === 'paste' || id === 'pasteAsPlainText') {
-                const ack = await peerlessPaste(run);
+                const selection = run.store.getSnapshot().selection;
+                const caret = selection && selection.kind !== 'object' && selection.kind !== 'shape';
+                const ack = id === 'pasteAsPlainText' && caret ? await peerlessPaste(run)
+                  : await (async () => {
+                    const data = id === 'paste' ? await readClipboard()
+                      : { files: [], html: '', text: await readPlainClipboard() };
+                    await run.store.fence();
+                    run.require();
+                    return pastePeerlessClipboard(run, data, (key) => env.translate(key), id === 'pasteAsPlainText');
+                  })().catch((error: unknown) => {
+                    if (error instanceof PeerlessPasteError) return error;
+                    throw error;
+                  });
                 run.require();
+                if (ack instanceof PeerlessPasteError) {
+                  return { ok: false, failure: commandReason(ack.key === 'paste.imageTooLarge' ? 'image-too-large'
+                    : 'image-unsupported', env) };
+                }
                 const result: PptxCommandResult = ack ? receipt(ack, env) : { ok: true, status: 'noop' };
                 if (result.ok) focus();
                 return result;
@@ -261,6 +291,20 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
             }
             break;
           }
+          case 'addComment': case 'replyComment': case 'editComment': case 'resolveComment': case 'deleteComment': {
+            operation = peerlessCommentCommand(run, env.review!, id, args as never);
+            if (!operation) return { ok: false, failure: commandReason(id === 'addComment' ? 'shape-required' : 'comment-required', env) };
+            break;
+          }
+          case 'replaceText': case 'replaceAll': {
+            const ack = await peerlessFindCommand(run, id, args as never);
+            run.require();
+            const result = (ack as (PresentationCommandAck & { mutationResult?: { ok?: boolean } }) | null);
+            if (!ack || ack.editResult?.ok === false || result?.mutationResult?.ok === false) {
+              return { ok: false, failure: commandReason('target-changed', env) };
+            }
+            return receipt(ack, env);
+          }
           case 'save': await save(); return { ok: true, status: 'executed' };
           case 'undo': case 'redo': operation = peerlessHistory(run.store, id); break;
           case 'bold': case 'italic': case 'underline': case 'strikethrough': operation = format(id); break;
@@ -325,7 +369,7 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
       controller.refresh();
     };
     const releases = [run.store.subscribeEditState(refresh), run.store.subscribePresentation(refresh),
-      subscribePeerlessSlideSelection(run, refresh), subscribePeerlessMotion(run, refresh)];
+      subscribePeerlessSlideSelection(run, refresh), subscribePeerlessMotion(run, refresh), subscribePeerlessComments(run, refresh)];
     return () => { for (const release of releases) release(); };
   }, [controller, run, binding]);
   return controller.store;

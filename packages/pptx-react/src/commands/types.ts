@@ -1,7 +1,9 @@
 import type {
   AnimationDirection, AnimationEffectName, AnimationPatch, AnimationTrigger, ArrangeMode, HyperlinkTarget,
-  LineDash, LineEndType, ParagraphAlignment, PptxEditRefusal, SlideTransitionPatch, TableAxis, TableBorderEdges,
+  LineDash, LineEndType, ParagraphAlignment, PptxEditRefusal, PptxTextQuery, PptxTextQueryMatch, SlideTransitionPatch,
+  TableAxis, TableBorderEdges,
 } from '@betteroffice/pptx';
+import type { PptxCommentAuthor } from './reviewGates';
 import type { TranslationKey } from '@betteroffice/pptx-i18n';
 import type { CommandReason, CommandState } from '../../../../shared/host-contracts/commands';
 import type { PluginCommandResult } from '../../../../shared/host-contracts/plugins';
@@ -322,6 +324,27 @@ export interface PptxCommandArgs {
   /** `force` applies a proposal whose targets changed after it was made. */
   proposalAccept: { proposalId: string; force?: boolean };
   proposalReject: { proposalId: string };
+  /**
+   * Adds a comment on `shapeId`, at `point` of the current slide in EMU, or on the leading selected
+   * shape, written as `author` or the editor's `commentAuthor`. One change; the new thread becomes
+   * the selected one. A deck without comments takes modern threads, which can be resolved.
+   */
+  addComment: { text: string; shapeId?: string; point?: { xEmu: number; yEmu: number }; author?: PptxCommentAuthor };
+  /** Replies to the thread `commentId` names or holds, or to the selected one. */
+  replyComment: { text: string; commentId?: string; author?: PptxCommentAuthor };
+  /** Replaces the text of a comment or reply the editor's `commentAuthor` wrote. */
+  editComment: { commentId: string; text: string };
+  /** Resolves a thread, the selected one by default, or reopens it with `resolved: false`. */
+  resolveComment: { resolved: boolean; commentId?: string };
+  /** Deletes a comment with its replies, or one reply; the selected one by default. */
+  deleteComment: { commentId?: string } | null;
+  /** Replaces one match `api.findAll` returned, while it still reads the same. One change. */
+  replaceText: { match: PptxTextQueryMatch; replacement: string };
+  /**
+   * Replaces every match of `query` a replacement can change, in slides, tables and notes; one
+   * change and one undo step. An empty replacement deletes them.
+   */
+  replaceAll: { query: PptxTextQuery; replacement: string };
 }
 
 /** @experimental */
@@ -486,6 +509,14 @@ export interface PptxCommandValues {
   proposalDiff: boolean;
   proposalAccept: null;
   proposalReject: null;
+  addComment: null;
+  replyComment: null;
+  editComment: null;
+  /** Whether the thread the command acts on is resolved. */
+  resolveComment: boolean | null;
+  deleteComment: null;
+  replaceText: null;
+  replaceAll: null;
 }
 
 /**
@@ -529,6 +560,18 @@ export type PptxCommandDisabledCode =
   | 'section-required'
   /** Animation commands need a selected effect, or a selected shape with one. */
   | 'animation-required'
+  /** Comment commands need a selected or named comment. */
+  | 'comment-required'
+  /** Adding and replying need an author, from the arguments or the editor's `commentAuthor`. */
+  | 'comment-author-required'
+  /** Only a comment's author edits its text. */
+  | 'not-comment-author'
+  /** Legacy comments cannot be resolved. */
+  | 'legacy-comments'
+  /** A pasted image is over the editor's 8 MiB picture limit. */
+  | 'image-too-large'
+  /** A pasted image is in a format a picture cannot hold. */
+  | 'image-unsupported'
   | 'review-active'
   /** The canvas diff of a proposal has not painted yet; reported by the canvas review control. */
   | 'preview-pending'

@@ -35,7 +35,7 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
   }
   const accessMethods = ['snapshot', 'story', 'searchText', 'listProposals', 'comments', 'previewProposal',
     'layoutSlide', 'layoutProposalSlide', 'layoutProposalDiffSlide', 'layoutProposalDiffSlideById', 'proposalSlideStrip', 'encodeStateVector', 'encodeStateAsUpdate',
-    'exportStructured', 'exportMarkdown'] as const;
+    'exportStructured', 'exportMarkdown', 'findAllText', 'commentFlavor'] as const;
   const operations = Object.fromEntries([...accessMethods, ...PRESENTATION_COMMAND_MUTATIONS].map((method) => [
     method, (...args: unknown[]) => {
       const invoke = () => Reflect.apply(handle[method], handle, args);
@@ -70,6 +70,9 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
     selectAnimation: () => { throw workerOnly('selectAnimation'); },
     slideAnimations: (slideId) => read(() => handle.slideMotion(slideId).animations ?? []),
     selectShapes: () => Promise.reject(workerOnly('selectShapes')),
+    selectComment: () => Promise.reject(workerOnly('selectComment')),
+    findAll: (query, options) => read(() => handle.findAllText(query, options)),
+    selectMatch: () => Promise.reject(workerOnly('selectMatch')),
     moveSlides: (slideIds, toIndex, sectionId) => slideGroup('move', slideIds, () => {
       handle.moveSlides(slideIds, toIndex, sectionId);
     }, toIndex, sectionId),

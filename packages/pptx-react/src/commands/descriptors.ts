@@ -115,6 +115,13 @@ export const PPTX_COMMAND_DESCRIPTORS: DescriptorTable = Object.freeze({
   proposalDiff: descriptor('proposalDiff', 'proposals.showDiff', false),
   proposalAccept: descriptor('proposalAccept', 'proposals.accept', true),
   proposalReject: descriptor('proposalReject', 'proposals.reject', true),
+  addComment: descriptor('addComment', 'toolbar.addComment', true),
+  replyComment: descriptor('replyComment', 'toolbar.replyComment', true),
+  editComment: descriptor('editComment', 'toolbar.editComment', true),
+  resolveComment: descriptor('resolveComment', 'toolbar.resolveComment', true),
+  deleteComment: descriptor('deleteComment', 'toolbar.deleteComment', true),
+  replaceText: descriptor('replaceText', 'toolbar.replaceText', true),
+  replaceAll: descriptor('replaceAll', 'toolbar.replaceAll', true),
 });
 
 export const PPTX_COMMAND_IDS = Object.freeze(

@@ -9,6 +9,7 @@ import type { PptxCommandStore } from '../commands/types';
 import { useTranslation } from '../i18n';
 import { formatPeerlessText } from './peerlessTextCommands';
 import { usePeerlessTextSelection } from './usePeerlessTextSelection';
+import type { PeerlessClipboardData } from './peerlessPaste';
 
 export type PeerlessInputShortcut = 'undo' | 'redo' | 'copy' | 'cut' | 'save';
 
@@ -19,11 +20,13 @@ export interface PeerlessTextInputProps {
   viewport?: { left: number; top: number; scale: number };
   commands?: PptxCommandStore;
   onShortcut?: (shortcut: PeerlessInputShortcut) => void;
+  /** Takes a paste that holds an image or HTML, or comes with no caret; true when it took it. */
+  onPaste?: (data: PeerlessClipboardData) => boolean;
 }
 
 let nextInputGroup = 0;
 
-export function PeerlessTextInput({ store, visual = store, viewport, onShortcut, commands, inputRef: providedInputRef }: PeerlessTextInputProps): ReactElement {
+export function PeerlessTextInput({ store, visual = store, viewport, onShortcut, onPaste, commands, inputRef: providedInputRef }: PeerlessTextInputProps): ReactElement {
   const { t } = useTranslation();
   const textInput = t('editor.textInput');
   const selectionAnnouncement = t('editor.selectionAnnouncement');
@@ -33,6 +36,8 @@ export function PeerlessTextInput({ store, visual = store, viewport, onShortcut,
   commandsRef.current = commands;
   const shortcutRef = useRef(onShortcut);
   shortcutRef.current = onShortcut;
+  const pasteRef = useRef(onPaste);
+  pasteRef.current = onPaste;
   const view = useSyncExternalStore(visual.subscribePresentation, visual.getSnapshot, visual.getSnapshot);
   const { move, selectAll } = usePeerlessTextSelection(store);
 
@@ -207,6 +212,13 @@ export function PeerlessTextInput({ store, visual = store, viewport, onShortcut,
       event.preventDefault();
       if (takeClipboardGesture(input!) === 'ignore') return;
       const text = event.clipboardData?.getData('text/plain') ?? '';
+      const files = [...event.clipboardData?.files ?? []].filter((file) => file.type.startsWith('image/'));
+      const html = event.clipboardData?.getData('text/html') ?? '';
+      const caret = peerlessInputReference(store, true) !== null && store.getSnapshot().selection?.kind !== 'object';
+      if ((files.length || html || !caret) && pasteRef.current?.({ files, html, text })) {
+        clearInput();
+        return;
+      }
       pastedText = text;
       insert(text, event.timeStamp, true);
       clearInput();

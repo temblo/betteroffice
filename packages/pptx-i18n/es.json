@@ -202,7 +202,14 @@
     "addAnimation": "Agregar animación",
     "animation": "Animación",
     "removeAnimation": "Quitar animación",
-    "moveAnimation": "Reordenar animación"
+    "moveAnimation": "Reordenar animación",
+    "addComment": "Agregar comentario",
+    "replyComment": "Responder",
+    "editComment": "Editar comentario",
+    "resolveComment": "Resolver",
+    "deleteComment": "Eliminar comentario",
+    "replaceText": "Reemplazar",
+    "replaceAll": "Reemplazar todo"
   },
   "slides": {
     "panelLabel": "Diapositivas",
@@ -389,7 +396,11 @@
       "pictureRequired": "Selecciona una imagen primero.",
       "masterView": "Esto no se aplica mientras se edita el patrón.",
       "sectionRequired": "Seleccione primero una diapositiva de una sección.",
-      "animationRequired": "Primero selecciona una animación."
+      "animationRequired": "Primero selecciona una animación.",
+      "commentRequired": "Primero selecciona un comentario.",
+      "commentAuthorRequired": "Los comentarios necesitan un nombre de autor.",
+      "notCommentAuthor": "Solo quien lo escribió puede editar este comentario.",
+      "legacyComments": "Los comentarios de esta presentación no se pueden resolver."
     },
     "cut": "Cortar",
     "copy": "Copiar",
@@ -537,5 +548,14 @@
     "escape": "Esc",
     "pageup": "Re Pág",
     "pagedown": "Av Pág"
+  },
+  "comments": {
+    "pins": "Comentarios",
+    "pin": "Comentario de {author}",
+    "resolvedPin": "Comentario resuelto de {author}"
+  },
+  "paste": {
+    "imageTooLarge": "Esa imagen es demasiado grande para pegarla.",
+    "imageUnsupported": "Ese formato de imagen no se puede pegar."
   }
 }

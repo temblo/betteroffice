@@ -4,7 +4,6 @@ import {
   documentGate,
   reviewGate,
   slideGate,
-  textGate,
   writeGate,
   type PptxCommandEnvironment,
   type PptxCommandEvaluation,
@@ -57,7 +56,8 @@ export function pptxMenuGates(id: PptxCommandId, args: unknown,
         (env.clipboardWrite ? null : 'clipboard-unavailable'));
     case 'paste':
     case 'pasteAsPlainText':
-      return evaluation(textGate(env) ?? (current?.kind === 'shape' ? 'text-selection-required' : null) ??
+      return evaluation(writeGate(env) ?? reviewGate(env) ??
+        (env.text === 'unsupported' ? 'unsupported-selection' : null) ?? slideGate(env) ??
         (env.clipboardRead ? null : 'clipboard-unavailable'));
     case 'deleteObject':
       return evaluation(writeGate(env) ?? reviewGate(env) ?? (env.shape ? null : 'shape-required'),

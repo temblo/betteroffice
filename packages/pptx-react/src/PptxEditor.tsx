@@ -320,6 +320,18 @@ export interface PptxAsyncPresentationProps {
    * @experimental
    */
   onContextMenu?: (event: PptxContextMenuEvent) => void;
+  /**
+   * Who the comment commands write as: `addComment` and `replyComment` take it when their
+   * arguments name nobody, and `editComment` changes only this author's comments.
+   * @experimental
+   */
+  commentAuthor?: { name: string; initials?: string };
+  /**
+   * Draws the current slide's comment threads as pins; defaults to true. A click on a pin selects
+   * its thread, which `api.view` reports.
+   * @experimental
+   */
+  commentPins?: boolean;
 }
 
 export type PptxAsyncEditorProps = Omit<PptxInThreadEditorProps,

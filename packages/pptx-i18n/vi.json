@@ -202,7 +202,14 @@
     "addAnimation": "Add animation",
     "animation": "Animation",
     "removeAnimation": "Remove animation",
-    "moveAnimation": "Reorder animation"
+    "moveAnimation": "Reorder animation",
+    "addComment": "Add comment",
+    "replyComment": "Reply",
+    "editComment": "Edit comment",
+    "resolveComment": "Resolve",
+    "deleteComment": "Delete comment",
+    "replaceText": "Replace",
+    "replaceAll": "Replace all"
   },
   "slides": {
     "panelLabel": "Trang chiếu",
@@ -389,7 +396,11 @@
       "pictureRequired": "Hãy chọn một hình ảnh trước.",
       "masterView": "Không áp dụng khi đang chỉnh sửa trang cái.",
       "sectionRequired": "Trước tiên hãy chọn một trang chiếu trong một phần.",
-      "animationRequired": "Select an animation first."
+      "animationRequired": "Select an animation first.",
+      "commentRequired": "Select a comment first.",
+      "commentAuthorRequired": "Comments need an author name.",
+      "notCommentAuthor": "Only its author can edit this comment.",
+      "legacyComments": "This presentation's comments cannot be resolved."
     },
     "cut": "Cắt",
     "copy": "Sao chép",
@@ -537,5 +548,14 @@
     "escape": "Esc",
     "pageup": "Page Up",
     "pagedown": "Page Down"
+  },
+  "comments": {
+    "pins": "Comments",
+    "pin": "Comment by {author}",
+    "resolvedPin": "Resolved comment by {author}"
+  },
+  "paste": {
+    "imageTooLarge": "That image is too large to paste.",
+    "imageUnsupported": "That image format cannot be pasted."
   }
 }

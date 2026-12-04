@@ -35,6 +35,8 @@ import { peerlessClipboard } from './peerlessClipboard';
 import { PeerlessReview, type PeerlessReviewState } from './PeerlessReview';
 import { peerlessExportPng } from './peerlessFrameSource';
 import { PeerlessPresence } from './PeerlessPresence';
+import { PeerlessCommentPins } from './PeerlessCommentPins';
+import { pastePeerlessClipboard } from './peerlessPaste';
 import { createPeerlessReplica, retirePeerlessReplica } from './peerlessCollaboration';
 import { navigatePeerlessSlide } from './peerlessNavigation';
 import { peerlessHistoryKey } from './peerlessHistory';
@@ -198,6 +200,13 @@ function Overlays({ run, commands, inputRef, canvas, preview, arrange, insertion
       width: Math.max(1, edited.width * fit.scale), height: Math.max(1, edited.height * fit.scale),
     }} />}
     <PeerlessTextInput inputRef={inputRef} store={run.store} commands={commands} visual={run.visual} viewport={{ left: 0, top: 0, scale: fit.scale }}
+      onPaste={(data) => {
+        if (view.editState.readOnly) return false;
+        void pastePeerlessClipboard(run, data, (key) => t(key)).catch((error: unknown) => {
+          if (!run.failure) onError(error instanceof Error ? error : new Error(String(error)));
+        });
+        return true;
+      }}
       onShortcut={(shortcut) => {
         if (shortcut === 'copy' || shortcut === 'cut') void peerlessClipboard(run, shortcut === 'cut').catch((error: unknown) => { if (!run.failure) onError(error instanceof Error ? error : new Error(String(error))); });
         if (shortcut === 'save' || shortcut === 'undo' || shortcut === 'redo') void commands.execute(shortcut, null);
@@ -387,7 +396,7 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
   }, [presentation]);
   const commands = usePeerlessCommandBinding(presentation, { tool: insertion.tool, setTool: insertion.setTool,
     openPicture, openReplacement, startCrop, save, focus, i18n: props.i18n, zoom, setZoom, review, proposals, setReview, exportPng,
-    fontFamilies: props.fontFamilies }, hiddenToolbarCommands);
+    fontFamilies: props.fontFamilies, commentAuthor: props.commentAuthor }, hiddenToolbarCommands);
   useLayoutEffect(() => {
     if (selectable || !presentation?.current) return;
     const { store, client } = presentation;
@@ -630,6 +639,7 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
         {plugins.managed && <PluginOverlays host={plugins.host} activations={plugins.activations} layerRef={plugins.layerRef} claimPointerEvents />}
         {presentation && !failure && props.collaboration?.presence && <PeerlessPresence run={presentation} presence={props.collaboration.presence}
           list={props.presenceList !== false} />}
+        {presentation && !failure && props.commentPins !== false && <PeerlessCommentPins run={presentation} />}
         {presentation && !review.diff && <Overlays run={presentation} commands={commands} inputRef={inputRef} canvas={canvas} preview={shapes.preview} arrange={arrange.preview}
           insertion={insertion.echo?.rect ?? null} editor={editor} cropping={cropping} onCropEnd={endCrop}
           onError={(error) => callbacks.current.onError?.(error)} />}

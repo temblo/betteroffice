@@ -14,6 +14,7 @@ import {
 } from '../components/toolbarTypes';
 import type { PptxDesignEnvironment } from './designGates';
 import type { PptxMotionEnvironment } from './motionGates';
+import type { PptxReviewEnvironment } from './reviewGates';
 import type {
   CommandReason,
   PptxAlignment,
@@ -136,6 +137,8 @@ export interface PptxCommandEnvironment {
   design?: PptxDesignEnvironment;
   /** The transitions, effects and selection the transition and animation commands read. */
   motion?: PptxMotionEnvironment;
+  /** The comments, selection and author the comment commands read. */
+  review?: PptxReviewEnvironment;
   /** A host-owned binding without a handler for `id`. */
   hostDisabled?(id: PptxCommandId): boolean;
   /** Gates for commands the binding brings along; `undefined` leaves `id` to the built-in gate. */
@@ -170,6 +173,12 @@ const REASON_KEYS: Record<PptxCommandFailureCode, TranslationKey> = {
   'master-view': 'commands.reasons.masterView',
   'section-required': 'commands.reasons.sectionRequired',
   'animation-required': 'commands.reasons.animationRequired',
+  'comment-required': 'commands.reasons.commentRequired',
+  'comment-author-required': 'commands.reasons.commentAuthorRequired',
+  'not-comment-author': 'commands.reasons.notCommentAuthor',
+  'legacy-comments': 'commands.reasons.legacyComments',
+  'image-too-large': 'paste.imageTooLarge',
+  'image-unsupported': 'paste.imageUnsupported',
   'review-active': 'commands.reasons.reviewActive',
   'preview-pending': 'commands.reasons.previewPending',
   'preview-failed': 'commands.reasons.previewFailed',

@@ -27,7 +27,7 @@ describe('PPTX command gate', () => {
   test('clipboard commands require text and the matching browser API', () => {
     for (const id of ['cut', 'copy', 'paste'] as const) {
       expect(gate(id, null)).toBeNull();
-      expect(gate(id, null, { text: null })).toBe('text-selection-required');
+      expect(gate(id, null, { text: null })).toBe(id === 'paste' ? null : 'text-selection-required');
       expect(gate(id, null, { text: 'unsupported' })).toBe('unsupported-selection');
       expect(gate(id, null, { reviewing: true })).toBe('review-active');
       expect(gate(id, {} as never)).toBe('invalid-arguments');
@@ -40,7 +40,8 @@ describe('PPTX command gate', () => {
       expect(gate(id, null, { clipboardWrite: false })).toBe('clipboard-unavailable');
     }
     expect(gate('paste', null, { text: caret })).toBeNull();
-    expect(gate('paste', null, { text: shape })).toBe('text-selection-required');
+    expect(gate('paste', null, { text: shape }), 'a paste without a caret makes a text box or picture').toBeNull();
+    expect(gate('paste', null, { text: null, slide: null })).toBe('slide-required');
     expect(gate('paste', null, { clipboardRead: false })).toBe('clipboard-unavailable');
     expect(gate('copy', null, { readOnly: true })).toBeNull();
     expect(gate('cut', null, { readOnly: true })).toBe('read-only');
