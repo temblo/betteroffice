@@ -546,3 +546,28 @@ test('replay_refusals_preserve_codes_and_noops_consume_sequence', async () => {
   expect(reply.revision).toBe(4);
   expect(presentationPeerHydration(worker)).toBe(identity);
 });
+
+test('theme_and_media_ops_match_across_handles', async () => {
+  const { peer, run } = await pair(fonts());
+  const apply = (op: PresentationReplayOp) => {
+    run({ method: 'addUndoBoundary', args: [] });
+    return run(op);
+  };
+  const slide = peer.snapshot().slides[0]!.id;
+  const colors = { dk1: '#111111', lt1: '#FFFFFF', dk2: '#222222', lt2: '#EEEEEE', accent1: '#123456', accent2: '#654321',
+    accent3: '#0A0B0C', accent4: '#C0B0A0', accent5: '#336699', accent6: '#993366', hlink: '#0000FF', folHlink: '#800080' };
+  apply({ method: 'applyBuiltinTheme', args: ['forest'] });
+  apply({ method: 'applyTheme', args: [{ name: 'Replayed', colors, fonts: { major: 'Georgia', minor: 'Arial' } }] });
+  apply({ method: 'setThemeColor', args: ['accent2', '#00AA00'] });
+  apply({ method: 'setThemeFont', args: ['major', 'Cambria'] });
+  const mp4 = Buffer.from([0, 0, 0, 0x18, ...Buffer.from('ftypmp42'), 0, 0, 0, 0, ...Buffer.from('mp42isom')]).toString('base64');
+  const added = apply({ method: 'addMedia', args: [slide, { name: 'Clip', contentType: 'video/mp4', mediaBase64: mp4 }] })
+    .outcome.result as { shapeId: string };
+  apply({ method: 'setMediaOptions', args: [slide, added.shapeId, { play: 'auto', loop: true }] });
+  const media = () => peer.snapshot().slides[0]!.shapes.find((shape) => shape.id === added.shapeId)?.media;
+  expect(media()?.options).toMatchObject({ play: 'auto', loop: true });
+  while (peer.canUndo()) expect(apply({ method: 'undo', args: [] }).outcome.applied).toBe(true);
+  expect(media()).toBeUndefined();
+  while (peer.canRedo()) expect(apply({ method: 'redo', args: [] }).outcome.applied).toBe(true);
+  expect(media()?.options.loop).toBe(true);
+}, 60_000);
