@@ -57,6 +57,9 @@ pub struct PdfExport {
     pub skipped_shadows: usize,
     /// Runs whose face the export could not embed, drawn as nothing.
     pub skipped_runs: usize,
+    /// Link areas, one per line a link covers, left out because their address is not `http`,
+    /// `https`, `mailto` or `tel`.
+    pub skipped_links: usize,
 }
 
 impl Presentation {
@@ -124,6 +127,7 @@ impl Presentation {
             .collect();
         let deck_len = visibility.len();
         let mut document = Document::new();
+        let mut skipped_links = 0;
         let mut state = ExportState {
             native_images,
             ..ExportState::default()
@@ -154,8 +158,12 @@ impl Presentation {
             }
             for link in links {
                 let target = match &link.target {
-                    TextLinkTarget::Url { href } => {
+                    TextLinkTarget::Url { href } if exported_scheme(href) => {
                         Some(Target::Action(Action::Link(LinkAction::new(href.clone()))))
+                    }
+                    TextLinkTarget::Url { .. } => {
+                        skipped_links += 1;
+                        None
                     }
                     TextLinkTarget::Slide { index } => {
                         page_of_slide.get(&(*index as usize)).copied().map(goto)
@@ -188,6 +196,7 @@ impl Presentation {
             skipped_images: state.skipped_images,
             skipped_shadows: state.skipped_shadows,
             skipped_runs: state.skipped_runs,
+            skipped_links,
         }))
     }
 
@@ -268,6 +277,15 @@ fn collect_assets(primitives: &[Primitive], visit: &mut dyn FnMut(&str)) {
             _ => {}
         }
     }
+}
+
+/// Whether a link address is `http`, `https`, `mailto` or `tel`, the schemes a PDF keeps.
+fn exported_scheme(href: &str) -> bool {
+    href.split_once(':').is_some_and(|(scheme, _)| {
+        ["http", "https", "mailto", "tel"]
+            .iter()
+            .any(|kept| scheme.eq_ignore_ascii_case(kept))
+    })
 }
 
 fn goto(page: usize) -> Target {

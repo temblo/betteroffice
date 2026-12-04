@@ -200,6 +200,102 @@ fn links_become_uri_and_page_links() {
     );
 }
 
+/// The demo deck with the first slide's runs linked to `targets`, in order, as external links.
+fn linked_deck(targets: &[&str]) -> Presentation {
+    let mut parts = ooxml_opc::unzip_parts(FIXTURE).unwrap();
+    let texts = [
+        "BETTEROFFICE  /  OPEN OOXML",
+        "Office files,",
+        "without the office.",
+        "A Rust-native editing engine",
+        "WASM",
+    ];
+    for (path, bytes) in &mut parts {
+        if !path.starts_with("ppt/slides/") {
+            continue;
+        }
+        let mut xml = String::from_utf8(bytes.clone()).unwrap();
+        if path == "ppt/slides/slide1.xml" {
+            for (index, text) in texts.iter().enumerate().take(targets.len()) {
+                let run = format!(r#"<a:latin typeface="Arial"/></a:rPr><a:t>{text}"#);
+                assert!(xml.contains(&run), "{text}");
+                xml = xml.replacen(
+                    &run,
+                    &format!(
+                        r#"<a:latin typeface="Arial"/><a:hlinkClick r:id="rIdLink{index}"/></a:rPr><a:t>{text}"#
+                    ),
+                    1,
+                );
+            }
+        } else if path == "ppt/slides/_rels/slide1.xml.rels" {
+            let links: String = targets
+                .iter()
+                .enumerate()
+                .map(|(index, target)| {
+                    format!(
+                        r#"<Relationship Id="rIdLink{index}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="{target}" TargetMode="External"/>"#
+                    )
+                })
+                .collect();
+            xml = xml.replace("</Relationships>", &format!("{links}</Relationships>"));
+        } else {
+            continue;
+        }
+        *bytes = xml.into_bytes();
+    }
+    let mut presentation = Presentation::open(&ooxml_opc::rezip_parts(&parts).unwrap()).unwrap();
+    for bold in [false, true] {
+        presentation
+            .register_font("Arial", bold, false, FONT)
+            .unwrap();
+    }
+    presentation
+}
+
+#[test]
+fn only_web_mail_and_phone_links_reach_the_pdf() {
+    let presentation = linked_deck(&[
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        r"\\server\share\run.exe",
+        "ms-msdt:/id PCWDiagnostic",
+        "HTTPS://example.com/kept",
+    ]);
+    let export = presentation
+        .export_pdf(&PdfOptions {
+            slide_ids: Some(vec![presentation.slide_ids().unwrap()[0].clone()]),
+            include_hidden: false,
+        })
+        .unwrap();
+    let document = Document::load_mem(&export.bytes).unwrap();
+    let links = annotations(&document, document.get_pages()[&1]);
+    let uris: Vec<Vec<u8>> = links
+        .iter()
+        .filter_map(|link| {
+            let action = dictionary(&document, link.get(b"A").ok()?)?;
+            Some(action.get(b"URI").ok()?.as_str().ok()?.to_vec())
+        })
+        .collect();
+    assert_eq!(uris, [b"HTTPS://example.com/kept".to_vec()]);
+    assert_eq!(links.len(), 1, "{links:?}");
+    assert_eq!(export.skipped_links, 5, "the ms-msdt link covers two lines");
+
+    let kept = linked_deck(&[
+        "mailto:someone@example.com",
+        "tel:+15550100",
+        "http://example.com",
+    ]);
+    let export = kept
+        .export_pdf(&PdfOptions {
+            slide_ids: Some(vec![kept.slide_ids().unwrap()[0].clone()]),
+            include_hidden: false,
+        })
+        .unwrap();
+    let document = Document::load_mem(&export.bytes).unwrap();
+    assert_eq!(annotations(&document, document.get_pages()[&1]).len(), 3);
+    assert_eq!(export.skipped_links, 0);
+}
+
 #[test]
 fn hidden_slides_are_left_out_unless_asked_for_or_named() {
     let presentation = deck();
