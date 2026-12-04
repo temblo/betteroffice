@@ -1,6 +1,6 @@
 import type {
   AnimationDirection, AnimationEffectName, AnimationPatch, AnimationTrigger, ArrangeMode, ChartDataRefusal, ChartTable,
-  ChartWorkbook, HyperlinkTarget,
+  ChartWorkbook, HyperlinkTarget, ThemeColorSlot, ThemeDefinition, ThemeFontSlot,
   LineDash, LineEndType, ParagraphAlignment, PptxEditRefusal, PptxTextQuery, PptxTextQueryMatch, SlideTransitionPatch,
   TableAxis, TableBorderEdges,
 } from '@betteroffice/pptx';
@@ -217,6 +217,12 @@ export interface PptxCommandArgs {
   altText: Partial<PptxAltText>;
   /** Replaces the selected chart's data as one change; `api.chartData` reads the table to start from. */
   chartData: { table: ChartTable };
+  /** Gives every master a built-in theme by id, or `theme` in full: colours, fonts and name. One change. */
+  theme: { builtin: string; theme?: never } | { theme: ThemeDefinition; builtin?: never };
+  /** Sets one colour of the deck's theme. */
+  themeColor: { slot: ThemeColorSlot; color: string };
+  /** Sets the theme's heading (`major`) or body (`minor`) typeface. */
+  themeFont: { slot: ThemeFontSlot; typeface: string };
   /** Puts the slides, the selected ones by default, on a layout of their master, placeholders mapped onto its own. */
   slideLayout: { layoutPartPath: string; slideIds?: readonly string[] };
   /** Sets the background of the slides, the selected ones by default, or of every slide with `all`. One change. */
@@ -440,6 +446,12 @@ export interface PptxCommandValues {
   altText: PptxAltText | null;
   /** Where the selected chart's data lives and why it cannot be edited, if it cannot. */
   chartData: PptxChartDataValue | null;
+  /** The deck's theme; the options are the built-in themes. */
+  theme: ThemeDefinition | null;
+  /** The deck theme's colours by slot. */
+  themeColor: Record<ThemeColorSlot, string> | null;
+  /** The deck theme's heading and body typefaces. */
+  themeFont: { major: string; minor: string } | null;
   /** The layout part of the selected slides; `null` when they differ. */
   slideLayout: string | null;
   /** The selected slides' background; `null` when they differ. */

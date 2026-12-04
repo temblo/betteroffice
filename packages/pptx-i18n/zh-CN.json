@@ -190,6 +190,9 @@
     "resetPictureAndSize": "重置图片和大小",
     "altText": "替换文字",
     "chartData": "Edit chart data",
+    "theme": "Theme",
+    "themeColor": "Theme color",
+    "themeFont": "Theme font",
     "slideLayout": "版式",
     "slideBackground": "背景",
     "hideSlide": "隐藏幻灯片",
@@ -562,5 +565,15 @@
     "imageTooLarge": "That image is too large to paste.",
     "imageUnsupported": "That image format cannot be pasted.",
     "textTooLong": "That text is too long to paste at once."
+  },
+  "themes": {
+    "classic": "Classic",
+    "slate": "Slate",
+    "ocean": "Ocean",
+    "forest": "Forest",
+    "sunset": "Sunset",
+    "berry": "Berry",
+    "paper": "Paper",
+    "graphite": "Graphite"
   }
 }

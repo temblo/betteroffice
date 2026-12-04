@@ -190,6 +190,9 @@
     "resetPictureAndSize": "그림 및 크기 원래대로",
     "altText": "대체 텍스트",
     "chartData": "Edit chart data",
+    "theme": "Theme",
+    "themeColor": "Theme color",
+    "themeFont": "Theme font",
     "slideLayout": "레이아웃",
     "slideBackground": "배경",
     "hideSlide": "슬라이드 숨기기",
@@ -562,5 +565,15 @@
     "imageTooLarge": "That image is too large to paste.",
     "imageUnsupported": "That image format cannot be pasted.",
     "textTooLong": "That text is too long to paste at once."
+  },
+  "themes": {
+    "classic": "Classic",
+    "slate": "Slate",
+    "ocean": "Ocean",
+    "forest": "Forest",
+    "sunset": "Sunset",
+    "berry": "Berry",
+    "paper": "Paper",
+    "graphite": "Graphite"
   }
 }

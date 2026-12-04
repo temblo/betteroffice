@@ -35,7 +35,7 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
   }
   const accessMethods = ['snapshot', 'story', 'searchText', 'listProposals', 'comments', 'previewProposal',
     'layoutSlide', 'layoutProposalSlide', 'layoutProposalDiffSlide', 'layoutProposalDiffSlideById', 'proposalSlideStrip', 'encodeStateVector', 'encodeStateAsUpdate',
-    'exportStructured', 'exportMarkdown', 'findAllText', 'commentFlavor', 'chartData'] as const;
+    'exportStructured', 'exportMarkdown', 'findAllText', 'commentFlavor', 'chartData', 'theme', 'builtinThemes', 'themeFromFile'] as const;
   const operations = Object.fromEntries([...accessMethods, ...PRESENTATION_COMMAND_MUTATIONS].map((method) => [
     method, (...args: unknown[]) => {
       const invoke = () => Reflect.apply(handle[method], handle, args);
@@ -82,6 +82,15 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
     setSlideNotes: (slideId, text) => mutate(() => handle.setSlideNotes(slideId, text)),
     chartData: (slideId, shapeId) => read(() => handle.chartData(slideId, shapeId)),
     setChartData: (slideId, shapeId, table) => mutate(() => { handle.setChartData(slideId, shapeId, table); }),
+    theme: () => read(() => handle.theme()),
+    builtinThemes: () => read(() => handle.builtinThemes()),
+    themeFromFile: (bytes) => read(() => handle.themeFromFile(bytes)),
+    applyTheme: (theme) => mutate(() => {
+      if ('builtin' in theme) handle.applyBuiltinTheme(theme.builtin);
+      else handle.applyTheme(theme);
+    }),
+    setThemeColor: (slot, color) => mutate(() => { handle.setThemeColor(slot, color); }),
+    setThemeFont: (slot, typeface) => mutate(() => { handle.setThemeFont(slot, typeface); }),
     commands: api.commands,
     get hydrated() { return true; },
     failure: undefined,

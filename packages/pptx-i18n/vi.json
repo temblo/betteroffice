@@ -190,6 +190,9 @@
     "resetPictureAndSize": "Đặt lại hình ảnh và kích cỡ",
     "altText": "Văn bản thay thế",
     "chartData": "Edit chart data",
+    "theme": "Theme",
+    "themeColor": "Theme color",
+    "themeFont": "Theme font",
     "slideLayout": "Bố cục",
     "slideBackground": "Nền",
     "hideSlide": "Ẩn trang chiếu",
@@ -562,5 +565,15 @@
     "imageTooLarge": "That image is too large to paste.",
     "imageUnsupported": "That image format cannot be pasted.",
     "textTooLong": "That text is too long to paste at once."
+  },
+  "themes": {
+    "classic": "Classic",
+    "slate": "Slate",
+    "ocean": "Ocean",
+    "forest": "Forest",
+    "sunset": "Sunset",
+    "berry": "Berry",
+    "paper": "Paper",
+    "graphite": "Graphite"
   }
 }

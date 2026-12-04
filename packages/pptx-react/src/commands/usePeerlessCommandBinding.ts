@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import { flushSync } from 'react-dom';
 import type { Translations } from '@betteroffice/pptx-i18n';
-import type { ParagraphPropertiesPatch, Proposal, TextStylePatch } from '@betteroffice/pptx';
+import type { ParagraphPropertiesPatch, Proposal, TextStylePatch, ThemeDefinition } from '@betteroffice/pptx';
 import type { PresentationCommandAck } from '@betteroffice/pptx/worker';
 import type { PeerlessReviewState } from '../worker/PeerlessReview';
 import { invokePeerless } from '../worker/peerlessObjectCommands';
@@ -27,6 +27,7 @@ import {
 import { clipboardRefusal, pptxMenuGates } from './menuGates';
 import { pptxCellGates } from './cellGates';
 import { pptxDesignGates } from './designGates';
+import { pptxThemeGates } from './themeGates';
 import { pptxMotionGates } from './motionGates';
 import { pptxReviewGates, type PptxCommentAuthor } from './reviewGates';
 import { peerlessCommentCommand, peerlessReviewEnvironment, subscribePeerlessComments } from '../worker/peerlessComments';
@@ -46,7 +47,7 @@ const supported = new Set<PptxCommandId>(['bold', 'italic', 'underline', 'strike
   'highlight', 'link', 'tool', 'insertImage', 'save', 'undo', 'redo', 'shapeFill', 'shapeStrokeColor', 'shapeStrokeWidth', 'shapeAdjustment', 'zOrder', 'insertSlide',
   'rotate', 'flip', 'align', 'group', 'ungroup', 'shapeGeometry', 'duplicate', 'shapeStrokeDash', 'shapeArrows', 'zoom', 'proposalsPanel', 'proposalSelect', 'proposalDiff', 'proposalAccept', 'proposalReject', 'slideshow', 'exportPng',
   'insertTable', 'tableCellFill', 'tableBorders', 'mergeCells', 'splitCell', 'tableDistribute', 'tableStyleOptions',
-  'cropPicture', 'replaceImage', 'resetPicture', 'altText', 'chartData', 'slideLayout', 'slideBackground', 'hideSlide', 'addSection',
+  'cropPicture', 'replaceImage', 'resetPicture', 'altText', 'chartData', 'theme', 'themeColor', 'themeFont', 'slideLayout', 'slideBackground', 'hideSlide', 'addSection',
   'renameSection', 'removeSection', 'moveSection', 'slideSize', 'editMaster', 'slideTransition', 'addAnimation', 'animation',
   'removeAnimation', 'moveAnimation', 'addComment', 'replyComment', 'editComment', 'resolveComment', 'deleteComment',
   'replaceText', 'replaceAll']);
@@ -115,7 +116,7 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
           run?.client.state.slides.map((entry) => entry.layoutPartPath),
           t
         ),
-        text, shape: view?.editState.object ?? null, tool, zoom,
+        text, shape: view?.editState.object ?? null, theme: view?.editState.theme ?? null, tool, zoom,
         slideCount: run?.client.state.slides.length ?? 0, table: view?.editState.toolbar.table ?? null,
         clipboardRead: typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function',
         clipboardWrite: typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function',
@@ -126,7 +127,8 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
           peerlessSelectedShapes(run)) : undefined,
         hostDisabled: (id) => !supported.has(id),
         gates: (id, args, current) => pptxDesignGates(id, args, current) ?? pptxMotionGates(id, args, current) ??
-          pptxReviewGates(id, args, current) ?? pptxMenuGates(id, args, current) ?? pptxCellGates(id, args, current),
+          pptxReviewGates(id, args, current) ?? pptxMenuGates(id, args, current) ?? pptxCellGates(id, args, current) ??
+          pptxThemeGates(id, args, current),
         translate: t };
     };
     const value: PptxCommandBinding = {
@@ -265,6 +267,23 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
           case 'tableCellFill': case 'tableBorders': case 'mergeCells': case 'splitCell': case 'tableDistribute': case 'tableStyleOptions':
             operation = peerlessTableCommand(run, env, id, args as never);
             break;
+          case 'theme': {
+            const themeArgs = args as PptxCommandArgs['theme'];
+            operation = 'builtin' in themeArgs && themeArgs.builtin !== undefined
+              ? invokePeerless(run, { method: 'applyBuiltinTheme', args: [themeArgs.builtin] })
+              : invokePeerless(run, { method: 'applyTheme', args: [(themeArgs as { theme: ThemeDefinition }).theme] });
+            break;
+          }
+          case 'themeColor': {
+            const { slot, color } = args as PptxCommandArgs['themeColor'];
+            operation = invokePeerless(run, { method: 'setThemeColor', args: [slot, color] });
+            break;
+          }
+          case 'themeFont': {
+            const { slot, typeface } = args as PptxCommandArgs['themeFont'];
+            operation = invokePeerless(run, { method: 'setThemeFont', args: [slot, typeface] });
+            break;
+          }
           case 'cropPicture': case 'replaceImage': case 'resetPicture': case 'altText': case 'chartData': {
             if (id === 'cropPicture' && args === null) {
               return startCrop?.() ? { ok: true, status: 'opened' } : { ok: false, failure: commandReason('picture-required', env) };

@@ -119,6 +119,8 @@ export interface PptxCommandEnvironment {
   slide: { id: string; layoutPartPath: string | null } | null;
   slideCount?: number;
   table?: PresentationCommandTableState | null;
+  /** The deck's theme, as the theme commands report it. */
+  theme?: import('@betteroffice/pptx').DeckTheme | null;
   clipboardRead?: boolean;
   clipboardWrite?: boolean;
   layouts: readonly PptxCommandChoice<'insertSlide'>[];

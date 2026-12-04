@@ -1,5 +1,6 @@
 import { PRESENTATION_COMMAND_MUTATIONS, hitGeometry, indexGeometry, PptxWorkerUnsupportedError } from '@betteroffice/pptx/worker';
-import type { AnimationSnapshot, ChartDataSnapshot, ChartTable, PptxEditRefusal, PptxFontFace, PptxTextQuery, PptxTextQueryMatch,
+import type { AnimationSnapshot, BuiltinTheme, ChartDataSnapshot, ChartTable, DeckTheme, PptxEditRefusal, ThemeColorSlot,
+  ThemeDefinition, ThemeFontSlot, PptxFontFace, PptxTextQuery, PptxTextQueryMatch,
   PptxTextQueryResult } from '@betteroffice/pptx';
 import { loadPeerlessComments, setPeerlessCommentSelection } from './peerlessComments';
 import type {
@@ -160,6 +161,41 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
    * @experimental
    */
   setChartData(slideId: string, shapeId: string, table: ChartTable): Promise<void>;
+  /**
+   * The deck's theme as its first master uses it: name, colours by slot and fonts. Works while
+   * `readOnly`.
+   * @experimental
+   */
+  theme(): Promise<DeckTheme>;
+  /**
+   * The themes the editor ships, with preview colours; their localized names are the `theme`
+   * command's option labels and the `themes.<id>` translations.
+   * @experimental
+   */
+  builtinThemes(): Promise<BuiltinTheme[]>;
+  /**
+   * The theme of a deck or template's first master, from its `.pptx` or `.potx` bytes. Bytes that
+   * are not a presentation reject with `invalid-arguments`.
+   * @experimental
+   */
+  themeFromFile(bytes: Uint8Array): Promise<ThemeDefinition>;
+  /**
+   * Gives every master a theme's colours, fonts and name as one change and one undo step: a
+   * built-in theme by id, or a whole theme such as `themeFromFile` reads. Shapes and text that
+   * take theirs from the theme follow. A theme the engine refuses rejects with `invalid-arguments`.
+   * @experimental
+   */
+  applyTheme(theme: { builtin: string } | ThemeDefinition): Promise<void>;
+  /**
+   * Sets one colour of the deck's theme, as `#RRGGBB`. One change.
+   * @experimental
+   */
+  setThemeColor(slot: ThemeColorSlot, color: string): Promise<void>;
+  /**
+   * Sets the theme's heading (`major`) or body (`minor`) typeface. One change.
+   * @experimental
+   */
+  setThemeFont(slot: ThemeFontSlot, typeface: string): Promise<void>;
 };
 
 const caller = { reportRefusal: false } as const;
@@ -327,6 +363,22 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
       }
     },
     setChartData: async (slideId, shapeId, table) => { await mutations.setChartData(slideId, shapeId, table); },
+    theme: () => read('theme'),
+    builtinThemes: () => read('builtinThemes'),
+    themeFromFile: async (bytes) => {
+      if (!(bytes instanceof Uint8Array)) throw new PptxCommandAdmissionError('invalid-arguments');
+      try { return await read('themeFromFile', bytes); }
+      catch (error) {
+        run.require();
+        throw error instanceof PptxCommandAdmissionError ? error : new PptxCommandAdmissionError('invalid-arguments');
+      }
+    },
+    applyTheme: async (theme) => {
+      if (theme && typeof theme === 'object' && 'builtin' in theme) await mutations.applyBuiltinTheme(theme.builtin);
+      else await mutations.applyTheme(theme);
+    },
+    setThemeColor: async (slot, color) => { await mutations.setThemeColor(slot, color); },
+    setThemeFont: async (slot, typeface) => { await mutations.setThemeFont(slot, typeface); },
     selectMatch: async (match) => {
       run.require();
       if (!match || typeof match.slideId !== 'string') throw new PptxCommandAdmissionError('invalid-arguments');
@@ -414,6 +466,9 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
     previewProposal: (id) => read('previewProposal', id), layoutSlide: (index) => read('layoutSlide', index),
     slideMotion: (slideId) => read('slideMotion', slideId),
     chartData: (slideId, shapeId) => read('chartData', slideId, shapeId),
+    theme: () => read('theme'),
+    builtinThemes: () => read('builtinThemes'),
+    themeFromFile: (bytes) => read('themeFromFile', bytes),
     findAllText: (query, options) => read('findAllText', query, options),
     commentFlavor: () => read('commentFlavor'),
     layoutProposalSlide: (id, index) => read('layoutProposalSlide', id, index), layoutProposalDiffSlide: (id, index) => read('layoutProposalDiffSlide', id, index),

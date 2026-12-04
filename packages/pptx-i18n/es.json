@@ -190,6 +190,9 @@
     "resetPictureAndSize": "Restablecer imagen y tamaño",
     "altText": "Texto alternativo",
     "chartData": "Editar datos del gráfico",
+    "theme": "Tema",
+    "themeColor": "Color del tema",
+    "themeFont": "Fuente del tema",
     "slideLayout": "Diseño",
     "slideBackground": "Fondo",
     "hideSlide": "Ocultar diapositiva",
@@ -562,5 +565,15 @@
     "imageTooLarge": "Esa imagen es demasiado grande para pegarla.",
     "imageUnsupported": "Ese formato de imagen no se puede pegar.",
     "textTooLong": "Ese texto es demasiado largo para pegarlo de una vez."
+  },
+  "themes": {
+    "classic": "Clásico",
+    "slate": "Pizarra",
+    "ocean": "Océano",
+    "forest": "Bosque",
+    "sunset": "Atardecer",
+    "berry": "Frutos rojos",
+    "paper": "Papel",
+    "graphite": "Grafito"
   }
 }
