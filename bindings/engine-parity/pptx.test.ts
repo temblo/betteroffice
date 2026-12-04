@@ -499,6 +499,56 @@ const rows: Row<Pptx>[] = [
   },
   { method: 'PptxDocument.materializeMastersJson', mutates: true, call: ({ doc }) => doc.materializeMastersJson() },
   {
+    method: 'PptxDocument.setSlideTransitionJson',
+    mutates: true,
+    call: ({ doc }) => doc.setSlideTransitionJson(json({ slideId: slideId(doc, 1),
+      transition: { kind: 'push', direction: 'up', durationMs: 1200, advanceAfterMs: 4000 } })),
+  },
+  {
+    method: 'PptxDocument.addAnimationJson',
+    mutates: true,
+    call: ({ doc }) => doc.addAnimationJson(json({ slideId: shape(doc, 'Body').slideId,
+      animation: { shapeId: shape(doc, 'Body').shapeId, class: 'entrance', effect: 'fly', direction: 'left', byParagraph: true } })),
+  },
+  defineRow({
+    method: 'PptxDocument.setAnimationJson',
+    mutates: true,
+    setup: ({ doc }: Pptx) => doc.addAnimationJson(json({ slideId: shape(doc, 'Body').slideId,
+      animation: { shapeId: shape(doc, 'Body').shapeId, class: 'emphasis', effect: 'spin' } })),
+    call: ({ doc }) => doc.setAnimationJson(json({ slideId: shape(doc, 'Body').slideId,
+      animationId: snapshot(doc).slides.find((slide) => slide.id === shape(doc, 'Body').slideId)!.animations![0]!.id,
+      patch: { amount: 90, direction: 'counterClockwise', trigger: 'afterPrevious', delayMs: 250 } })),
+  }),
+  defineRow({
+    method: 'PptxDocument.moveAnimationJson',
+    mutates: true,
+    setup: ({ doc }: Pptx) => {
+      for (const effect of ['fade', 'zoom']) {
+        doc.addAnimationJson(json({ slideId: shape(doc, 'Body').slideId,
+          animation: { shapeId: shape(doc, 'Body').shapeId, class: 'entrance', effect } }));
+      }
+    },
+    call: ({ doc }) => doc.moveAnimationJson(json({ slideId: shape(doc, 'Body').slideId,
+      animationId: snapshot(doc).slides.find((slide) => slide.id === shape(doc, 'Body').slideId)!.animations![1]!.id, toIndex: 0 })),
+  }),
+  defineRow({
+    method: 'PptxDocument.removeAnimationJson',
+    mutates: true,
+    setup: ({ doc }: Pptx) => doc.addAnimationJson(json({ slideId: shape(doc, 'Body').slideId,
+      animation: { shapeId: shape(doc, 'Body').shapeId, class: 'exit', effect: 'wipe' } })),
+    call: ({ doc }) => doc.removeAnimationJson(json({ slideId: shape(doc, 'Body').slideId,
+      animationId: snapshot(doc).slides.find((slide) => slide.id === shape(doc, 'Body').slideId)!.animations![0]!.id })),
+  }),
+  defineRow({
+    method: 'PptxDocument.slideMotionJson',
+    setup: ({ doc }: Pptx) => {
+      doc.addAnimationJson(json({ slideId: shape(doc, 'Body').slideId,
+        animation: { shapeId: shape(doc, 'Body').shapeId, class: 'emphasis', effect: 'growShrink', amount: 120 } }));
+      doc.setSlideTransitionJson(json({ slideId: shape(doc, 'Body').slideId, transition: { kind: 'fade', throughBlack: true } }));
+    },
+    call: ({ doc }) => doc.slideMotionJson(json({ slideId: shape(doc, 'Body').slideId })),
+  }),
+  {
     method: 'PptxDocument.setMasterView',
     call: ({ doc }) => { doc.setMasterView(true); return doc.snapshotJson(); },
   },
