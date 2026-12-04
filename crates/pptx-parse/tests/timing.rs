@@ -361,6 +361,52 @@ fn kept_effects_write_back_as_they_were_read() {
 }
 
 #[test]
+fn a_reference_to_a_kept_effect_from_another_sequence_follows_its_new_id() {
+    let trigger =
+        r#"<p:cond evt="onClick" delay="0"><p:tgtEl><p:spTgt spid="4"/></p:tgtEl></p:cond>"#;
+    let linked = ANIMATED.replacen(
+        trigger,
+        &format!(r#"{trigger}<p:cond evt="onEnd" delay="0"><p:tn val="5"/></p:cond>"#),
+        1,
+    );
+    assert_ne!(linked, ANIMATED);
+    let source = deck(&linked);
+    let package = parse_pptx(&source).unwrap();
+    let mut writes: Vec<EffectWrite> = package.slides[0]
+        .animations
+        .iter()
+        .map(|effect| kept(effect, path_of(effect.shape_id.unwrap())))
+        .collect();
+    writes.rotate_left(1);
+    let xml = slide_part(&write(&source, None, Some(TimingWrite { effects: writes })));
+    let fade = tags(&xml, "cTn")
+        .into_iter()
+        .find(|attributes| {
+            attributes.contains(&("presetID".to_owned(), "10".to_owned()))
+                && attributes.contains(&("presetClass".to_owned(), "entr".to_owned()))
+        })
+        .and_then(|attributes| {
+            attributes
+                .into_iter()
+                .find(|(key, _)| key == "id")
+                .map(|(_, value)| value)
+        })
+        .unwrap();
+    assert_ne!(fade, "5", "the rotated effect takes a new id");
+    let references: Vec<String> = tags(&xml, "tn")
+        .into_iter()
+        .filter_map(|attributes| {
+            attributes
+                .into_iter()
+                .find(|(key, _)| key == "val")
+                .map(|(_, value)| value)
+        })
+        .filter(|value| value != "2")
+        .collect();
+    assert_eq!(references, vec![fade], "{xml}");
+}
+
+#[test]
 fn reordered_removed_and_new_effects_rewrite_the_sequence() {
     use AnimationClass::*;
     use AnimationTrigger::*;

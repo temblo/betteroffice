@@ -1059,7 +1059,8 @@ pub struct EffectWrite {
     pub delay_ms: u32,
     pub duration_ms: u32,
     /// The paragraph ranges a written effect builds, one effect each; empty for the whole
-    /// shape.
+    /// shape. For an effect kept from the source, the ranges its nodes take instead of theirs, a
+    /// build repeating its last node for each range past them; empty keeps them.
     pub paragraphs: Vec<[u32; 2]>,
     /// Builds one paragraph after another, so its `p:bldP` says `build="p"`.
     pub by_paragraph: bool,
@@ -1121,14 +1122,7 @@ impl Ids {
         id.to_string()
     }
 
-    /// Gives every `p:cTn` under `element` a fresh id, and points `p:tn` references inside it
-    /// at the new ids.
-    fn renumber(&mut self, element: &mut XmlElement) {
-        let mut renamed = HashMap::new();
-        self.assign(element, &mut renamed);
-        relink(element, &renamed);
-    }
-
+    /// Gives every `p:cTn` under `element` a fresh id, noting each old id's new one in `renamed`.
     fn assign(&mut self, element: &mut XmlElement, renamed: &mut HashMap<String, String>) {
         if element.local_name() == "cTn" {
             let id = self.take();
@@ -1162,6 +1156,18 @@ fn shape_ids_in(element: &XmlElement, ids: &mut BTreeSet<u32>) {
     for target in element.descendants_named("spTgt") {
         if let Some(id) = number(target.attribute("spid")) {
             ids.insert(id);
+        }
+    }
+}
+
+fn set_paragraph_ranges(element: &mut XmlElement, [start, end]: [u32; 2]) {
+    if element.local_name() == "pRg" {
+        element.set_attribute("st", start.to_string());
+        element.set_attribute("end", end.to_string());
+    }
+    for child in &mut element.children {
+        if let XmlNode::Element(child) = child {
+            set_paragraph_ranges(child, [start, end]);
         }
     }
 }
@@ -1553,6 +1559,8 @@ struct Placed {
     trigger: AnimationTrigger,
     delay: u32,
     duration: u32,
+    /// It is the source part's, so `p:tn` references to its nodes follow their new ids.
+    source: bool,
 }
 
 /// Writes the slide's `p:timing` for `write`: kept effects with fresh ids and starts, modeled
@@ -1651,8 +1659,29 @@ pub(crate) fn patch_timing(
             })
         };
         if raw {
-            for (index, par) in kept.into_iter().enumerate() {
-                let mut par = par.clone();
+            let kept: Vec<XmlElement> = if effect.paragraphs.is_empty() {
+                kept.into_iter().cloned().collect()
+            } else if effect.by_paragraph {
+                effect
+                    .paragraphs
+                    .iter()
+                    .enumerate()
+                    .map(|(index, range)| {
+                        let mut par = kept[index.min(kept.len() - 1)].clone();
+                        set_paragraph_ranges(&mut par, *range);
+                        par
+                    })
+                    .collect()
+            } else {
+                kept.into_iter()
+                    .map(|par| {
+                        let mut par = par.clone();
+                        set_paragraph_ranges(&mut par, effect.paragraphs[0]);
+                        par
+                    })
+                    .collect()
+            };
+            for (index, mut par) in kept.into_iter().enumerate() {
                 let old =
                     first_shape_target(&par).and_then(|target| number(target.attribute("spid")));
                 if let (Some(old), Some(new)) = (old, spid)
@@ -1675,6 +1704,7 @@ pub(crate) fn patch_timing(
                     trigger: effect.trigger,
                     delay,
                     duration,
+                    source: true,
                 });
             }
             if let (Some(old_spid), Some(spid), Some(group)) = (
@@ -1747,6 +1777,7 @@ pub(crate) fn patch_timing(
                 trigger: effect.trigger,
                 delay: effect.delay_ms,
                 duration: effect.duration_ms,
+                source: false,
             });
         }
         if let (true, Some(group)) = (effect.text, group)
@@ -1799,9 +1830,48 @@ pub(crate) fn patch_timing(
             },
         }
     }
-    let mut main_children = builder.el("childTnLst");
     let mut ids = Ids { next: 3 };
+    let mut renamed = HashMap::new();
+    let mut numbered = Vec::with_capacity(clicks.len());
     for (automatic, groups) in clicks {
+        let click_id = ids.take();
+        let mut timed = Vec::with_capacity(groups.len());
+        let mut start: u64 = 0;
+        for mut group in groups {
+            let group_id = ids.take();
+            let end = group
+                .iter()
+                .map(|effect| u64::from(effect.delay) + u64::from(effect.duration))
+                .max()
+                .unwrap_or(0);
+            for effect in &mut group {
+                if effect.source {
+                    ids.assign(&mut effect.par, &mut renamed);
+                } else {
+                    ids.assign(&mut effect.par, &mut HashMap::new());
+                }
+            }
+            timed.push((group_id, start, group));
+            start += end;
+        }
+        numbered.push((automatic, click_id, timed));
+    }
+    let mut others = others;
+    for sequence in &mut others {
+        ids.assign(sequence, &mut renamed);
+    }
+    for (_, _, timed) in &mut numbered {
+        for (_, _, group) in timed {
+            for effect in group.iter_mut().filter(|effect| effect.source) {
+                relink(&mut effect.par, &renamed);
+            }
+        }
+    }
+    for sequence in &mut others {
+        relink(sequence, &renamed);
+    }
+    let mut main_children = builder.el("childTnLst");
+    for (automatic, click_id, timed) in numbered {
         let mut conditions = builder
             .el("stCondLst")
             .with_child(builder.el("cond").with_attribute("delay", "indefinite"));
@@ -1814,19 +1884,10 @@ pub(crate) fn patch_timing(
                     .with_child(builder.el("tn").with_attribute("val", "2")),
             );
         }
-        let click_id = ids.take();
         let mut group_list = builder.el("childTnLst");
-        let mut start: u64 = 0;
-        for group in groups {
-            let group_id = ids.take();
-            let end = group
-                .iter()
-                .map(|effect| u64::from(effect.delay) + u64::from(effect.duration))
-                .max()
-                .unwrap_or(0);
+        for (group_id, start, group) in timed {
             let mut effect_list = builder.el("childTnLst");
-            for mut effect in group {
-                ids.renumber(&mut effect.par);
+            for effect in group {
                 effect_list = effect_list.with_child(effect.par);
             }
             group_list = group_list.with_child(
@@ -1844,7 +1905,6 @@ pub(crate) fn patch_timing(
                         .with_child(effect_list),
                 ),
             );
-            start += end;
         }
         main_children = main_children.with_child(
             builder.el("par").with_child(
@@ -1895,8 +1955,7 @@ pub(crate) fn patch_timing(
                 ),
         );
     }
-    for mut sequence in others {
-        ids.renumber(&mut sequence);
+    for sequence in others {
         root_children = root_children.with_child(sequence);
     }
     let mut timing = builder.el("timing").with_child(

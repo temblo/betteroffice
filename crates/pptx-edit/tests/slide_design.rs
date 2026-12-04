@@ -601,6 +601,48 @@ fn batch_steps_hide_slides_set_picture_backgrounds_and_resize() {
 }
 
 #[test]
+fn a_batch_refuses_hiding_every_slide_of_the_show() {
+    let session = DeckSession::open(&deck(7_903), 7_904).unwrap();
+    let slides = ids(&session);
+    assert!(slides.len() >= 3);
+    let hide = |id: &str| serde_json::json!({"op": "setSlideHidden", "target": {"slideId": id}, "hidden": true});
+    let every: Vec<serde_json::Value> = slides.iter().map(|id| hide(id)).collect();
+    let refused = batch(&session, serde_json::Value::Array(every));
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert_eq!(refused["failure"]["code"], "invalid-step", "{refused}");
+    assert_eq!(
+        refused["failure"]["stepIndex"],
+        slides.len() - 1,
+        "{refused}"
+    );
+    assert!(
+        session
+            .snapshot()
+            .unwrap()
+            .slides
+            .iter()
+            .all(|slide| slide.hidden != Some(true))
+    );
+    let mut with_new: Vec<serde_json::Value> = slides.iter().map(|id| hide(id)).collect();
+    with_new.push(serde_json::json!({"op": "insertSlide", "after": slides[0]}));
+    let kept = batch(&session, serde_json::Value::Array(with_new));
+    assert_eq!(kept["ok"], true, "a new slide stays shown: {kept}");
+    assert!(session.undo());
+    assert_eq!(
+        batch(&session, serde_json::json!([hide(&slides[0])]))["ok"],
+        true
+    );
+    let mut duplicated =
+        vec![serde_json::json!({"op": "duplicateSlide", "target": {"slideId": slides[0]}})];
+    duplicated.extend(slides[1..].iter().map(|id| hide(id)));
+    let duplicated = batch(&session, serde_json::Value::Array(duplicated));
+    assert_eq!(
+        duplicated["failure"]["code"], "invalid-step",
+        "a copy of a hidden slide is hidden: {duplicated}"
+    );
+}
+
+#[test]
 fn batch_steps_add_rename_move_and_remove_sections() {
     let session = DeckSession::open(&deck(7_911), 7_912).unwrap();
     let slides = ids(&session);

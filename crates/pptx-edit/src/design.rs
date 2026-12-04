@@ -61,6 +61,14 @@ pub(crate) fn ensure_roots(doc: &Doc) {
     txn.get_or_insert_map(crate::ANIMATIONS);
 }
 
+/// A client id derived from `seed`, below the bootstrap client.
+pub(crate) fn derived_client(seed: &[u8]) -> u64 {
+    let digest = Sha256::digest(seed);
+    let mut bytes = [0_u8; 8];
+    bytes.copy_from_slice(&digest[..8]);
+    (u64::from_le_bytes(bytes) & crate::MAX_SAFE_CLIENT_ID).clamp(1, crate::BOOTSTRAP_CLIENT_ID - 1)
+}
+
 /// Writes what `write` does from a client derived from `seed`, so replicas that write the same
 /// thing at once write the same items and merge them.
 pub(crate) fn write_deterministically(
@@ -68,12 +76,7 @@ pub(crate) fn write_deterministically(
     seed: &[u8],
     write: impl FnOnce(&mut TransactionMut<'_>) -> EditResult<()>,
 ) -> EditResult<()> {
-    let digest = Sha256::digest(seed);
-    let mut bytes = [0_u8; 8];
-    bytes.copy_from_slice(&digest[..8]);
-    let client = (u64::from_le_bytes(bytes) & crate::MAX_SAFE_CLIENT_ID)
-        .clamp(1, crate::BOOTSTRAP_CLIENT_ID - 1);
-    let scratch = crate::doc_with_client_id(client);
+    let scratch = crate::doc_with_client_id(derived_client(seed));
     {
         let state = doc
             .transact()

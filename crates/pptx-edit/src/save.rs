@@ -190,7 +190,7 @@ fn deck_write(
                 layout_part_path: changed_layout(slide, base),
                 hidden: (slide.hidden != base.hidden).then(|| slide.hidden.unwrap_or(false)),
                 transition: transition_write(slide, base),
-                timing: (slide.animations != base.animations).then(|| timing_write(slide)),
+                timing: timing_changed(slide, base).then(|| timing_write(slide, Some(base))),
             },
             None if slide.source_part_path.is_some() => {
                 let mut base = baseline
@@ -222,7 +222,7 @@ fn deck_write(
                     layout_part_path: changed_layout(slide, &base),
                     hidden: (slide.hidden != base.hidden).then(|| slide.hidden.unwrap_or(false)),
                     transition: transition_write(slide, &base),
-                    timing: (slide.animations != base.animations).then(|| timing_write(slide)),
+                    timing: timing_changed(slide, &base).then(|| timing_write(slide, Some(&base))),
                 }
             }
             None => SlideWrite::Add {
@@ -239,7 +239,7 @@ fn deck_write(
                 },
                 hidden: slide.hidden == Some(true),
                 transition: slide.transition.clone().map(TransitionWrite::Set),
-                timing: (!slide.animations.is_empty()).then(|| timing_write(slide)),
+                timing: (!slide.animations.is_empty()).then(|| timing_write(slide, None)),
             },
         };
         slides.push(write);
@@ -260,8 +260,66 @@ fn transition_write(current: &SlideSnapshot, baseline: &SlideSnapshot) -> Option
     })
 }
 
+/// The paragraph ranges an effect on text plays: each group of a by-paragraph build, or the
+/// range of an effect on part of the text, kept within the text.
+fn played_ranges(effect: &crate::AnimationSnapshot, shape: &ShapeSnapshot) -> Vec<[u32; 2]> {
+    if effect.by_paragraph {
+        let groups = crate::motion::paragraph_groups(shape);
+        return if groups.is_empty() {
+            vec![[0, 0]]
+        } else {
+            groups
+        };
+    }
+    let last = shape
+        .text_stories
+        .first()
+        .map_or(0, |story| story.paragraphs.len().saturating_sub(1) as u32);
+    effect
+        .paragraphs
+        .map(|[start, end]| [start.min(last), end.min(last)])
+        .into_iter()
+        .collect()
+}
+
+/// The ranges a kept effect's nodes are written with when the text moved under them since the
+/// file; `None` while they still fit.
+fn moved_ranges(
+    effect: &crate::AnimationSnapshot,
+    shape: &ShapeSnapshot,
+    base: Option<&SlideSnapshot>,
+) -> Option<Vec<[u32; 2]>> {
+    if !effect.by_paragraph && effect.paragraphs.is_none() {
+        return None;
+    }
+    let ranges = played_ranges(effect, shape);
+    let before = base
+        .and_then(|base| crate::motion::find_shape(&base.shapes, &shape.id))
+        .map(|(shape, _)| played_ranges(effect, shape));
+    let read = if effect.by_paragraph {
+        before
+    } else {
+        effect.paragraphs.map(|range| vec![range])
+    };
+    (read.as_ref() != Some(&ranges)).then_some(ranges)
+}
+
+/// Whether the slide's main sequence is written again: its effects changed, or text moved under
+/// an effect that plays by paragraph or on part of the text.
+fn timing_changed(slide: &SlideSnapshot, base: &SlideSnapshot) -> bool {
+    slide.animations != base.animations
+        || slide.animations.iter().any(|effect| {
+            !effect.source_nodes.is_empty()
+                && effect
+                    .shape_id
+                    .as_deref()
+                    .and_then(|id| crate::motion::find_shape(&slide.shapes, id))
+                    .is_some_and(|(shape, _)| moved_ranges(effect, shape, Some(base)).is_some())
+        })
+}
+
 /// The slide's main sequence, each effect finding its shape by its place in the written tree.
-fn timing_write(slide: &SlideSnapshot) -> TimingWrite {
+fn timing_write(slide: &SlideSnapshot, base: Option<&SlideSnapshot>) -> TimingWrite {
     fn index(
         shapes: &[ShapeSnapshot],
         path: &mut Vec<usize>,
@@ -300,12 +358,12 @@ fn timing_write(slide: &SlideSnapshot) -> TimingWrite {
                 trigger: effect.trigger,
                 delay_ms: effect.delay_ms,
                 duration_ms: effect.duration_ms,
-                paragraphs: if effect.by_paragraph {
-                    shape
-                        .map(crate::motion::paragraph_groups)
-                        .unwrap_or_default()
-                } else {
-                    effect.paragraphs.into_iter().collect()
+                paragraphs: match shape {
+                    Some(shape) if !effect.source_nodes.is_empty() => {
+                        moved_ranges(effect, shape, base).unwrap_or_default()
+                    }
+                    Some(shape) => played_ranges(effect, shape),
+                    None => effect.paragraphs.into_iter().collect(),
                 },
                 by_paragraph: effect.by_paragraph,
                 group_id: effect.group_id,

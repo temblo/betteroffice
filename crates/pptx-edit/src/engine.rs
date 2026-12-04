@@ -2254,6 +2254,70 @@ mod tests {
     }
 
     #[test]
+    fn a_slide_summary_stamps_its_effects_so_a_trigger_change_shows() {
+        let document = Document::open_collaborative(DECK, 92.0, TEST_HOST).unwrap();
+        let session = document.session();
+        let slide_id = session.slide_ids().unwrap()[0].clone();
+        let shape_id = session.snapshot().unwrap().slides[0].shapes[0].id.clone();
+        let context = crate::EditCtx::local("test");
+        let stamp = || {
+            let metadata = envelope(&document.session_metadata_json().unwrap());
+            let slide = metadata["slides"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|slide| slide["id"] == slide_id.as_str())
+                .unwrap()
+                .clone();
+            (
+                slide["animations"].clone(),
+                slide["animationsStamp"].clone(),
+            )
+        };
+        let before = stamp();
+        let effect = session
+            .add_animation(
+                &context,
+                &slide_id,
+                &crate::AnimationDraft {
+                    shape_id,
+                    class: crate::AnimationClass::Entrance,
+                    effect: "fade".to_owned(),
+                    direction: None,
+                    amount: None,
+                    trigger: None,
+                    delay_ms: None,
+                    duration_ms: None,
+                    by_paragraph: None,
+                    index: None,
+                },
+            )
+            .unwrap()
+            .animation_id;
+        let added = stamp();
+        assert_ne!(added.1, before.1);
+        assert!(added.1.is_string());
+        for patch in [
+            crate::AnimationPatch {
+                trigger: Some(crate::AnimationTrigger::AfterPrevious),
+                ..crate::AnimationPatch::default()
+            },
+            crate::AnimationPatch {
+                delay_ms: Some(250),
+                ..crate::AnimationPatch::default()
+            },
+        ] {
+            let earlier = stamp();
+            session
+                .set_animation(&context, &slide_id, &effect, &patch)
+                .unwrap();
+            let later = stamp();
+            assert_eq!(later.0, earlier.0, "the count stays");
+            assert_ne!(later.1, earlier.1, "{patch:?} changes the stamp");
+        }
+    }
+
+    #[test]
     fn a_link_call_names_its_link_or_null() {
         let document = Document::open_collaborative(DECK, 91.0, TEST_HOST).unwrap();
         let read = envelope(&document.read_content_json("{}").unwrap());

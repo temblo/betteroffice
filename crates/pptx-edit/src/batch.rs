@@ -5,7 +5,7 @@
 //! rehearsed against an untouched copy of the base and adopted as one transaction.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -3830,6 +3830,12 @@ impl DeckSession {
                     .map(|section| (section.id.clone(), section.slide_ids.clone()))
                     .collect(),
             );
+            let mut hidden: HashMap<String, bool> = before
+                .slides
+                .iter()
+                .map(|slide| (slide.id.clone(), slide.hidden == Some(true)))
+                .collect();
+            let mut last_hide: Option<(u32, SlideTarget)> = None;
             for (index, step) in request.steps.iter().enumerate() {
                 let index = index as u32;
                 if let EditStep::MoveSlide {
@@ -3846,6 +3852,26 @@ impl DeckSession {
                     Ok(planned) => planned,
                     Err(failure) => return refuse(failure.at(index)),
                 };
+                let made = format!("\u{0}new:{index}");
+                match step {
+                    EditStep::SetSlideHidden {
+                        target,
+                        hidden: hide,
+                    } => {
+                        hidden.insert(target.slide_id.clone(), *hide);
+                        if *hide {
+                            last_hide = Some((index, target.clone()));
+                        }
+                    }
+                    EditStep::InsertSlide { .. } => {
+                        hidden.insert(made, false);
+                    }
+                    EditStep::DuplicateSlide { target, .. } => {
+                        let copied = hidden.get(&target.slide_id).copied().unwrap_or(false);
+                        hidden.insert(made, copied);
+                    }
+                    _ => {}
+                }
                 match step {
                     EditStep::MoveSlide {
                         target,
@@ -3880,6 +3906,19 @@ impl DeckSession {
                     return refuse(conflict);
                 }
                 steps.push(planned);
+            }
+            if let Some((index, target)) = last_hide
+                && order
+                    .iter()
+                    .all(|id| hidden.get(id).copied().unwrap_or(false))
+            {
+                return refuse(
+                    invalid(
+                        "a slideshow keeps at least one slide shown",
+                        &EditTarget::Slide(target),
+                    )
+                    .at(index),
+                );
             }
         }
         Ok(Ok(Plan {

@@ -2,9 +2,10 @@
 //!
 //! A slide's transition is its source part's, with each field an edit set kept on the slide
 //! entry, so edits to different fields merge. Effects live in [`ANIMATIONS`] by id, each naming
-//! its slide; the slide entry's `animations` array orders them, and an effect it does not list
-//! follows the listed ones by id, so replicas that both start the array keep every effect. An
-//! effect whose shape is gone is not read, so deleting a shape removes its effects.
+//! its slide; the slide entry's `animations` array orders them. The array comes from a client
+//! derived from the slide, so replicas that start it at once start one array. Effects a migrated
+//! deck imported from its source file stay out of the array until an edit lists them, and play
+//! first. An effect whose shape is gone is not read, so deleting a shape removes its effects.
 
 use std::collections::{HashMap, HashSet};
 
@@ -294,6 +295,10 @@ fn patched_transition(
                 next.duration_ms = default_transition_duration(kind);
                 writes.push((DURATION, Any::from(f64::from(next.duration_ms))));
             }
+            if patch.through_black.is_none() {
+                next.through_black = next.through_black && transition_takes_black(kind);
+                writes.push((BLACK, Any::from(next.through_black)));
+            }
         }
     }
     let kind = next.kind.clone();
@@ -549,8 +554,8 @@ fn read_effect<T: ReadTxn>(id: &str, entry: &MapRef, txn: &T) -> Option<Animatio
         direction: map_string(entry, txn, "direction"),
         amount: map_number(entry, txn, "amount"),
         trigger: trigger_from(&map_string(entry, txn, "trigger").unwrap_or_default()),
-        delay_ms: u32_of(entry, txn, "delayMs", MAX_DELAY_MS).unwrap_or(0),
-        duration_ms: u32_of(entry, txn, "durationMs", MAX_EFFECT_MS).unwrap_or(0),
+        delay_ms: u32_of(entry, txn, "delayMs", u32::MAX).unwrap_or(0),
+        duration_ms: u32_of(entry, txn, "durationMs", u32::MAX).unwrap_or(0),
         by_paragraph: map_bool(entry, txn, "byParagraph").unwrap_or(false),
         paragraphs,
         source_nodes: map_string(entry, txn, "sourceNodes")
@@ -565,41 +570,43 @@ fn live_effect<T: ReadTxn>(animations: &MapRef, txn: &T, id: &str) -> Option<Map
     crate::deck::live_entry(animations, txn, id)
 }
 
-/// The slide's effect ids in sequence order, whatever their shapes: those its array lists, each
-/// once, then those naming the slide that it does not list, by id.
+/// The slide's effect ids in sequence order, whatever their shapes: those seeded from its source
+/// file that its array does not list, in the file's order, then those it lists, each once.
 fn ordered_ids<T: ReadTxn>(txn: &T, slide: &MapRef, slide_id: &str) -> Vec<String> {
     let Some(animations) = txn.get_map(ANIMATIONS) else {
         return Vec::new();
     };
-    let mut seen = HashSet::new();
-    let mut ids: Vec<String> = slide
+    let on_slide = |id: &str| {
+        live_effect(&animations, txn, id)
+            .is_some_and(|entry| map_string(&entry, txn, "slideId").as_deref() == Some(slide_id))
+    };
+    let listed: Vec<String> = slide
         .get(txn, ORDER)
         .and_then(|value| value.cast::<ArrayRef>().ok())
         .map(|order| {
             order
                 .iter(txn)
                 .filter_map(|value| out_string(&value))
-                .filter(|id| {
-                    live_effect(&animations, txn, id).is_some_and(|entry| {
-                        map_string(&entry, txn, "slideId").as_deref() == Some(slide_id)
-                    }) && seen.insert(id.clone())
-                })
                 .collect()
         })
         .unwrap_or_default();
-    let mut orphans: Vec<String> = animations
-        .iter(txn)
-        .filter(|(id, value)| {
-            !seen.contains(*id)
-                && value.clone().cast::<MapRef>().is_ok_and(|entry| {
-                    entry.contains_key(txn, "id")
-                        && map_string(&entry, txn, "slideId").as_deref() == Some(slide_id)
-                })
-        })
-        .map(|(id, _)| id.to_owned())
-        .collect();
-    orphans.sort();
-    ids.extend(orphans);
+    let listed_ids: HashSet<&str> = listed.iter().map(String::as_str).collect();
+    let mut seen = HashSet::new();
+    let mut ids = Vec::new();
+    for index in 0..MAX_ANIMATIONS {
+        let id = seeded_animation_id(slide_id, index);
+        if animations.get(txn, &id).is_none() {
+            break;
+        }
+        if !listed_ids.contains(id.as_str()) && on_slide(&id) && seen.insert(id.clone()) {
+            ids.push(id);
+        }
+    }
+    for id in listed {
+        if on_slide(&id) && seen.insert(id.clone()) {
+            ids.push(id);
+        }
+    }
     ids
 }
 
@@ -626,6 +633,42 @@ pub(crate) fn slide_animations<T: ReadTxn>(
                 .is_none_or(|shape| tree.contains(shape))
         })
         .collect()
+}
+
+/// The shapes inside each animated group, by the group's id.
+fn animated_members(
+    animations: &[AnimationSnapshot],
+    tree: &ShapeTree,
+) -> std::collections::BTreeMap<String, Vec<String>> {
+    animations
+        .iter()
+        .filter_map(|effect| effect.shape_id.as_deref())
+        .filter_map(|id| {
+            let below: Vec<String> = tree.subtree(id).into_iter().skip(1).collect();
+            (!below.is_empty()).then(|| (id.to_owned(), below))
+        })
+        .collect()
+}
+
+/// A digest of what a slideshow reads of the slide's effects: their settings and the shapes
+/// inside each animated group; `None` without effects.
+#[cfg(any(feature = "engine", test))]
+pub(crate) fn animations_stamp(
+    animations: &[AnimationSnapshot],
+    tree: &ShapeTree,
+) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    if animations.is_empty() {
+        return None;
+    }
+    let json = serde_json::to_vec(&(animations, animated_members(animations, tree))).ok()?;
+    let digest = Sha256::digest(json);
+    Some(
+        digest[..12]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+    )
 }
 
 /// Whether a shape holds text an effect can build by paragraph.
@@ -921,30 +964,56 @@ fn remove_entries(order: &ArrayRef, txn: &mut TransactionMut<'_>, id: &str) {
     }
 }
 
-/// Appends the effects the array does not list yet, so its order is the one shown.
+/// Lists the effects the array does not list yet where they show: those before the first listed
+/// one at its start, the others at its end.
 fn list_every(order: &ArrayRef, txn: &mut TransactionMut<'_>, ids: &[String]) {
     let listed: HashSet<String> = order
         .iter(&*txn)
         .filter_map(|value| out_string(&value))
         .collect();
+    let mut front = 0;
+    let mut leading = true;
     for id in ids {
-        if !listed.contains(id) {
+        if listed.contains(id) {
+            leading = false;
+        } else if leading {
+            order.insert(txn, front, id.as_str());
+            front += 1;
+        } else {
             order.push_back(txn, id.as_str());
         }
     }
 }
 
-fn slide_order(slide: &MapRef, txn: &mut TransactionMut<'_>) -> ArrayRef {
-    match slide
-        .get(&*txn, ORDER)
+fn slide_order<T: ReadTxn>(slide: &MapRef, txn: &T) -> EditResult<ArrayRef> {
+    slide
+        .get(txn, ORDER)
         .and_then(|value| value.cast::<ArrayRef>().ok())
-    {
-        Some(order) => order,
-        None => slide.insert(txn, ORDER, ArrayPrelim::default()),
-    }
+        .ok_or_else(|| EditError::InvalidState("missing effect order".to_owned()))
 }
 
 impl DeckSession {
+    /// Makes the slide's effect order from a client derived from the slide, so replicas that make
+    /// it at once make the same array and keep what each lists in it.
+    pub(crate) fn ensure_effect_order(&self, slide_id: &str) -> EditResult<()> {
+        let present = {
+            let txn = self.doc.transact();
+            let slide = deck_slide_ref(&txn, slide_id)?;
+            slide
+                .get(&txn, ORDER)
+                .is_some_and(|value| value.cast::<ArrayRef>().is_ok())
+        };
+        if present {
+            return Ok(());
+        }
+        let mut seed = b"pptx-animation-order-3.3:1".to_vec();
+        seed.extend(slide_id.as_bytes());
+        crate::design::write_deterministically(&self.doc, &seed, |txn| {
+            deck_slide_ref(&*txn, slide_id)?.insert(txn, ORDER, ArrayPrelim::default());
+            Ok(())
+        })
+    }
+
     /// The slide's transition; `None` when it has none.
     pub fn slide_transition(&self, slide_id: &str) -> EditResult<Option<SlideTransition>> {
         let txn = self.doc.transact();
@@ -986,14 +1055,7 @@ impl DeckSession {
         let slide = deck_slide_ref(&txn, slide_id)?;
         let tree = slide_shape_tree(&txn, slide_id)?;
         let animations = slide_animations(&txn, &slide, slide_id, &tree);
-        let members = animations
-            .iter()
-            .filter_map(|effect| effect.shape_id.as_deref())
-            .filter_map(|id| {
-                let below: Vec<String> = tree.subtree(id).into_iter().skip(1).collect();
-                (!below.is_empty()).then(|| (id.to_owned(), below))
-            })
-            .collect();
+        let members = animated_members(&animations, &tree);
         Ok(SlideMotion {
             transition: slide_transition(&slide, &txn, &self.package),
             animations,
@@ -1051,13 +1113,14 @@ impl DeckSession {
             .map(|effect| effect.id.clone())
             .collect();
         let slide = deck_slide_ref(&self.doc.transact(), slide_id)?;
+        self.ensure_effect_order(slide_id)?;
         self.automatic_undo_barrier();
         let mut txn = self.transact_for(context);
         let animations = txn.get_or_insert_map(ANIMATIONS);
         let entry = animations.insert(&mut txn, effect.id.as_str(), MapPrelim::default());
         entry.insert(&mut txn, "slideId", slide_id);
         write_effect(&entry, &mut txn, &effect);
-        let order = slide_order(&slide, &mut txn);
+        let order = slide_order(&slide, &txn)?;
         list_every(&order, &mut txn, &listed);
         let at = raw_position(&order, &txn, &listed, index);
         order.insert(&mut txn, at, effect.id.as_str());
@@ -1172,9 +1235,10 @@ impl DeckSession {
             .map(|effect| effect.id.clone())
             .collect();
         let slide = deck_slide_ref(&self.doc.transact(), slide_id)?;
+        self.ensure_effect_order(slide_id)?;
         self.automatic_undo_barrier();
         let mut txn = self.transact_for(context);
-        let order = slide_order(&slide, &mut txn);
+        let order = slide_order(&slide, &txn)?;
         let every: Vec<String> = snapshot
             .animations
             .iter()
@@ -1188,6 +1252,122 @@ impl DeckSession {
         self.automatic_undo_barrier();
         Ok(true)
     }
+}
+
+/// Points an effect at `shape_id`, a group or a shape that was in one: it plays the whole shape,
+/// a modeled effect is written again from its settings, and one the deck does not model keeps its
+/// nodes without the build entry of the shape they named.
+fn retarget(
+    entry: &MapRef,
+    txn: &mut TransactionMut<'_>,
+    effect: &AnimationSnapshot,
+    shape_id: &str,
+) {
+    entry.insert(txn, "shapeId", shape_id);
+    for key in ["byParagraph", "paragraphStart", "paragraphEnd"] {
+        entry.remove(txn, key);
+    }
+    entry.remove(
+        txn,
+        if effect.effect.is_some() {
+            "sourceNodes"
+        } else {
+            "groupId"
+        },
+    );
+}
+
+/// Moves the effects of shapes put in a group to the group, keeping their places in the sequence.
+/// An effect the deck does not model on part of a shape's text goes, as the group has none.
+pub(crate) fn move_effects_to_group(
+    txn: &mut TransactionMut<'_>,
+    effects: &[AnimationSnapshot],
+    members: &[String],
+    group_id: &str,
+) {
+    let Some(animations) = txn.get_map(ANIMATIONS) else {
+        return;
+    };
+    for effect in effects.iter().filter(|effect| {
+        effect
+            .shape_id
+            .as_ref()
+            .is_some_and(|shape| members.contains(shape))
+    }) {
+        let Some(entry) = live_effect(&animations, &*txn, &effect.id) else {
+            continue;
+        };
+        if effect.effect.is_none() && effect.paragraphs.is_some() {
+            entry.remove(txn, "id");
+        } else {
+            retarget(&entry, txn, effect, group_id);
+        }
+    }
+}
+
+/// Gives each shape of an ungrouped group the group's effects: the first shape keeps each effect,
+/// and a copy for each other shape plays with it, right after it in the sequence.
+pub(crate) fn move_effects_to_children(
+    txn: &mut TransactionMut<'_>,
+    slide: &MapRef,
+    slide_id: &str,
+    effects: &[AnimationSnapshot],
+    groups: &[(String, Vec<String>)],
+    mut next_id: impl FnMut() -> String,
+) -> EditResult<()> {
+    let children_of = |shape: &Option<String>| {
+        groups
+            .iter()
+            .find(|(group, _)| shape.as_deref() == Some(group.as_str()))
+            .map(|(_, children)| children)
+            .filter(|children| !children.is_empty())
+    };
+    if !effects
+        .iter()
+        .any(|effect| children_of(&effect.shape_id).is_some())
+    {
+        return Ok(());
+    }
+    let animations = txn.get_or_insert_map(ANIMATIONS);
+    let order = slide_order(slide, &*txn)?;
+    let shown: Vec<String> = effects.iter().map(|effect| effect.id.clone()).collect();
+    list_every(&order, txn, &shown);
+    for effect in effects {
+        let Some(children) = children_of(&effect.shape_id) else {
+            continue;
+        };
+        let Some(entry) = live_effect(&animations, &*txn, &effect.id) else {
+            continue;
+        };
+        retarget(&entry, txn, effect, &children[0]);
+        let mut after = effect.id.clone();
+        for child in &children[1..] {
+            let copy = AnimationSnapshot {
+                id: next_id(),
+                shape_id: Some(child.clone()),
+                trigger: AnimationTrigger::WithPrevious,
+                by_paragraph: false,
+                paragraphs: None,
+                source_nodes: if effect.effect.is_some() {
+                    Vec::new()
+                } else {
+                    effect.source_nodes.clone()
+                },
+                group_id: None,
+                ..effect.clone()
+            };
+            let entry = animations.insert(txn, copy.id.as_str(), MapPrelim::default());
+            entry.insert(txn, "slideId", slide_id);
+            write_effect(&entry, txn, &copy);
+            let at = order
+                .iter(&*txn)
+                .position(|value| out_string(&value).as_deref() == Some(after.as_str()))
+                .map_or(order.len(&*txn), |position| position as u32 + 1);
+            order.insert(txn, at, copy.id.as_str());
+            after = copy.id;
+        }
+    }
+    Ok(())
 }
 
 /// Writes the effects of a slide's copy, already renamed, under the copy.
@@ -1218,30 +1398,43 @@ pub(crate) fn rename_duplicate_animations(
     }
 }
 
+/// The client that imports a slide's effects from its source file: the same on every replica, so
+/// replicas that import at once write the same items, and a state that holds it has them.
+fn import_client(slide_id: &str) -> u64 {
+    let mut seed = b"pptx-animations-import-3.3:1".to_vec();
+    seed.extend(slide_id.as_bytes());
+    crate::design::derived_client(&seed)
+}
+
 /// Seeds a migrated deck's effects from its source file once it is attached, for each slide of
-/// the file still in the deck that has none.
+/// the file still in the deck. Each slide's effects come from its own derived client under the
+/// ids a seeded deck gives them, outside the slide's order, so the import does not depend on
+/// what the replica holds: effects added before it stay, and an effect removed after it stays
+/// removed when another replica imports later.
 pub(crate) fn import_source_animations(doc: &yrs::Doc, source: &PptxPackage) -> EditResult<()> {
-    use yrs::Transact;
+    use yrs::updates::decoder::Decode;
+    use yrs::{ClientID, StateVector, Update};
     let (pending, slides) = {
         let txn = doc.transact();
         let meta = crate::deck::required_map(&txn, crate::META)?;
         let pending = map_bool(&meta, &txn, "animationsPendingSource") == Some(true);
-        let slides = crate::deck::required_map(&txn, crate::SLIDES)?;
+        let entries = crate::deck::required_map(&txn, crate::SLIDES)?;
+        let known = txn.state_vector();
         let mut targets = Vec::new();
         if pending {
             for id in crate::deck::live_slide_ids(&txn)? {
-                let Some(slide) = crate::deck::live_entry(&slides, &txn, &id) else {
+                let Some(slide) = crate::deck::live_entry(&entries, &txn, &id) else {
                     continue;
                 };
                 let part = map_string(&slide, &txn, "sourcePartPath");
                 let Some(source_slide) = source_slide(source, part.as_deref()) else {
                     continue;
                 };
-                if source_slide.animations.is_empty() || !ordered_ids(&txn, &slide, &id).is_empty()
-                {
+                let client = import_client(&id);
+                if source_slide.animations.is_empty() || known.get(&ClientID::new(client)) > 0 {
                     continue;
                 }
-                targets.push((id, source_slide.clone()));
+                targets.push((id, client, source_slide));
             }
         }
         (pending, targets)
@@ -1249,25 +1442,25 @@ pub(crate) fn import_source_animations(doc: &yrs::Doc, source: &PptxPackage) -> 
     if !pending || slides.is_empty() {
         return Ok(());
     }
-    {
-        let mut seed = b"pptx-animations-3.2:1".to_vec();
-        for (id, slide) in &slides {
-            seed.extend((id.len() as u64).to_le_bytes());
-            seed.extend(id.as_bytes());
-            seed.extend(
-                serde_json::to_vec(&slide.animations)
-                    .map_err(|error| EditError::Json(error.to_string()))?,
-            );
-        }
-        crate::design::write_deterministically(doc, &seed, |txn| {
-            let entries = crate::deck::required_map(&*txn, crate::SLIDES)?;
-            for (id, slide) in &slides {
-                if let Some(entry) = crate::deck::live_entry(&entries, &*txn, id) {
-                    seed_animations(txn, &entry, id, slide);
-                }
+    for (id, client, slide) in slides {
+        let scratch = crate::doc_with_client_id(client);
+        {
+            let mut txn = scratch.transact_mut_with(crate::MIGRATE_ORIGIN);
+            let animations = txn.get_or_insert_map(ANIMATIONS);
+            for effect in baseline_animations(&id, slide) {
+                let entry = animations.insert(&mut txn, effect.id.as_str(), MapPrelim::default());
+                entry.insert(&mut txn, "slideId", id.as_str());
+                write_effect(&entry, &mut txn, &effect);
             }
-            Ok(())
-        })?;
+        }
+        let update = scratch
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        let update = Update::decode_v1(&update)
+            .map_err(|error| EditError::InvalidUpdate(error.to_string()))?;
+        doc.transact_mut_with(crate::MIGRATE_ORIGIN)
+            .apply_update(update)
+            .map_err(|error| EditError::InvalidUpdate(error.to_string()))?;
     }
     let mut txn = doc.transact_mut_with(crate::MIGRATE_ORIGIN);
     crate::deck::required_map(&txn, crate::META)?.remove(&mut txn, "animationsPendingSource");

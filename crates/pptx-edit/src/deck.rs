@@ -41,10 +41,12 @@ use crate::{
 /// 3.0 follows 2.9: hidden slides, sections, slide size types, picture backgrounds and masters
 /// and layouts in the live model. A 2.10 would read as 2.1. 3.1 orders sections apart from the
 /// slide order and stores the slide size as one value, which a 3.0 engine would not read.
-/// 3.2 adds slide transitions and animation effects; a 3.1 engine would drop edits to them.
-const SCHEMA_VERSION: f64 = 3.2;
+/// 3.2 adds slide transitions and animation effects; a 3.1 engine would drop edits to them. 3.3
+/// imports a migrated deck's effects outside the slide's effect order and plays them first, and
+/// starts that order from a client derived from the slide; a 3.2 engine would order them by id.
+const SCHEMA_VERSION: f64 = 3.3;
 /// Versions [`migrate_doc`] can carry forward. Anything else is unreadable.
-const MIGRATABLE_SCHEMA_VERSIONS: [f64; 14] = [
+const MIGRATABLE_SCHEMA_VERSIONS: [f64; 15] = [
     1.0,
     2.0,
     2.1,
@@ -58,6 +60,7 @@ const MIGRATABLE_SCHEMA_VERSIONS: [f64; 14] = [
     2.9,
     3.0,
     3.1,
+    3.2,
     SCHEMA_VERSION,
 ];
 const MAX_GEOMETRY: i64 = 1_000_000_000_000_000;
@@ -87,6 +90,9 @@ pub(crate) struct SlideMetadata {
     /// How many effects the slide plays.
     #[serde(skip_serializing_if = "is_zero")]
     animations: usize,
+    /// Changes whenever the slide's effects or the shapes inside its animated groups change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    animations_stamp: Option<String>,
 }
 
 #[cfg(any(feature = "engine", test))]
@@ -431,6 +437,7 @@ impl DeckSession {
                     },
                     transition: None,
                     animations: 0,
+                    animations_stamp: None,
                 });
             }
         }
@@ -442,6 +449,8 @@ impl DeckSession {
                 .get(&txn, &slide_id)
                 .and_then(|value| value.cast::<MapRef>().ok())
                 .ok_or_else(|| EditError::InvalidState(format!("missing slide {slide_id}")))?;
+            let tree = slide_shape_tree(&txn, &slide_id)?;
+            let animations = crate::motion::slide_animations(&txn, &slide, &slide_id, &tree);
             summaries.push(SlideMetadata {
                 index: summaries.len(),
                 name: map_string(&slide, &txn, "name"),
@@ -450,13 +459,8 @@ impl DeckSession {
                 section_id: section_of.get(slide_id.as_str()).map(|id| (*id).to_owned()),
                 background: crate::design::background_summary(&slide, &txn, &self.package),
                 transition: crate::motion::slide_transition(&slide, &txn, &self.package),
-                animations: crate::motion::slide_animations(
-                    &txn,
-                    &slide,
-                    &slide_id,
-                    &slide_shape_tree(&txn, &slide_id)?,
-                )
-                .len(),
+                animations: animations.len(),
+                animations_stamp: crate::motion::animations_stamp(&animations, &tree),
                 id: slide_id,
             });
         }

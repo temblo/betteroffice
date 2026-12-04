@@ -619,10 +619,12 @@ impl DeckSession {
         slide_id: &str,
         shape_ids: &[String],
     ) -> EditResult<ShapeReceipt> {
-        let (members, shapes, rect) = {
+        let (members, shapes, rect, effects) = {
             let txn = self.doc.transact();
             let tree = slide_tree(&txn, slide_id)?;
             require_top_level(&tree, shape_ids)?;
+            let effects =
+                crate::motion::slide_animations(&txn, &slide_ref(&txn, slide_id)?, slide_id, &tree);
             if shape_ids.len() < 2 {
                 return Err(EditError::InvalidGeometry(
                     "a group needs at least two shapes".to_owned(),
@@ -636,7 +638,7 @@ impl DeckSession {
             let bounds: Vec<[f64; 4]> = shapes.iter().map(|(_, _, bounds)| *bounds).collect();
             let rect = group_rect(&bounds);
             validate_geometry_rect(rect, false)?;
-            (members, shapes, rect)
+            (members, shapes, rect, effects)
         };
         let shapes_map = required_map(&self.doc.transact(), SHAPES)?;
         let group_id = self.next_id("shape");
@@ -679,6 +681,7 @@ impl DeckSession {
         group.insert(&mut txn, "textStories", string_array(&[]));
         group.insert(&mut txn, "children", string_array(&members));
         order.insert(&mut txn, position, group_id.as_str());
+        crate::motion::move_effects_to_group(&mut txn, &effects, &members, &group_id);
         Ok(ShapeReceipt {
             slide_id: slide_id.to_owned(),
             shape_id: group_id,
@@ -694,10 +697,13 @@ impl DeckSession {
         group_ids: &[String],
     ) -> EditResult<ShapesReceipt> {
         type Lifted = (MapRef, ShapeGeometry, ShapeGeometry);
-        let lifts: Vec<(String, MapRef, Vec<String>, Vec<Lifted>)> = {
+        type Lift = (String, MapRef, Vec<String>, Vec<Lifted>);
+        let (lifts, effects): (Vec<Lift>, _) = {
             let txn = self.doc.transact();
             let tree = slide_tree(&txn, slide_id)?;
             require_top_level(&tree, group_ids)?;
+            let effects =
+                crate::motion::slide_animations(&txn, &slide_ref(&txn, slide_id)?, slide_id, &tree);
             let mut lifts = Vec::new();
             for group_id in paint_order(&tree, group_ids) {
                 let group = shape_entry(&txn, &group_id)?;
@@ -721,8 +727,19 @@ impl DeckSession {
                 }
                 lifts.push((group_id, group, children, moved));
             }
-            lifts
+            (lifts, effects)
         };
+        let groups: Vec<(String, Vec<String>)> = lifts
+            .iter()
+            .map(|(group_id, _, children, _)| (group_id.clone(), children.clone()))
+            .collect();
+        if effects.iter().any(|effect| {
+            groups
+                .iter()
+                .any(|(group, _)| effect.shape_id.as_deref() == Some(group.as_str()))
+        }) {
+            self.ensure_effect_order(slide_id)?;
+        }
         let mut txn = self.transact_for(context);
         let slide = slide_ref(&txn, slide_id)?;
         let order = slide_shape_order(&slide, &txn)?;
@@ -744,6 +761,14 @@ impl DeckSession {
             group.remove(&mut txn, "id");
             lifted.extend(children);
         }
+        crate::motion::move_effects_to_children(
+            &mut txn,
+            &slide,
+            slide_id,
+            &effects,
+            &groups,
+            || self.next_id("animation"),
+        )?;
         Ok(ShapesReceipt {
             slide_id: slide_id.to_owned(),
             shape_ids: lifted,

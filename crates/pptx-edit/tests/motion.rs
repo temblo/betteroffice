@@ -6,7 +6,7 @@ use pptx_edit::{
     EditError, SlideTransition, TransitionPatch,
 };
 use yrs::updates::decoder::Decode;
-use yrs::{Any, Map, MapRef, Out, ReadTxn, StateVector, Transact, Update, WriteTxn};
+use yrs::{Map, ReadTxn, StateVector, Transact, Update, WriteTxn};
 
 const BASE: &[u8] = include_bytes!("../../pptx-render/tests/fixtures/prstgeom.pptx");
 const ANIMATED: &str = include_str!("../../pptx-parse/tests/fixtures/animated-slide.xml");
@@ -18,10 +18,15 @@ fn context() -> EditCtx {
 
 /// The fixture deck with its first slide animated, and a second slide saved after it.
 fn animated_deck() -> Vec<u8> {
+    deck_with(ANIMATED)
+}
+
+/// The fixture deck with `slide` as its first slide, and a second slide saved after it.
+fn deck_with(slide: &str) -> Vec<u8> {
     let mut parts = ooxml_opc::unzip_parts(BASE).unwrap();
     for (path, bytes) in &mut parts {
         if path == SLIDE {
-            *bytes = ANIMATED.as_bytes().to_vec();
+            *bytes = slide.as_bytes().to_vec();
         }
     }
     let single = ooxml_opc::rezip_parts(&parts).unwrap();
@@ -162,6 +167,51 @@ fn an_untouched_deck_saves_its_slides_byte_equal() {
 }
 
 #[test]
+fn a_long_or_repeating_effect_saves_its_slide_byte_equal() {
+    let long = ANIMATED
+        .replacen(
+            r#"nodeType="clickEffect"><p:stCondLst><p:cond delay="0"/>"#,
+            r#"nodeType="clickEffect"><p:stCondLst><p:cond delay="4000000"/>"#,
+            1,
+        )
+        .replacen(
+            r#"<p:cTn id="7" dur="500"/>"#,
+            r#"<p:cTn id="7" dur="1000" repeatCount="900000"/>"#,
+            1,
+        );
+    assert_ne!(long, ANIMATED);
+    let bytes = deck_with(&long);
+    let session = DeckSession::open(&bytes, 25).unwrap();
+    let first = &session.snapshot().unwrap().slides[0].animations[0];
+    assert_eq!((first.delay_ms, first.duration_ms), (4_000_000, 900_000));
+    let other = slide_id(&session, 1);
+    session
+        .set_slide_notes(&context(), &other, "Speaker notes")
+        .unwrap();
+    assert_eq!(part(&session.save().unwrap(), SLIDE), long);
+    let id = first.id.clone();
+    session
+        .set_animation(
+            &context(),
+            &slide_id(&session, 0),
+            &id,
+            &AnimationPatch {
+                trigger: Some(AnimationTrigger::WithPrevious),
+                ..AnimationPatch::default()
+            },
+        )
+        .unwrap();
+    let (saved, reopened) = reopen(&session, 26);
+    let kept = &reopened.snapshot().unwrap().slides[0].animations[0];
+    assert_eq!(
+        (kept.trigger, kept.delay_ms, kept.duration_ms),
+        (AnimationTrigger::WithPrevious, 4_000_000, 900_000),
+        "{}",
+        part(&saved, SLIDE)
+    );
+}
+
+#[test]
 fn a_transition_edit_saves_and_reads_back() {
     let bytes = animated_deck();
     let session = DeckSession::open(&bytes, 30).unwrap();
@@ -295,6 +345,71 @@ fn transition_edits_are_checked() {
         "reveal's direction carries over"
     );
     assert!(!transition.through_black);
+}
+
+#[test]
+fn a_kind_that_cannot_pass_through_black_clears_it_for_the_next_kind() {
+    let session = DeckSession::open(&animated_deck(), 45).unwrap();
+    let second = slide_id(&session, 1);
+    let kind = |kind: &str| TransitionPatch {
+        kind: Some(kind.to_owned()),
+        ..TransitionPatch::default()
+    };
+    assert!(
+        session
+            .set_slide_transition(
+                &context(),
+                &second,
+                &TransitionPatch {
+                    through_black: Some(true),
+                    ..kind("fade")
+                },
+            )
+            .unwrap()
+    );
+    assert!(
+        session
+            .slide_transition(&second)
+            .unwrap()
+            .unwrap()
+            .through_black
+    );
+    session
+        .set_slide_transition(&context(), &second, &kind("push"))
+        .unwrap();
+    assert!(
+        session
+            .set_slide_transition(&context(), &second, &kind("fade"))
+            .unwrap()
+    );
+    let fade = session.slide_transition(&second).unwrap().unwrap();
+    assert_eq!(fade.kind, "fade");
+    assert!(!fade.through_black, "push cleared the black pass");
+    assert!(
+        !session
+            .set_slide_transition(&context(), &second, &kind("fade"))
+            .unwrap(),
+        "the read and the patch agree"
+    );
+    let first = slide_id(&session, 0);
+    assert!(
+        session
+            .slide_transition(&first)
+            .unwrap()
+            .unwrap()
+            .through_black
+    );
+    session
+        .set_slide_transition(&context(), &first, &kind("cut"))
+        .unwrap();
+    assert!(
+        session
+            .slide_transition(&first)
+            .unwrap()
+            .unwrap()
+            .through_black,
+        "a cut keeps the file's black pass"
+    );
 }
 
 #[test]
@@ -493,6 +608,78 @@ fn a_by_paragraph_build_on_new_text_writes_one_effect_per_paragraph() {
     );
 }
 
+/// The `st` and `end` of the `p:pRg` runs in `xml`, each behavior of an effect naming its range.
+fn paragraph_ranges(xml: &str) -> Vec<(u32, u32)> {
+    let mut ranges: Vec<(u32, u32)> = xml
+        .split("<p:pRg ")
+        .skip(1)
+        .map(|piece| {
+            let value = |name: &str| -> u32 {
+                let at = piece.find(&format!("{name}=\"")).unwrap() + name.len() + 2;
+                piece[at..at + piece[at..].find('"').unwrap()]
+                    .parse()
+                    .unwrap()
+            };
+            (value("st"), value("end"))
+        })
+        .collect();
+    ranges.dedup();
+    ranges
+}
+
+#[test]
+fn a_by_paragraph_build_follows_paragraphs_added_and_removed() {
+    let bytes = animated_deck();
+    assert_eq!(
+        paragraph_ranges(ANIMATED),
+        vec![(0, 0), (1, 1), (2, 2)],
+        "the content's build plays its three paragraphs"
+    );
+    let session = DeckSession::open(&bytes, 57).unwrap();
+    let content = shape(&session, 0, 3);
+    let story = session.snapshot().unwrap().slides[0]
+        .shapes
+        .iter()
+        .find(|shape| shape.id == content)
+        .unwrap()
+        .text_stories[0]
+        .id
+        .clone();
+    assert_eq!(
+        session.story(&story).unwrap().plain_text(),
+        "Revenue grew\nCosts held\nHiring resumes"
+    );
+    session
+        .insert_paragraph_break(&context(), &story, 38)
+        .unwrap();
+    session
+        .insert_text(&context(), &story, 39, "Margins widen", &Default::default())
+        .unwrap();
+    let (saved, reopened) = reopen(&session, 58);
+    let xml = part(&saved, SLIDE);
+    assert_eq!(
+        paragraph_ranges(&xml),
+        vec![(0, 0), (1, 1), (2, 2), (3, 3)],
+        "{xml}"
+    );
+    let build = reopened.package().slides[0]
+        .animations
+        .iter()
+        .find(|effect| effect.by_paragraph)
+        .unwrap();
+    assert_eq!(
+        (build.node_ids.len(), build.effect.as_deref()),
+        (4, Some("wipe"))
+    );
+    let end = session.story(&story).unwrap().length - 1;
+    session
+        .delete_text_joining_paragraphs(&context(), &story, 12, end)
+        .unwrap();
+    assert_eq!(session.story(&story).unwrap().plain_text(), "Revenue grew");
+    let xml = part(&session.save().unwrap(), SLIDE);
+    assert_eq!(paragraph_ranges(&xml), vec![(0, 0)], "{xml}");
+}
+
 #[test]
 fn effects_are_checked() {
     let session = DeckSession::open(&animated_deck(), 60).unwrap();
@@ -620,6 +807,254 @@ fn deleting_a_shape_removes_its_effects() {
     assert_eq!(reopened.package().slides[0].animations.len(), 4);
     assert!(session.undo());
     assert_eq!(effects(&session, 0).len(), 6);
+}
+
+/// Each effect of the slide as its shape, effect and whether it builds by paragraph.
+fn targets(session: &DeckSession, slide: usize) -> Vec<(Option<String>, Option<String>, bool)> {
+    session.snapshot().unwrap().slides[slide]
+        .animations
+        .iter()
+        .map(|effect| {
+            (
+                effect.shape_id.clone(),
+                effect.effect.clone(),
+                effect.by_paragraph,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn grouping_animated_shapes_moves_their_effects_to_the_group_and_undo_moves_them_back() {
+    let session = DeckSession::open(&animated_deck(), 75).unwrap();
+    let first = slide_id(&session, 0);
+    let title = shape(&session, 0, 2);
+    let content = shape(&session, 0, 3);
+    let badge = shape(&session, 0, 4);
+    let before = targets(&session, 0);
+    let ids: Vec<String> = session.snapshot().unwrap().slides[0]
+        .animations
+        .iter()
+        .map(|effect| effect.id.clone())
+        .collect();
+    let group = session
+        .group_shapes(&context(), &first, &[content.clone(), badge.clone()])
+        .unwrap()
+        .shape_id;
+    let grouped = targets(&session, 0);
+    let expected: Vec<(Option<String>, Option<String>, bool)> = before
+        .iter()
+        .map(|(shape, effect, _)| {
+            if shape.as_deref() == Some(content.as_str())
+                || shape.as_deref() == Some(badge.as_str())
+            {
+                (Some(group.clone()), effect.clone(), false)
+            } else {
+                (shape.clone(), effect.clone(), false)
+            }
+        })
+        .collect();
+    assert_eq!(grouped, expected, "a group does not build by paragraph");
+    let order: Vec<String> = session.snapshot().unwrap().slides[0]
+        .animations
+        .iter()
+        .map(|effect| effect.id.clone())
+        .collect();
+    assert_eq!(order, ids);
+    let (saved, reopened) = reopen(&session, 76);
+    let xml = part(&saved, SLIDE);
+    let group_spid = reopened.snapshot().unwrap().slides[0]
+        .shapes
+        .iter()
+        .find(|shape| !shape.children.is_empty())
+        .unwrap()
+        .source_id;
+    let read: Vec<Option<u32>> = reopened.package().slides[0]
+        .animations
+        .iter()
+        .map(|effect| effect.shape_id)
+        .collect();
+    assert_eq!(
+        read,
+        vec![
+            Some(2),
+            Some(group_spid),
+            Some(group_spid),
+            Some(group_spid),
+            Some(2),
+            Some(2)
+        ],
+        "{xml}"
+    );
+    assert!(session.undo());
+    assert_eq!(targets(&session, 0), before);
+    assert!(
+        session.snapshot().unwrap().slides[0]
+            .shapes
+            .iter()
+            .any(|shape| shape.id == title)
+    );
+}
+
+#[test]
+fn an_unplayed_effect_moves_to_the_group_with_its_own_nodes_and_no_text_build() {
+    let session = DeckSession::open(&animated_deck(), 74).unwrap();
+    let first = slide_id(&session, 0);
+    let title = shape(&session, 0, 2);
+    let badge = shape(&session, 0, 4);
+    session
+        .group_shapes(&context(), &first, &[title, badge])
+        .unwrap();
+    let (saved, reopened) = reopen(&session, 73);
+    let xml = part(&saved, SLIDE);
+    let group_spid = reopened.snapshot().unwrap().slides[0]
+        .shapes
+        .iter()
+        .find(|shape| !shape.children.is_empty())
+        .unwrap()
+        .source_id;
+    let read = &reopened.package().slides[0].animations;
+    assert_eq!(read.len(), 6, "{xml}");
+    assert_eq!(read[4].class, AnimationClass::Path);
+    assert_eq!(read[4].shape_id, Some(group_spid));
+    assert!(
+        xml.contains(r#"path="M 0 0 L 0.25 0 E""#),
+        "the path keeps its XML"
+    );
+    assert!(
+        !xml.contains(&format!(r#"<p:bldP spid="{group_spid}""#)),
+        "a group takes no text build: {xml}"
+    );
+}
+
+#[test]
+fn ungrouping_an_animated_group_gives_each_shape_its_effects() {
+    let session = DeckSession::open(&animated_deck(), 77).unwrap();
+    let first = slide_id(&session, 0);
+    let title = shape(&session, 0, 2);
+    let content = shape(&session, 0, 3);
+    let badge = shape(&session, 0, 4);
+    let group = session
+        .group_shapes(&context(), &first, &[content.clone(), badge.clone()])
+        .unwrap()
+        .shape_id;
+    let grouped = session.snapshot().unwrap().slides[0].animations.clone();
+    session.add_undo_barrier();
+    session
+        .ungroup_shapes(&context(), &first, std::slice::from_ref(&group))
+        .unwrap();
+    let lifted = session.snapshot().unwrap().slides[0].animations.clone();
+    let mut expected = Vec::new();
+    for effect in &grouped {
+        if effect.shape_id.as_deref() == Some(group.as_str()) {
+            for (index, child) in [&content, &badge].into_iter().enumerate() {
+                expected.push((
+                    Some(child.clone()),
+                    effect.effect.clone(),
+                    if index == 0 {
+                        effect.trigger
+                    } else {
+                        AnimationTrigger::WithPrevious
+                    },
+                    effect.delay_ms,
+                    effect.duration_ms,
+                ));
+            }
+        } else {
+            expected.push((
+                effect.shape_id.clone(),
+                effect.effect.clone(),
+                effect.trigger,
+                effect.delay_ms,
+                effect.duration_ms,
+            ));
+        }
+    }
+    let shown: Vec<_> = lifted
+        .iter()
+        .map(|effect| {
+            (
+                effect.shape_id.clone(),
+                effect.effect.clone(),
+                effect.trigger,
+                effect.delay_ms,
+                effect.duration_ms,
+            )
+        })
+        .collect();
+    assert_eq!(shown, expected);
+    assert_eq!(
+        lifted[1].id, grouped[1].id,
+        "the first shape keeps the effect"
+    );
+    let (saved, reopened) = reopen(&session, 78);
+    let read: Vec<Option<u32>> = reopened.package().slides[0]
+        .animations
+        .iter()
+        .map(|effect| effect.shape_id)
+        .collect();
+    assert_eq!(
+        read,
+        vec![
+            Some(2),
+            Some(3),
+            Some(4),
+            Some(3),
+            Some(4),
+            Some(3),
+            Some(4),
+            Some(2),
+            Some(2)
+        ],
+        "{}",
+        part(&saved, SLIDE)
+    );
+    assert!(session.undo());
+    assert_eq!(
+        session.snapshot().unwrap().slides[0].animations,
+        grouped,
+        "undo gives the group its effects back"
+    );
+    assert!(
+        session.snapshot().unwrap().slides[0]
+            .shapes
+            .iter()
+            .any(|shape| shape.id == title)
+    );
+}
+
+#[test]
+fn a_group_made_while_another_replica_retimes_an_effect_keeps_both_changes() {
+    let bytes = animated_deck();
+    let left = DeckSession::open(&bytes, 79).unwrap();
+    let right = DeckSession::open(&bytes, 80).unwrap();
+    let first = slide_id(&left, 0);
+    let content = shape(&left, 0, 3);
+    let badge = shape(&left, 0, 4);
+    let fly = left.snapshot().unwrap().slides[0].animations[1].id.clone();
+    let group = left
+        .group_shapes(&context(), &first, &[content, badge])
+        .unwrap()
+        .shape_id;
+    right
+        .set_animation(
+            &context(),
+            &first,
+            &fly,
+            &AnimationPatch {
+                delay_ms: Some(1500),
+                ..AnimationPatch::default()
+            },
+        )
+        .unwrap();
+    sync(&left, &right);
+    assert_eq!(left.snapshot().unwrap(), right.snapshot().unwrap());
+    let moved = left.snapshot().unwrap().slides[0].animations[1].clone();
+    assert_eq!(
+        (moved.shape_id.as_deref(), moved.delay_ms),
+        (Some(group.as_str()), 1500)
+    );
+    assert_eq!(left.save().unwrap(), right.save().unwrap());
 }
 
 #[test]
@@ -785,51 +1220,45 @@ fn replicas_that_both_start_a_slides_effect_order_keep_every_effect() {
     assert_eq!(left.snapshot().unwrap().slides[1].animations.len(), 4);
 }
 
-#[test]
-fn a_stored_3_1_deck_takes_its_effects_from_the_source_file() {
-    let bytes = animated_deck();
-    let session = DeckSession::open(&bytes, 120).unwrap();
-    let update = session.encode_state_as_update_v1();
+/// The deck's state as a 3.1 engine stored it: seeded from the file by an engine that did not
+/// model transitions or effects, so neither its stored package nor its live model holds them.
+fn stored_3_1(bytes: &[u8]) -> Vec<u8> {
+    use sha2::Digest;
+    let mut parts = ooxml_opc::unzip_parts(bytes).unwrap();
+    for (path, data) in &mut parts {
+        if path == SLIDE {
+            let xml = String::from_utf8(data.clone()).unwrap();
+            let start = xml.find("<mc:AlternateContent").unwrap();
+            let end = xml.find("</p:timing>").unwrap() + "</p:timing>".len();
+            *data = format!("{}{}", &xml[..start], &xml[end..]).into_bytes();
+        }
+    }
+    let still = DeckSession::open(&ooxml_opc::rezip_parts(&parts).unwrap(), 1).unwrap();
+    assert!(still.package().slides[0].animations.is_empty());
+    assert_eq!(still.package().slides[0].transition, None);
     let doc = yrs::Doc::new();
     doc.transact_mut()
-        .apply_update(Update::decode_v1(&update).unwrap())
+        .apply_update(Update::decode_v1(&still.encode_state_as_update_v1()).unwrap())
         .unwrap();
     {
         let mut txn = doc.transact_mut();
         let meta = txn.get_or_insert_map("pptx:meta");
-        let json = match meta.get(&txn, "packageJson") {
-            Some(Out::Any(Any::Buffer(bytes))) => bytes.to_vec(),
-            _ => panic!("missing packageJson"),
-        };
-        let mut package: serde_json::Value = serde_json::from_slice(&json).unwrap();
-        for slide in package["slides"].as_array_mut().unwrap() {
-            let slide = slide.as_object_mut().unwrap();
-            slide.remove("animations");
-            slide.remove("transition");
-        }
+        meta.insert(&mut txn, "schemaVersion", 3.1);
         meta.insert(
             &mut txn,
-            "packageJson",
-            Any::Buffer(serde_json::to_vec(&package).unwrap().into()),
+            "fingerprint",
+            format!("{:x}", sha2::Sha256::digest(bytes)),
         );
-        meta.insert(&mut txn, "schemaVersion", 3.1);
-        let animations = txn.get_or_insert_map("pptx:animations");
-        let keys: Vec<String> = animations.keys(&txn).map(str::to_owned).collect();
-        for key in keys {
-            animations.remove(&mut txn, &key);
-        }
-        let slides = txn.get_or_insert_map("pptx:slides");
-        let ids: Vec<String> = slides.keys(&txn).map(str::to_owned).collect();
-        for id in ids {
-            if let Some(Out::YMap(slide)) = slides.get(&txn, &id) {
-                let slide: MapRef = slide;
-                slide.remove(&mut txn, "animations");
-            }
-        }
     }
-    let stored = doc
-        .transact()
-        .encode_state_as_update_v1(&StateVector::default());
+    doc.transact()
+        .encode_state_as_update_v1(&StateVector::default())
+}
+
+#[test]
+fn a_stored_3_1_deck_takes_its_effects_from_the_source_file() {
+    let bytes = animated_deck();
+    let session = DeckSession::open(&bytes, 120).unwrap();
+    let stored = stored_3_1(&bytes);
     let deferred = DeckSession::open_from_update(&stored, 121).unwrap();
     assert!(deferred.snapshot().unwrap().slides[0].animations.is_empty());
     assert_eq!(deferred.snapshot().unwrap().slides[0].transition, None);
@@ -848,6 +1277,178 @@ fn a_stored_3_1_deck_takes_its_effects_from_the_source_file() {
         "replicas importing at once agree"
     );
     assert_eq!(part(&attached.save().unwrap(), SLIDE), ANIMATED);
+}
+
+fn schema_version(update: &[u8]) -> Option<f64> {
+    let doc = yrs::Doc::new();
+    doc.transact_mut()
+        .apply_update(Update::decode_v1(update).unwrap())
+        .unwrap();
+    let txn = doc.transact();
+    match txn.get_map("pptx:meta")?.get(&txn, "schemaVersion")? {
+        yrs::Out::Any(yrs::Any::Number(version)) => Some(version),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_3_2_deck_carries_forward_with_its_effects() {
+    let bytes = animated_deck();
+    let session = DeckSession::open(&bytes, 165).unwrap();
+    let update = session.encode_state_as_update_v1();
+    assert_eq!(schema_version(&update), Some(3.3));
+    let doc = yrs::Doc::new();
+    doc.transact_mut()
+        .apply_update(Update::decode_v1(&update).unwrap())
+        .unwrap();
+    {
+        let mut txn = doc.transact_mut();
+        txn.get_or_insert_map("pptx:meta")
+            .insert(&mut txn, "schemaVersion", 3.2);
+    }
+    let stored = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let carried = DeckSession::open_from_update_with_source(&stored, &bytes, 166).unwrap();
+    assert_eq!(
+        schema_version(&carried.encode_state_as_update_v1()),
+        Some(3.3)
+    );
+    assert_eq!(carried.snapshot().unwrap(), session.snapshot().unwrap());
+    assert_eq!(part(&carried.save().unwrap(), SLIDE), ANIMATED);
+}
+
+#[test]
+fn a_3_1_deck_with_an_effect_added_before_its_source_attaches_keeps_the_files_effects() {
+    let bytes = animated_deck();
+    let session = DeckSession::open(&bytes, 160).unwrap();
+    let stored = stored_3_1(&bytes);
+    let deferred = DeckSession::open_from_update(&stored, 161).unwrap();
+    let first = slide_id(&deferred, 0);
+    let badge = shape(&deferred, 0, 4);
+    deferred
+        .add_animation(
+            &context(),
+            &first,
+            &draft(&badge, AnimationClass::Emphasis, "pulse"),
+        )
+        .unwrap();
+    let attached = DeckSession::open_from_update_with_source(
+        &deferred.encode_state_as_update_v1(),
+        &bytes,
+        162,
+    )
+    .unwrap();
+    let mut expected = effects(&session, 0);
+    expected.push((
+        Some(badge.clone()),
+        Some("pulse".to_owned()),
+        AnimationTrigger::OnClick,
+    ));
+    assert_eq!(
+        effects(&attached, 0),
+        expected,
+        "the file's effects first, then the one added"
+    );
+    let (saved, reopened) = reopen(&attached, 163);
+    assert_eq!(effects(&reopened, 0).len(), 7, "{}", part(&saved, SLIDE));
+    let late = DeckSession::open_from_update_with_source(&stored, &bytes, 164).unwrap();
+    sync(&attached, &late);
+    assert_eq!(attached.snapshot().unwrap(), late.snapshot().unwrap());
+    assert_eq!(effects(&late, 0), expected);
+}
+
+#[test]
+fn an_effect_removed_after_the_import_stays_removed_when_another_replica_imports_later() {
+    let bytes = animated_deck();
+    let stored = stored_3_1(&bytes);
+    let early = DeckSession::open_from_update_with_source(&stored, &bytes, 171).unwrap();
+    let first = slide_id(&early, 0);
+    let removed = early.snapshot().unwrap().slides[0].animations[1].id.clone();
+    early
+        .remove_animation(&context(), &first, &removed)
+        .unwrap();
+    let offline = DeckSession::open_from_update(&stored, 172).unwrap();
+    offline.duplicate_slide(&context(), &first, 1).unwrap();
+    let title = shape(&offline, 0, 2);
+    offline
+        .add_animation(
+            &context(),
+            &first,
+            &draft(&title, AnimationClass::Exit, "fade"),
+        )
+        .unwrap();
+    let late = DeckSession::open_from_update_with_source(
+        &offline.encode_state_as_update_v1(),
+        &bytes,
+        173,
+    )
+    .unwrap();
+    assert_eq!(effects(&late, 0).len(), 7);
+    sync(&early, &late);
+    let merged = early.snapshot().unwrap();
+    assert_eq!(merged, late.snapshot().unwrap());
+    let ids: Vec<&str> = merged.slides[0]
+        .animations
+        .iter()
+        .map(|effect| effect.id.as_str())
+        .collect();
+    assert!(!ids.contains(&removed.as_str()), "{ids:?}");
+    assert_eq!(
+        ids.len(),
+        6,
+        "five of the file's and the one added: {ids:?}"
+    );
+    assert_eq!(
+        merged.slides[1].animations.len(),
+        6,
+        "the copy takes the file's effects"
+    );
+}
+
+#[test]
+fn replicas_that_both_start_a_slides_effect_order_keep_each_ones_order() {
+    let bytes = animated_deck();
+    let left = DeckSession::open(&bytes, 180).unwrap();
+    let right = DeckSession::open(&bytes, 181).unwrap();
+    let second = slide_id(&left, 1);
+    let shapes = left.snapshot().unwrap().slides[1].shapes.clone();
+    let mut made = Vec::new();
+    for (session, shape) in [(&left, &shapes[0].id), (&right, &shapes[1].id)] {
+        let last = session
+            .add_animation(
+                &context(),
+                &second,
+                &draft(shape, AnimationClass::Entrance, "fade"),
+            )
+            .unwrap()
+            .animation_id;
+        let first = session
+            .add_animation(
+                &context(),
+                &second,
+                &AnimationDraft {
+                    index: Some(0),
+                    ..draft(shape, AnimationClass::Entrance, "zoom")
+                },
+            )
+            .unwrap()
+            .animation_id;
+        made.push((first, last));
+    }
+    sync(&left, &right);
+    let merged = left.snapshot().unwrap();
+    assert_eq!(merged, right.snapshot().unwrap());
+    let ids: Vec<&str> = merged.slides[1]
+        .animations
+        .iter()
+        .map(|effect| effect.id.as_str())
+        .collect();
+    assert_eq!(ids.len(), 4);
+    for (first, last) in &made {
+        let at = |id: &str| ids.iter().position(|shown| *shown == id).unwrap();
+        assert!(at(first) < at(last), "each replica's order holds: {ids:?}");
+    }
 }
 
 fn batch(session: &DeckSession, steps: serde_json::Value) -> serde_json::Value {
@@ -1018,6 +1619,7 @@ fn replayed_operations_reach_the_same_deck() {
     let existing = decks[0].snapshot().unwrap().slides[0].animations[1]
         .id
         .clone();
+    let content = shape(&decks[0], 0, 3);
     let ops = [
         json!({"method": "setSlideTransition", "args": [first, {"kind": "uncover", "direction": "leftDown"}]}),
         json!({"method": "addAnimation", "args": [first, {"shapeId": badge, "class": "emphasis",
@@ -1025,6 +1627,7 @@ fn replayed_operations_reach_the_same_deck() {
         json!({"method": "setAnimation", "args": [first, existing, {"delayMs": 400}]}),
         json!({"method": "moveAnimation", "args": [first, existing, 0]}),
         json!({"method": "removeAnimation", "args": [first, existing]}),
+        json!({"method": "groupShapes", "args": [first, [content, badge]]}),
     ];
     for (sequence, op) in ops.iter().enumerate() {
         let replies: Vec<Value> = decks
@@ -1056,6 +1659,13 @@ fn replayed_operations_reach_the_same_deck() {
             .animations
             .iter()
             .all(|effect| effect.id != existing)
+    );
+    assert!(
+        snapshot.slides[0].animations.iter().all(|effect| {
+            effect.shape_id.as_deref() != Some(content.as_str())
+                && effect.shape_id.as_deref() != Some(badge.as_str())
+        }),
+        "the group took its shapes' effects"
     );
     assert_eq!(decks[0].save().unwrap(), decks[1].save().unwrap());
 }
