@@ -14,7 +14,7 @@ import type { SlicedFontRead } from './commandSlicedFonts';
 import type { DefaultFontFace } from '../../../../shared/pptxDefaultFonts';
 
 export type PresentationCommandAccessMethods = Pick<PresentationHandle,
-  'snapshot' | 'story' | 'findText' | 'validateEdits' | 'exportStructured' | 'exportMarkdown' | 'searchText' | 'listProposals' | 'comments' | 'previewProposal' | 'layoutProposalSlide' | 'layoutProposalDiffSlide' | 'layoutProposalDiffSlideById' | 'proposalSlideStrip' | 'layoutSlide' | 'encodeStateVector' | 'encodeStateAsUpdate' | 'slideMotion' | 'findAllText' | 'commentFlavor' | 'chartData' | 'theme' | 'builtinThemes' | 'themeFromFile'>;
+  'snapshot' | 'story' | 'findText' | 'validateEdits' | 'exportStructured' | 'exportMarkdown' | 'searchText' | 'listProposals' | 'comments' | 'previewProposal' | 'layoutProposalSlide' | 'layoutProposalDiffSlide' | 'layoutProposalDiffSlideById' | 'proposalSlideStrip' | 'layoutSlide' | 'encodeStateVector' | 'encodeStateAsUpdate' | 'slideMotion' | 'findAllText' | 'commentFlavor' | 'chartData' | 'theme' | 'builtinThemes' | 'themeFromFile' | 'shapeMedia' | 'mediaFile'>;
 export type PresentationCommandAccessMethod = keyof PresentationCommandAccessMethods;
 export type PresentationCommandAccessResult = ReturnType<PresentationCommandAccessMethods[PresentationCommandAccessMethod]>;
 
@@ -22,7 +22,7 @@ export type PresentationCommandMutationMethods = Pick<PresentationHandle,
   'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn' | 'addTable' | 'setTableCellFill' |
   'setTableCellBorders' | 'mergeTableCells' | 'splitTableCell' | 'distributeTable' | 'setTableStyleOptions' |
   'setPictureCrop' | 'replacePicture' | 'resetPicture' | 'setShapeAltText' | 'setChartData' |
-  'applyTheme' | 'applyBuiltinTheme' | 'setThemeColor' | 'setThemeFont' |
+  'applyTheme' | 'applyBuiltinTheme' | 'setThemeColor' | 'setThemeFont' | 'addMedia' | 'setMediaOptions' |
   'setShapeFill' | 'setShapeStroke' | 'setShapeAdjust' | 'removeShape' | 'setShapeTransforms' | 'arrangeShapes' |
   'groupShapes' | 'ungroupShapes' | 'removeShapes' | 'duplicateShapes' | 'addLine' | 'bringShapeToFront' |
   'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal' |
@@ -32,7 +32,7 @@ export type PresentationCommandMutationMethods = Pick<PresentationHandle,
   'startCommentThread' | 'setCommentText' | 'replaceAllText'>;
 export const PRESENTATION_COMMAND_MUTATIONS = ['insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn',
   'addTable', 'setTableCellFill', 'setTableCellBorders', 'mergeTableCells', 'splitTableCell', 'distributeTable',
-  'setTableStyleOptions', 'setPictureCrop', 'replacePicture', 'resetPicture', 'setShapeAltText', 'setChartData', 'applyTheme', 'applyBuiltinTheme', 'setThemeColor', 'setThemeFont', 'setShapeFill', 'setShapeStroke', 'setShapeAdjust', 'removeShape',
+  'setTableStyleOptions', 'setPictureCrop', 'replacePicture', 'resetPicture', 'setShapeAltText', 'setChartData', 'applyTheme', 'applyBuiltinTheme', 'setThemeColor', 'setThemeFont', 'addMedia', 'setMediaOptions', 'setShapeFill', 'setShapeStroke', 'setShapeAdjust', 'removeShape',
   'setShapeTransforms', 'arrangeShapes', 'groupShapes', 'ungroupShapes', 'removeShapes', 'duplicateShapes', 'addLine',
   'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward', 'insertSlide', 'deleteSlide', 'moveSlide', 'duplicateSlide', 'deleteSlides', 'moveSlides', 'duplicateSlides', 'setSlideNotes', 'addComment', 'replyToComment', 'setCommentStatus', 'setCommentPosition', 'removeComment', 'setCommentFlavor', 'propose', 'acceptProposal', 'rejectProposal',
   'setSlidesLayout', 'setSlideHidden', 'setSlidesHidden', 'setSlideBackground', 'setSlidesBackground', 'addSection', 'renameSection',
@@ -440,6 +440,8 @@ export interface PresentationCommandEditState {
     altText?: PresentationCommandAltTextState | null;
     /** A single selected chart. */
     chart?: PresentationCommandChartState | null;
+    /** A single selected media shape's file and playback. */
+    media?: import('../types').MediaSnapshot | null;
     arrangement?: PresentationCommandArrangementState } | null;
   canUndo: boolean;
   canRedo: boolean;

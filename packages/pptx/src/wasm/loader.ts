@@ -118,6 +118,10 @@ import type {
   ChartDataReceipt,
   ChartDataSnapshot,
   ChartTable,
+  MediaDraft,
+  MediaOptionsPatch,
+  MediaReceipt,
+  MediaSnapshot,
   BuiltinTheme,
   DeckTheme,
   ThemeColorSlot,
@@ -334,6 +338,14 @@ export interface PresentationHandle extends CollaborationReplica {
   resetPicture(slideId: string, shapeId: string, size?: boolean): PictureReceipt;
   /** Sets a shape's alternative text; absent fields stay and empty strings clear them. */
   setShapeAltText(slideId: string, shapeId: string, altText: AltTextDraft): AltTextReceipt;
+  /** Inserts a video or audio file on top of the slide as a picture that plays it, as one change. */
+  addMedia(slideId: string, draft: MediaDraft): MediaReceipt;
+  /** Changes how the slideshow plays a media shape, as one change. */
+  setMediaOptions(slideId: string, shapeId: string, options: MediaOptionsPatch): MediaReceipt;
+  /** The media a shape plays. */
+  shapeMedia(slideId: string, shapeId: string): MediaSnapshot;
+  /** The bytes of a media shape's `asset`. */
+  mediaFile(asset: string): Uint8Array;
   /** The deck's theme as its first master uses it. */
   theme(): DeckTheme;
   /** The themes the editor ships. */
@@ -540,7 +552,7 @@ const replayMethods = [
   'setParagraphProperties', 'setTextLink', 'insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn',
   'addTable', 'setTableCellFill', 'setTableCellBorders', 'mergeTableCells', 'splitTableCell', 'distributeTable',
   'setTableStyleOptions', 'setPictureCrop', 'replacePicture', 'resetPicture', 'setShapeAltText', 'setChartData',
-  'applyTheme', 'applyBuiltinTheme', 'setThemeColor', 'setThemeFont', 'insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'setSlideNotes', 'setSlideLayout', 'addTextBox', 'addShape', 'addPicture',
+  'applyTheme', 'applyBuiltinTheme', 'setThemeColor', 'setThemeFont', 'addMedia', 'setMediaOptions', 'insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'setSlideNotes', 'setSlideLayout', 'addTextBox', 'addShape', 'addPicture',
   'setSlideHidden', 'setSlideBackground', 'addSection', 'renameSection', 'removeSection', 'moveSection', 'setSlideSize',
   'materializeMasters', 'setSlideTransition', 'addAnimation', 'setAnimation', 'removeAnimation', 'moveAnimation',
   'removeShape', 'moveShape', 'resizeShape', 'setShapeRect', 'setShapeFill', 'setShapeStroke',
@@ -1341,6 +1353,18 @@ function openPresentationInternal(
     },
     setShapeAltText(slideId, shapeId, altText): AltTextReceipt {
       return jsonWasmCall(() => doc.setShapeAltTextJson(JSON.stringify({ slideId, shapeId, altText })), true);
+    },
+    addMedia(slideId, draft): MediaReceipt {
+      return jsonWasmCall(() => doc.addMediaJson(JSON.stringify({ slideId, media: draft })), true);
+    },
+    setMediaOptions(slideId, shapeId, options): MediaReceipt {
+      return jsonWasmCall(() => doc.setMediaOptionsJson(JSON.stringify({ slideId, shapeId, options })), true);
+    },
+    shapeMedia(slideId, shapeId): MediaSnapshot {
+      return jsonWasmCall(() => doc.shapeMediaJson(JSON.stringify({ slideId, shapeId })));
+    },
+    mediaFile(asset): Uint8Array {
+      return wasmCall(() => doc.mediaFileBytes(JSON.stringify({ asset })));
     },
     theme(): DeckTheme {
       return jsonWasmCall(() => doc.themeJson());

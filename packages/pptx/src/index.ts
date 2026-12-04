@@ -225,6 +225,13 @@ export type {
   TableReceipt,
   AltTextDraft,
   AltTextReceipt,
+  MediaDraft,
+  MediaFileKind,
+  MediaOptions,
+  MediaOptionsPatch,
+  MediaPlay,
+  MediaReceipt,
+  MediaSnapshot,
   BuiltinTheme,
   DeckTheme,
   ThemeColorSlot,
@@ -282,6 +289,8 @@ export { metafileImageBytes } from './render/image';
 export { PptxPeerNotReadyError, PptxWorkerEditorDisposedError } from './session/peerHydrationError';
 /** @internal */
 export { openPresentationSession } from './session/client';
+/** @experimental */
+export { MAX_MEDIA_BYTES, MEDIA_CONTENT_TYPES } from './session/commandMedia';
 /** @internal */
 export { createPptxWorkerEditorSession } from './session/editorSession';
 export { fontPackDiagnostics } from './fontPackDiagnostics';

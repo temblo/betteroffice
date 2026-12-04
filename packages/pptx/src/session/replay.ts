@@ -48,7 +48,7 @@ export const PRESENTATION_REPLAY_MUTATORS = {
   setParagraphAlignment: true, setParagraphProperties: true, setTextLink: true, insertTableRow: true, deleteTableRow: true,
   insertTableColumn: true, deleteTableColumn: true, addTable: true, setTableCellFill: true, setTableCellBorders: true,
   mergeTableCells: true, splitTableCell: true, distributeTable: true, setTableStyleOptions: true, setPictureCrop: true,
-  replacePicture: true, resetPicture: true, setShapeAltText: true, setChartData: true, applyTheme: true, applyBuiltinTheme: true, setThemeColor: true, setThemeFont: true, insertSlide: true, duplicateSlide: true, deleteSlide: true, moveSlide: true,
+  replacePicture: true, resetPicture: true, setShapeAltText: true, setChartData: true, applyTheme: true, applyBuiltinTheme: true, setThemeColor: true, setThemeFont: true, addMedia: true, setMediaOptions: true, insertSlide: true, duplicateSlide: true, deleteSlide: true, moveSlide: true,
   setSlideNotes: true, setSlideLayout: true, addTextBox: true, addShape: true, addPicture: true, removeShape: true,
   moveShape: true, resizeShape: true, setShapeRect: true, setShapeFill: true, setShapeStroke: true,
   setShapeAdjust: true, setShapeTransforms: true, arrangeShapes: true, groupShapes: true, ungroupShapes: true,

@@ -241,6 +241,8 @@ export interface ShapeSnapshot {
   childRect?: ShapeRect;
   /** The source path of the shape a duplicate was copied from. */
   copyOf?: string;
+  /** The video or audio a picture plays. @experimental */
+  media?: MediaSnapshot;
 }
 
 /** The transform a placeholder takes from its layout or master. */
@@ -1126,6 +1128,8 @@ export interface SlideDisplayList {
   altText?: Record<string, ShapeAltText>;
   /** The shape holding the slide's title placeholder. */
   titleShape?: string;
+  /** The video and audio the slide's pictures play, by shape id. @experimental */
+  media?: Record<string, MediaSnapshot>;
 }
 
 export type HitTestResult =
@@ -1185,6 +1189,71 @@ export interface AltTextReceipt {
   title: string | null;
   description: string | null;
   decorative: boolean;
+}
+
+/** Video or audio. @experimental */
+export type MediaFileKind = 'video' | 'audio';
+
+/** When the slideshow starts a media shape: on a click on it, as PowerPoint inserts it, or with the slide. @experimental */
+export type MediaPlay = 'onClick' | 'auto';
+
+/**
+ * How the slideshow plays a media shape. `volume` is a fraction of full volume; trims are
+ * milliseconds cut from the start and the end.
+ * @experimental
+ */
+export interface MediaOptions {
+  play: MediaPlay;
+  loop: boolean;
+  /** The shape shows only while it plays. */
+  hideWhenStopped: boolean;
+  volume: number;
+  muted: boolean;
+  trimStartMs: number;
+  trimEndMs: number;
+}
+
+/** Media options to change; absent fields stay. @experimental */
+export type MediaOptionsPatch = Partial<MediaOptions>;
+
+/**
+ * A media shape's file and how it plays. `asset` names its bytes for `mediaFile`: a part of the
+ * file, or media an edit added; a file linked outside the deck has `link` instead.
+ * @experimental
+ */
+export interface MediaSnapshot {
+  kind: MediaFileKind;
+  contentType?: string;
+  asset?: string;
+  link?: string;
+  options: MediaOptions;
+  /** How long the file plays, when the editor that added it said. */
+  durationMs?: number;
+  /** An edit added the shape or set its options. */
+  edited?: boolean;
+}
+
+/**
+ * A video or audio file to insert: MP4, WebM, M4V or MOV video, or MP3, M4A, WAV or Ogg audio, of
+ * at most `MAX_MEDIA_BYTES`. Without `rect` it is centered on the slide, at the poster's
+ * proportions for a video; without `poster` a neutral frame with a play or sound glyph shows.
+ * @experimental
+ */
+export interface MediaDraft {
+  name?: string;
+  rect?: ShapeRect;
+  contentType: string;
+  mediaBase64: string;
+  poster?: PictureMedia;
+  options?: MediaOptionsPatch;
+  durationMs?: number;
+}
+
+/** @experimental */
+export interface MediaReceipt {
+  slideId: string;
+  shapeId: string;
+  options: MediaOptions;
 }
 
 /**

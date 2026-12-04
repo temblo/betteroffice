@@ -34,7 +34,8 @@ import type {
   TableDraft,
   TableStyleOptions,
 } from './types';
-import type { ChartDataSnapshot, ChartTable, CommentSnapshot, ThemeColorSlot, ThemeDefinition, ThemeFontSlot } from './types';
+import type { ChartDataSnapshot, ChartTable, CommentSnapshot, MediaDraft, MediaOptionsPatch, ThemeColorSlot, ThemeDefinition,
+  ThemeFontSlot } from './types';
 import type {
   ArrangeMode,
   ArrangeRelative,
@@ -223,6 +224,15 @@ export type PptxEditStep =
   | { op: 'setThemeColor'; slot: ThemeColorSlot; color: string }
   /** Sets the theme's heading or body typeface. @experimental */
   | { op: 'setThemeFont'; slot: ThemeFontSlot; typeface: string }
+  /**
+   * Adds a video or audio file on top of the slide as a picture that plays it, with a poster
+   * frame; the receipt names it. Refused with `invalid-step` for types the editor does not add and
+   * files past `MAX_MEDIA_BYTES`.
+   * @experimental
+   */
+  | { op: 'addMedia'; target: PptxSlideTarget; media: MediaDraft }
+  /** Changes how the slideshow plays a media shape; `unsupported` for a shape that plays none. @experimental */
+  | { op: 'setMediaOptions'; target: PptxShapeTarget; options: MediaOptionsPatch }
   /** Adds a table on top of the slide; the receipt names it. */
   | { op: 'addTable'; target: PptxSlideTarget; table: TableDraft }
   /**

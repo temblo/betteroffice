@@ -863,6 +863,7 @@ export function registerPresentationCommandHandlers(
         ...(arrangement && arrangement.shapeIds.length > 1 ? {} : {
           picture: shape.kind === 'picture' ? { crop: pictureCrop(slide.id, shape) } : null,
           chart: chartState(slide.id, shape),
+          media: shape.media ?? null,
           altText: { title: shape.title ?? '', description: shape.description ?? '', decorative: shape.decorative ?? false },
         }) }
         : arrangement && slide ? { formattable: false, geometry: null, fill: null, stroke: null, strokeWidth: null, adjustments: {},
@@ -2455,6 +2456,8 @@ export function registerPresentationCommandHandlers(
         case 'theme': return opened.theme();
         case 'builtinThemes': return opened.builtinThemes();
         case 'themeFromFile': return opened.themeFromFile(args[0] as Uint8Array);
+        case 'shapeMedia': return opened.shapeMedia(args[0] as string, args[1] as string);
+        case 'mediaFile': return opened.mediaFile(args[0] as string);
         case 'findAllText': return opened.findAllText(args[0] as Parameters<PresentationHandle['findAllText']>[0],
           args[1] as Parameters<PresentationHandle['findAllText']>[1]);
         case 'layoutProposalSlide': return withDefaultPaintFonts(opened.layoutProposalSlide(args[0] as string, args[1] as number));

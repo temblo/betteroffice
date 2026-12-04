@@ -263,7 +263,7 @@ export interface PptxPresence {
 import type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess } from '../../../shared/host-contracts/edits';
 import type { AnimationClass, AnimationDirection, AnimationEffectName, AnimationPatch, AnimationTrigger, SlideTransitionPatch } from './types';
 import type { PictureCropFractions, PictureMedia, PlaceholderMapping, SlideSize, SlideSizeMode, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions } from './types';
-import type { ChartDataSnapshot, ChartTable, CommentSnapshot, ThemeColorSlot, ThemeDefinition, ThemeFontSlot } from './types';
+import type { ChartDataSnapshot, ChartTable, CommentSnapshot, MediaDraft, MediaOptionsPatch, ThemeColorSlot, ThemeDefinition, ThemeFontSlot } from './types';
 import type { ArrangeMode, ArrangeRelative, HyperlinkTarget, LineDraft, ParagraphAlignment, ParagraphPropertiesPatch, ShapeFill, ShapeOutline, ShapeRect, ShapeStroke, SlideSnapshot, TextAutofitMode, TextStyle, TextStylePatch, ZOrder } from './types';
 export type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess, } from '../../../shared/host-contracts/edits';
 /** Provenance only: it selects neither permissions nor history. */
@@ -511,6 +511,23 @@ export type PptxEditStep = {
     op: 'setThemeFont';
     slot: ThemeFontSlot;
     typeface: string;
+}
+/**
+ * Adds a video or audio file on top of the slide as a picture that plays it, with a poster
+ * frame; the receipt names it. Refused with `invalid-step` for types the editor does not add and
+ * files past `MAX_MEDIA_BYTES`.
+ * @experimental
+ */
+ | {
+    op: 'addMedia';
+    target: PptxSlideTarget;
+    media: MediaDraft;
+}
+/** Changes how the slideshow plays a media shape; `unsupported` for a shape that plays none. @experimental */
+ | {
+    op: 'setMediaOptions';
+    target: PptxShapeTarget;
+    options: MediaOptionsPatch;
 }
 /** Adds a table on top of the slide; the receipt names it. */
  | {
@@ -931,7 +948,7 @@ export { PptxExportError } from './structuredExport';
 export type { ExportCompletion, ExportDiagnostic, ExportSeverity, MarkdownAnchor, PptxAnchor, PptxAnchorScope, PptxExportComment, PptxExportDiagnostic, PptxExportDiagnosticCode, PptxExportFailure, PptxExportFailureCode, PptxExportList, PptxExportMark, PptxExportNotes, PptxExportObject, PptxExportObjectKind, PptxExportOptions, PptxExportParagraph, PptxExportRefusal, PptxExportResult, PptxExportRun, PptxExportShape, PptxExportShapeKind, PptxExportSlide, PptxExportStory, PptxExportTable, PptxExportTableCell, PptxMarkdownContent, PptxMarkdownOptions, PptxSourceProvenance, PptxStructuredContent, PptxTextSpan, } from './structuredExport';
 export type { InspectPresentationOptions, OpenPresentationOptions, SavePresentationOptions, PresentationHandle, UndoCaptureMode, WasmInitInput, } from './wasm/loader';
 export type { EditSuccess, OperationFailure, OperationRefusal, PptxEditFailure, PptxEditFailureCode, PptxEditHistory, PptxEditPreview, PptxEditReceipt, PptxEditRefusal, PptxEditRequest, PptxEditResult, PptxEditSource, PptxEditStep, PptxEditTarget, PptxAnimationTarget, PptxCommentTarget, PptxFindMatch, PptxFindRequest, PptxFindResult, PptxFindScope, PptxParagraphText, PptxReadRequest, PptxReadResult, PptxShapeTarget, PptxSlideTarget, PptxStoryTarget, PptxStoryText, PptxTextField, PptxTextGuard, PptxTextRange, PptxTextTarget, PptxValidationResult, ValidationSuccess, } from './edits';
-export type { BlipEffect, BulletFont, CaretStop, ColorTransform, ColorValue, CommentDraft, CommentEditor, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, EditProfile, GeometryPathCommand, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ImageEffect, ImageCrop, ImagePrimitive, InheritedGeometry, LayoutProfile, Paint, ParagraphAlignment, ParagraphPropertiesPatch, ParagraphSnapshot, ParagraphSpacing, PictureDraft, PlaceholderPrimitive, PositionedGlyph, PositionedTextLine, PositionedTextRun, PlaceholderMapping, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxReplaceAllReceipt, PptxTextMatch, PptxTextQuery, PptxTextQueryMatch, PptxTextQueryResult, PptxTextSearchOptions, PrimitiveTransform, ShapeAdjustReceipt, ShapeDraft, ShapeText, ShapeFill, ShapeFillReceipt, ShapeGradient, ShapeKind, ShapeLineEnd, ShapeOutline, ShapePrimitive, ShapeReceipt, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapeGeometry, ShapesReceipt, ArrangeMode, ArrangeRelative, ZOrder, LineDash, LineEndType, LineDraft, ShapeAltText, TextLanguage, TextLink, TextLinkTarget, TableGrid, TableGridCell, ChartData, ChartDataSeries, SlideDisplayList, SlidePrimitive, SlideReceipt, SlideSnapshot, SlideLayoutSnapshot, HeaderFooterSettings, SlideHeaderFooterText, SlideDateText, SlideHeaderFooter, StorySnapshot, Stroke, StrokeEnd, TextAutofitMode, TextBoxPrimitive, TextInsets, TextReceipt, TextParagraphDraft, TextRunLink, TextRunSnapshot, TextStyle, TextStylePatch, TextStyleSnapshot, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, BuiltinTheme, DeckTheme, ThemeColorSlot, ThemeDefinition, ThemeFontSlot, ThemeReceipt, ChartDataReceipt, ChartDataRefusal, ChartDataSnapshot, ChartTable, ChartTableSeries, ChartWorkbook, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableBorderEdges, TableCellRange, TableDraft, TableStyleOptions, UpdateEvent, MasterSummary, AnimationClass, AnimationDirection, AnimationDraft, AnimationEffectName, AnimationEmphasisEffect, AnimationEntranceEffect, AnimationPatch, AnimationReceipt, AnimationSnapshot, AnimationTrigger, SlideMotion, SlideTransition, SlideTransitionDirection, SlideTransitionKind, SlideTransitionPatch, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt, } from './types';
+export type { BlipEffect, BulletFont, CaretStop, ColorTransform, ColorValue, CommentDraft, CommentEditor, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, EditProfile, GeometryPathCommand, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ImageEffect, ImageCrop, ImagePrimitive, InheritedGeometry, LayoutProfile, Paint, ParagraphAlignment, ParagraphPropertiesPatch, ParagraphSnapshot, ParagraphSpacing, PictureDraft, PlaceholderPrimitive, PositionedGlyph, PositionedTextLine, PositionedTextRun, PlaceholderMapping, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxReplaceAllReceipt, PptxTextMatch, PptxTextQuery, PptxTextQueryMatch, PptxTextQueryResult, PptxTextSearchOptions, PrimitiveTransform, ShapeAdjustReceipt, ShapeDraft, ShapeText, ShapeFill, ShapeFillReceipt, ShapeGradient, ShapeKind, ShapeLineEnd, ShapeOutline, ShapePrimitive, ShapeReceipt, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapeGeometry, ShapesReceipt, ArrangeMode, ArrangeRelative, ZOrder, LineDash, LineEndType, LineDraft, ShapeAltText, TextLanguage, TextLink, TextLinkTarget, TableGrid, TableGridCell, ChartData, ChartDataSeries, SlideDisplayList, SlidePrimitive, SlideReceipt, SlideSnapshot, SlideLayoutSnapshot, HeaderFooterSettings, SlideHeaderFooterText, SlideDateText, SlideHeaderFooter, StorySnapshot, Stroke, StrokeEnd, TextAutofitMode, TextBoxPrimitive, TextInsets, TextReceipt, TextParagraphDraft, TextRunLink, TextRunSnapshot, TextStyle, TextStylePatch, TextStyleSnapshot, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, MediaDraft, MediaFileKind, MediaOptions, MediaOptionsPatch, MediaPlay, MediaReceipt, MediaSnapshot, BuiltinTheme, DeckTheme, ThemeColorSlot, ThemeDefinition, ThemeFontSlot, ThemeReceipt, ChartDataReceipt, ChartDataRefusal, ChartDataSnapshot, ChartTable, ChartTableSeries, ChartWorkbook, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableBorderEdges, TableCellRange, TableDraft, TableStyleOptions, UpdateEvent, MasterSummary, AnimationClass, AnimationDirection, AnimationDraft, AnimationEffectName, AnimationEmphasisEffect, AnimationEntranceEffect, AnimationPatch, AnimationReceipt, AnimationSnapshot, AnimationTrigger, SlideMotion, SlideTransition, SlideTransitionDirection, SlideTransitionKind, SlideTransitionPatch, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt, } from './types';
 export { ANIMATION_AMOUNTS, ANIMATION_DIRECTIONS, ANIMATION_EFFECTS, TRANSITION_BLACK, TRANSITION_DIRECTIONS } from './motion';
 /** @internal */
 export { validAnimationPatch, validTransitionPatch } from './motion';
@@ -941,6 +958,8 @@ export { metafileImageBytes } from './render/image';
 export { PptxPeerNotReadyError, PptxWorkerEditorDisposedError } from './session/peerHydrationError';
 /** @internal */
 export { openPresentationSession } from './session/client';
+/** @experimental */
+export { MAX_MEDIA_BYTES, MEDIA_CONTENT_TYPES } from './session/commandMedia';
 /** @internal */
 export { createPptxWorkerEditorSession } from './session/editorSession';
 export { fontPackDiagnostics } from './fontPackDiagnostics';
@@ -1336,6 +1355,858 @@ export declare function openPresentationSession(bytes: Uint8Array | ArrayBuffer,
 /** Creates a presentation session over an internal transport. */
 export declare function createPresentationSession(bytes: Uint8Array | ArrayBuffer, options: OpenPresentationSessionOptions, transport: SessionTransport): Promise<PresentationSession>;
 
+// ---- session/commandMedia.d.ts ----
+import type { PresentationHandle } from '../wasm/loader';
+import type { PresentationCommandMutation } from './commandProtocol';
+import type { MediaOptionsPatch, SlideSnapshot } from '../types';
+/** The most bytes one video or audio file may hold, as the engine allows. */
+export declare const MAX_MEDIA_BYTES: number;
+/** The video and audio types the editor adds. */
+export declare const MEDIA_CONTENT_TYPES: string[];
+/** Whether `value` is a media options patch the engine takes. */
+export declare function validMediaOptions(value: unknown): value is MediaOptionsPatch;
+/** Whether a file's first bytes look like `contentType`, as the engine checks them. */
+export declare function mediaSignature(contentType: string, head: Uint8Array): boolean;
+/**
+ * The invocation of `addMedia` or `setMediaOptions`, `null` for a refused one, `undefined` for
+ * other methods. The engine still checks a file's bytes match its type.
+ */
+export declare function prepareMedia(handle: PresentationHandle, slide: SlideSnapshot, mutation: PresentationCommandMutation, text: (value: unknown, limit?: number) => value is string): (() => unknown) | null | undefined;
+
+// ---- session/commandProtocol.d.ts ----
+import type { FontDecoderMethods } from '../../../../shared/office-session/fontDecoder';
+import type { FontCdnConfiguration } from '../../../../shared/office-session/fontCdn';
+import type { PipeCommandPayload, PipeOutputBatch } from '../../../../shared/collaboration-pipe/protocol';
+import type { PptxPresenceCursor, PptxPresencePeer } from '../collaboration/types';
+import type { SessionFailure } from '../../../../shared/office-session/types';
+import type { PresentationHandle } from '../wasm/loader';
+import type { PptxPngOptions, PptxPngTarget } from '../wasm/pngOptions';
+import type { PptxEditRequest, PptxEditResult, PptxReadRequest, PptxReadResult, PptxStoryTarget } from '../edits';
+import type { DeckSnapshot, HyperlinkTarget, MasterSummary, ParagraphAlignment, ParagraphPropertiesPatch, SectionSnapshot, ShapeRect, ShapeDraft, PresetShapeDraft, ShapeReceipt, SlideDisplayList, TextStyle, TextStyleSnapshot } from '../types';
+import type { PresentationSessionOpenOptions, PresentationSlideLayoutSummary, PresentationSlideSummary, PresentationWireFrame } from './methods';
+import type { SlicedFontRead } from './commandSlicedFonts';
+import type { DefaultFontFace } from '../../../../shared/pptxDefaultFonts';
+export type PresentationCommandAccessMethods = Pick<PresentationHandle, 'snapshot' | 'story' | 'findText' | 'validateEdits' | 'exportStructured' | 'exportMarkdown' | 'searchText' | 'listProposals' | 'comments' | 'previewProposal' | 'layoutProposalSlide' | 'layoutProposalDiffSlide' | 'layoutProposalDiffSlideById' | 'proposalSlideStrip' | 'layoutSlide' | 'encodeStateVector' | 'encodeStateAsUpdate' | 'slideMotion' | 'findAllText' | 'commentFlavor' | 'chartData' | 'theme' | 'builtinThemes' | 'themeFromFile' | 'shapeMedia' | 'mediaFile'>;
+export type PresentationCommandAccessMethod = keyof PresentationCommandAccessMethods;
+export type PresentationCommandAccessResult = ReturnType<PresentationCommandAccessMethods[PresentationCommandAccessMethod]>;
+export type PresentationCommandMutationMethods = Pick<PresentationHandle, 'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn' | 'addTable' | 'setTableCellFill' | 'setTableCellBorders' | 'mergeTableCells' | 'splitTableCell' | 'distributeTable' | 'setTableStyleOptions' | 'setPictureCrop' | 'replacePicture' | 'resetPicture' | 'setShapeAltText' | 'setChartData' | 'applyTheme' | 'applyBuiltinTheme' | 'setThemeColor' | 'setThemeFont' | 'addMedia' | 'setMediaOptions' | 'setShapeFill' | 'setShapeStroke' | 'setShapeAdjust' | 'removeShape' | 'setShapeTransforms' | 'arrangeShapes' | 'groupShapes' | 'ungroupShapes' | 'removeShapes' | 'duplicateShapes' | 'addLine' | 'bringShapeToFront' | 'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal' | 'setSlidesLayout' | 'setSlideHidden' | 'setSlidesHidden' | 'setSlideBackground' | 'setSlidesBackground' | 'addSection' | 'renameSection' | 'removeSection' | 'moveSection' | 'setSlideSize' | 'materializeMasters' | 'setSlideTransition' | 'setSlidesTransition' | 'addAnimation' | 'setAnimation' | 'removeAnimation' | 'moveAnimation' | 'startCommentThread' | 'setCommentText' | 'replaceAllText'>;
+export declare const PRESENTATION_COMMAND_MUTATIONS: readonly ["insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "setChartData", "applyTheme", "applyBuiltinTheme", "setThemeColor", "setThemeFont", "addMedia", "setMediaOptions", "setShapeFill", "setShapeStroke", "setShapeAdjust", "removeShape", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "insertSlide", "deleteSlide", "moveSlide", "duplicateSlide", "deleteSlides", "moveSlides", "duplicateSlides", "setSlideNotes", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "setSlidesLayout", "setSlideHidden", "setSlidesHidden", "setSlideBackground", "setSlidesBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "setSlideTransition", "setSlidesTransition", "addAnimation", "setAnimation", "removeAnimation", "moveAnimation", "startCommentThread", "setCommentText", "replaceAllText"];
+export type PresentationCommandMutation = {
+    [K in keyof PresentationCommandMutationMethods]: {
+        method: K;
+        args: Parameters<PresentationCommandMutationMethods[K]>;
+    };
+}[keyof PresentationCommandMutationMethods];
+export interface PresentationCommandIdentity {
+    session: string;
+    incarnation: string;
+}
+export interface PresentationCommandBasis {
+    epoch: number;
+    version: string;
+}
+export interface PresentationCommandSelection extends PptxStoryTarget {
+    kind?: 'shape';
+    anchor: number;
+    focus: number;
+    affinity: 'upstream' | 'downstream';
+    goalX?: number;
+    /** Whether the selected story's owning shape is an eligible top-level resize target. */
+    canResize?: boolean;
+}
+export interface PresentationCommandObjectSelection extends Omit<PresentationCommandSelection, 'kind'> {
+    kind: 'object';
+    token: string;
+    bounds: ShapeRect;
+    rect: ShapeRect | null;
+    canMove: boolean;
+    canResize: boolean;
+    aspectRatioLocked?: boolean;
+    units: {
+        x: number;
+        y: number;
+    };
+    /** Degrees clockwise the shape is drawn turned by, its groups' included. */
+    rotationDeg?: number;
+    flipH?: boolean;
+    flipV?: boolean;
+    /** A straight line, resized by its two ends. */
+    line?: boolean;
+    /** The group holding the shape, when it is selected inside one. */
+    parentId?: string | null;
+    /** How the groups above a shape inside one place its own coordinates on the slide. */
+    parentSpace?: PresentationCommandParentSpace;
+    /** Every selected shape, this one first, when several are selected. */
+    members?: PresentationCommandObjectMember[];
+}
+/** A group's space: `matrix` maps EMU in it to slide EMU, as `[a, b, c, d, e, f]` sends (x, y) to
+ * (a·x + c·y + e, b·x + d·y + f); its groups turn it by `rotationDeg` and mirror it when `mirrored`. */
+export interface PresentationCommandParentSpace {
+    matrix: [number, number, number, number, number, number];
+    rotationDeg: number;
+    mirrored: boolean;
+}
+/** One of several selected shapes. */
+export interface PresentationCommandObjectMember {
+    shapeId: string;
+    token: string;
+    bounds: ShapeRect;
+    rect: ShapeRect | null;
+    /** Moves with the selection: it has geometry and no selected group holds it. */
+    canMove: boolean;
+    rotationDeg?: number;
+    parentSpace?: PresentationCommandParentSpace;
+}
+export type PresentationCommandSelected = PresentationCommandSelection | PresentationCommandObjectSelection;
+export interface PresentationCommandObjectTarget {
+    slideId: string;
+    shapeId: string;
+    token: string;
+}
+export type PresentationCommandSelectionReference = {
+    source: 'confirmed';
+    selection: PresentationCommandSelection;
+} | {
+    source: 'afterSeq';
+    seq: number;
+};
+export type PresentationCommandMotion = 'left' | 'right' | 'wordLeft' | 'wordRight' | 'lineStart' | 'lineEnd' | 'storyStart' | 'storyEnd' | 'up' | 'down' | 'nextCell' | 'previousCell';
+export type PresentationCommandResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+export type PresentationCommandFrameTag = Pick<PresentationCommandFrame, 'slideId' | 'slideRevision' | 'coversThroughSeq' | 'documentEpoch' | 'incarnation'>;
+export interface PresentationCommandInput {
+    inputTime: number;
+    undoGroup: string;
+}
+/**
+ * One run of formatted pasted text: its style over the text's at the caret, and an `http`,
+ * `https`, `mailto` or `tel` link.
+ * @experimental
+ */
+export interface PresentationRichRun {
+    text: string;
+    style?: TextStyle;
+    link?: string;
+}
+/** @experimental One pasted paragraph, a list item with `list`, at `level` 0 to 8. */
+export interface PresentationRichParagraph {
+    runs: PresentationRichRun[];
+    list?: 'bullet' | 'number';
+    level?: number;
+}
+export interface PresentationCommandTextInput extends PresentationCommandInput {
+    at: PresentationCommandSelectionReference;
+}
+export type PresentationCommandPayloads = {
+    setChangeObserver: PresentationCommandInput & {
+        enabled: boolean;
+    };
+    invoke: PresentationCommandInput & PresentationCommandMutation;
+    /** An array applies every update in order as one command. */
+    applyRemoteUpdate: PresentationCommandInput & {
+        bytes: ArrayBuffer | readonly ArrayBuffer[];
+    };
+    collabPipe: PresentationCommandInput & PipeCommandPayload<PptxPresenceCursor>;
+    applyEdits: PresentationCommandInput & {
+        request: PptxEditRequest;
+    };
+    registerFont: PresentationCommandInput & {
+        font: {
+            family: string;
+            bytes: ArrayBuffer;
+            bold?: boolean;
+            italic?: boolean;
+        };
+        fallback?: boolean;
+    };
+    insertSlide: PresentationCommandInput & {
+        index: number;
+        layoutPartPath?: string;
+    };
+    /** With `paragraphs`, the new box holds formatted text, as a paste into it would leave it. */
+    insertTextBox: PresentationCommandInput & {
+        slideId: string;
+        draft: ShapeDraft;
+        paragraphs?: PresentationRichParagraph[];
+    };
+    insertShape: PresentationCommandInput & {
+        slideId: string;
+        draft: PresetShapeDraft;
+    };
+    insertPicture: PresentationCommandInput & {
+        slideId: string;
+        name: string;
+        rect: ShapeRect;
+        contentType: string;
+        bytes: ArrayBuffer;
+    };
+    /**
+     * `toggle` adds the shape to the selection or takes it out, `add` adds it. A point inside the selected
+     * group with `enter` selects the group's shape under it. `shapeIds` selects those shapes, the first
+     * leading, `all` every shape of the slide, and `marquee` the top-level shapes it encloses, in canvas pixels.
+     */
+    selectObject: PresentationCommandInput & {
+        frame: PresentationCommandFrameTag;
+        mode?: 'replace' | 'toggle' | 'add';
+    } & ({
+        x: number;
+        y: number;
+        scale: number;
+        enter?: boolean;
+    } | {
+        shapeId: string;
+    } | {
+        shapeIds: string[];
+    } | {
+        all: true;
+    } | {
+        marquee: ShapeRect;
+    });
+    moveShape: PresentationCommandInput & {
+        frame: PresentationCommandFrameTag;
+    } & ({
+        target: PresentationCommandObjectTarget;
+        x: number;
+        y: number;
+    } | {
+        at: PresentationCommandSelectionReference;
+        shapeId: string;
+        delta: {
+            x: number;
+            y: number;
+        };
+    });
+    setShapeRect: PresentationCommandInput & {
+        frame: PresentationCommandFrameTag;
+    } & ({
+        target: PresentationCommandObjectTarget;
+        rect: ShapeRect;
+    } | {
+        at: PresentationCommandSelectionReference;
+        shapeId: string;
+        handle: PresentationCommandResizeHandle;
+        delta: {
+            x: number;
+            y: number;
+        };
+    });
+    undo: PresentationCommandInput;
+    redo: PresentationCommandInput;
+    activateSlide: Partial<PresentationCommandInput> & {
+        slideId: string;
+    };
+    insertText: PresentationCommandTextInput & {
+        text: string;
+        style?: TextStyle;
+    };
+    /** With `paragraphs`, a formatted paste whose runs' text, joined by `\n` between paragraphs, is `text`. */
+    replaceText: PresentationCommandTextInput & {
+        text: string;
+        style?: TextStyle;
+        paragraphs?: PresentationRichParagraph[];
+    };
+    formatText: PresentationCommandTextInput & {
+        patch: TextStyle;
+        toggle?: 'bold' | 'italic' | 'underline' | 'strikethrough';
+        fontSizeStep?: {
+            direction: 'increase' | 'decrease';
+            sizes: readonly number[];
+        };
+    };
+    setParagraphAlignment: PresentationCommandTextInput & {
+        alignment: ParagraphAlignment | null;
+    };
+    setParagraphProperties: PresentationCommandTextInput & {
+        properties: ParagraphPropertiesPatch;
+    };
+    /** At a caret inside a link, edits that link's whole extent. */
+    setTextLink: PresentationCommandTextInput & {
+        link: HyperlinkTarget | null;
+    };
+    deleteBackward: PresentationCommandTextInput & {
+        unit: 'codePoint';
+        count?: number;
+    };
+    deleteForward: PresentationCommandTextInput & {
+        unit: 'codePoint';
+        count?: number;
+    };
+    paragraphBreak: PresentationCommandTextInput;
+    moveSelection: PresentationCommandTextInput & {
+        motion: PresentationCommandMotion;
+        extend: boolean;
+    };
+    selectAtPoint: PresentationCommandInput & {
+        at?: PresentationCommandSelectionReference;
+        frame: PresentationCommandFrameTag;
+        x: number;
+        y: number;
+        extend: boolean;
+        granularity?: 'character' | 'word' | 'paragraph';
+        drag?: boolean;
+    };
+    setSelection: PresentationCommandInput & {
+        selection: PresentationCommandSelection | null;
+        at?: PresentationCommandSelectionReference;
+    };
+    /**
+     * Selects the cells of a table from `anchor` to `focus`, grown to whole merges, for the cell
+     * commands; the caret goes to the anchor cell. Selecting text or a shape ends it.
+     */
+    selectTableCells: PresentationCommandInput & {
+        slideId: string;
+        shapeId: string;
+        anchor: PresentationCommandTableCell;
+        focus: PresentationCommandTableCell;
+    };
+    compositionStart: PresentationCommandTextInput & {
+        compositionId: string;
+    };
+    compositionEnd: PresentationCommandInput & {
+        compositionId: string;
+        cancelled?: boolean;
+        at?: PresentationCommandSelectionReference;
+    };
+    compositionCommit: PresentationCommandTextInput & {
+        compositionId: string;
+        text: string;
+        style?: TextStyle;
+    };
+    setReadOnly: PresentationCommandInput & {
+        readOnly: boolean;
+    };
+    /**
+     * Shows the masters and layouts in place of the slides, so their shapes take the slides' edits,
+     * or the slides again. Entering puts the masters into the live model when the editor writes.
+     */
+    setMasterView: PresentationCommandInput & {
+        enabled: boolean;
+    };
+};
+export type PresentationCommandKind = keyof PresentationCommandPayloads;
+export type PresentationCommandAdmission = 'view' | 'read' | 'local-write' | 'remote-update' | 'mode';
+export declare const PRESENTATION_COMMAND_ADMISSION: Readonly<{
+    readonly setChangeObserver: "mode";
+    readonly invoke: "local-write";
+    readonly applyRemoteUpdate: "remote-update";
+    readonly collabPipe: "remote-update";
+    readonly applyEdits: "local-write";
+    readonly registerFont: "local-write";
+    readonly insertSlide: "local-write";
+    readonly insertTextBox: "local-write";
+    readonly insertShape: "local-write";
+    readonly insertPicture: "local-write";
+    readonly moveShape: "local-write";
+    readonly setShapeRect: "local-write";
+    readonly undo: "local-write";
+    readonly redo: "local-write";
+    readonly insertText: "local-write";
+    readonly replaceText: "local-write";
+    readonly formatText: "local-write";
+    readonly setParagraphAlignment: "local-write";
+    readonly setParagraphProperties: "local-write";
+    readonly setTextLink: "local-write";
+    readonly deleteBackward: "local-write";
+    readonly deleteForward: "local-write";
+    readonly paragraphBreak: "local-write";
+    readonly compositionStart: "local-write";
+    readonly compositionCommit: "local-write";
+    readonly activateSlide: "view";
+    readonly selectObject: "view";
+    readonly moveSelection: "view";
+    readonly selectAtPoint: "view";
+    readonly setSelection: "view";
+    readonly selectTableCells: "view";
+    readonly compositionEnd: "view";
+    readonly setReadOnly: "mode";
+    readonly setMasterView: "view";
+}>;
+export type PresentationCommandIntent = {
+    [K in PresentationCommandKind]: {
+        kind: K;
+        payload: PresentationCommandPayloads[K];
+    };
+}[PresentationCommandKind];
+export type PresentationCommandEnvelope = PresentationCommandIdentity & {
+    seq: number;
+    basis: PresentationCommandBasis;
+    afterSeq?: number;
+} & PresentationCommandIntent;
+export type PresentationCommandRefusalReason = 'bad-target' | 'invalid-offset' | 'stale-basis' | 'read-only' | 'dependency-refused' | 'invalid-composition' | 'invalid-payload' | 'unsupported' | 'unknown-outcome';
+export declare class CommandOutcomeUnknown extends Error {
+    readonly seq: number;
+    readonly refusal: {
+        seq: number;
+        reason: 'unknown-outcome';
+    };
+    constructor(seq: number, message: string);
+}
+/** Opening needed more than an engine budget allows (today: more than 256 distinct font faces). */
+export declare class PptxResourceLimitError extends Error {
+    constructor(message: string);
+}
+export type PresentationCommandFailure = CommandOutcomeUnknown | SessionFailure | PptxResourceLimitError;
+export interface PresentationCommandOutcome {
+    seq: number;
+    status: 'applied' | 'noop' | 'refused' | 'cancelled';
+    reason?: PresentationCommandRefusalReason;
+    committed: boolean;
+}
+/** A list marker as a toolbar shows it. */
+export type PresentationCommandListState = {
+    kind: 'none';
+} | {
+    kind: 'bullet';
+    char: string;
+    font: string | null;
+} | {
+    kind: 'number';
+    scheme: string;
+    startAt: number;
+};
+/** The selected paragraphs' lists and spacing; a `null` field differs across them. */
+export interface PresentationCommandParagraphState {
+    list: PresentationCommandListState | null;
+    /** The lowest and highest list level selected. */
+    levels: {
+        min: number;
+        max: number;
+    };
+    lineSpacing: {
+        multiple: number;
+    } | {
+        points: number;
+    } | null;
+    /** Points; `null` when mixed or a percentage of the font size. */
+    spaceBefore: number | null;
+    spaceAfter: number | null;
+}
+export interface PresentationCommandToolbarContext {
+    target: PptxStoryTarget | null;
+    textContext?: 'caret' | 'range' | 'shape' | null;
+    storedMarks: TextStyle;
+    formatting: TextStyleSnapshot | null;
+    alignment: ParagraphAlignment | null;
+    paragraph?: PresentationCommandParagraphState | null;
+    /** The link of the selected text, the file's included; `mixed` when it differs. */
+    link?: HyperlinkTarget | 'mixed' | null;
+    hyperlink: {
+        url: string;
+    } | null;
+    table: PresentationCommandTableState | null;
+    canEditText: boolean;
+    echoRun?: 'before' | 'after' | null;
+}
+export interface PresentationCommandTableCell {
+    row: number;
+    column: number;
+}
+/** The table cell holding the caret, and the cells selected around it. */
+export interface PresentationCommandTableState {
+    shapeId: string;
+    /** The caret's cell. */
+    row: number;
+    column: number;
+    /** The table's size; absent where the caret's table could not be read. */
+    rows?: number;
+    columns?: number;
+    /** The selected cells, grown to whole merges, the caret's cell when no cells are selected. */
+    range?: {
+        firstRow: number;
+        firstColumn: number;
+        lastRow: number;
+        lastColumn: number;
+    };
+    /** Several cells are selected by `selectTableCells`. */
+    cells?: boolean;
+    /** The range's fill: `#RRGGBB`, `none` without one, `null` when the cells differ or use another fill. */
+    fill?: string | null;
+    /** The range is one merged cell, which splitting undoes. */
+    merged?: boolean;
+    /** The style flags of the table's `a:tblPr`. */
+    style?: {
+        firstRow: boolean;
+        lastRow: boolean;
+        firstCol: boolean;
+        lastCol: boolean;
+        bandRow: boolean;
+        bandCol: boolean;
+    };
+}
+/** A selected picture's crop, the fraction of the image cut away at each edge. */
+export interface PresentationCommandPictureState {
+    crop: {
+        left: number;
+        top: number;
+        right: number;
+        bottom: number;
+    };
+}
+/** A selected shape's alternative text. */
+export interface PresentationCommandAltTextState {
+    title: string;
+    description: string;
+    decorative: boolean;
+}
+/** A selected chart: where its data lives and why it cannot be edited, if it cannot. */
+export interface PresentationCommandChartState {
+    workbook: import('../types').ChartWorkbook;
+    refusal: import('../types').ChartDataRefusal | null;
+}
+/** The selected shapes' geometry and structure; a `null` field differs across them. */
+export interface PresentationCommandArrangementState {
+    /** Every selected shape, the leading one first. */
+    shapeIds: string[];
+    /** Selected shapes at the top of the slide, in paint order. */
+    topLevelIds: string[];
+    /** EMU, in the shape's own coordinate space. */
+    x: number | null;
+    y: number | null;
+    width: number | null;
+    height: number | null;
+    rotation: number | null;
+    flipH: boolean | null;
+    flipV: boolean | null;
+    lockAspect: boolean | null;
+    dash: string | null;
+    headEnd: string | null;
+    tailEnd: string | null;
+    /** Two or more top-level shapes that may share a group. */
+    canGroup: boolean;
+    /** A selected top-level group. */
+    canUngroup: boolean;
+    /** Every selected shape may be turned and flipped. */
+    canTransform: boolean;
+    /** Each selected shape, in `shapeIds` order. */
+    items: PresentationCommandArrangedShape[];
+}
+/** One selected shape's own geometry. */
+export interface PresentationCommandArrangedShape {
+    shapeId: string;
+    /** EMU in its parent's coordinate space; `null` while it has no geometry of its own. */
+    rect: ShapeRect | null;
+    rotation: number;
+    flipH: boolean;
+    flipV: boolean;
+    lockAspect: boolean;
+    group: boolean;
+    topLevel: boolean;
+    /** Fill, outline and adjustments apply: a preset shape. */
+    formattable: boolean;
+    geometry: string | null;
+    adjustments: Record<string, number>;
+    /** Moves with the selection: no selected group holds it. */
+    movable: boolean;
+    /** How the groups above a shape inside one place `rect` on the slide. */
+    parentSpace?: PresentationCommandParentSpace;
+}
+export interface PresentationCommandEditState {
+    readOnly: boolean;
+    /** The deck's theme as its first master uses it. */
+    theme?: import('../types').DeckTheme | null;
+    notes?: {
+        slideId: string;
+        text: string;
+    } | null;
+    proposals?: import('../proposals').Proposal[];
+    object?: {
+        formattable: boolean;
+        geometry: string | null;
+        fill: string | null;
+        stroke: string | null;
+        strokeWidth: number | null;
+        adjustments: Record<string, number>;
+        order: {
+            index: number;
+            count: number;
+        } | null;
+        /** A single selected picture. */
+        picture?: PresentationCommandPictureState | null;
+        /** A single selected shape's alternative text. */
+        altText?: PresentationCommandAltTextState | null;
+        /** A single selected chart. */
+        chart?: PresentationCommandChartState | null;
+        /** A single selected media shape's file and playback. */
+        media?: import('../types').MediaSnapshot | null;
+        arrangement?: PresentationCommandArrangementState;
+    } | null;
+    canUndo: boolean;
+    canRedo: boolean;
+    toolbar: PresentationCommandToolbarContext;
+}
+export interface PresentationCommandFrame extends PresentationWireFrame {
+    slideId: string;
+    slideRevision: number;
+    coversThroughSeq: number;
+    documentEpoch: number;
+    incarnation: string;
+}
+export interface PresentationCommandAck extends PresentationCommandIdentity {
+    /** Families whose outlines load as text needs them; a paint prepares its text through `readCoverageFont`. */
+    slicedFamilies?: string[];
+    /** The styles of those families that draw under their own name, as `family|bold|italic`. */
+    slicedPlainStyles?: string[];
+    epoch: number;
+    throughSeq: number;
+    version: string;
+    selection: PresentationCommandSelected | null;
+    editState: PresentationCommandEditState;
+    outcomes: PresentationCommandOutcome[];
+    dirtySlideIds: string[];
+    mutationResult?: unknown;
+    change?: PresentationCommandIdentity & {
+        throughSeq: number;
+        version: string;
+        snapshot: DeckSnapshot;
+    };
+    updates?: {
+        bytes: ArrayBuffer;
+        origin: 'local' | 'remote';
+    }[];
+    creation?: ShapeReceipt;
+    editResult?: PptxEditResult;
+    fontId?: number;
+    activeSlideId?: string | null;
+    historyThroughSeq?: number;
+    slides?: PresentationSlideSummary[];
+    size?: {
+        width: number;
+        height: number;
+    };
+    /** `p:sldSz/@type`, absent for a custom size. */
+    sizeType?: string | null;
+    /** The deck's sections in order, empty without any. */
+    sections?: SectionSnapshot[];
+    /** The masters and layouts in master view order. */
+    masters?: MasterSummary[];
+    /** `slides` lists the masters and layouts. */
+    masterView?: boolean;
+    frame?: PresentationCommandFrame | null;
+}
+export interface PresentationCommandOpenOptions extends PresentationSessionOpenOptions, PresentationCommandIdentity {
+    readOnly?: boolean;
+    activeSlideIndex?: number;
+    collaboration?: boolean;
+    observeChanges?: boolean;
+    defaultFonts?: boolean;
+    slicedFonts?: boolean;
+    /** The main thread answers `fontFaceRequest` events before default fonts load. @internal */
+    hostFontFaces?: boolean;
+}
+export interface PresentationCommandOpenResult extends PresentationCommandAck {
+    recoveryBaseline?: 'source' | 'update';
+    recoveryEngine?: string;
+    recoveryUpdate?: ArrayBuffer;
+    slides: PresentationSlideSummary[];
+    layouts?: PresentationSlideLayoutSummary[];
+    size: {
+        width: number;
+        height: number;
+    };
+    activeSlideId: string | null;
+    frame: PresentationCommandFrame | null;
+}
+export interface PresentationCommandFence extends PresentationCommandIdentity {
+    seq: number;
+}
+export interface PresentationCommandThumbnailRequest extends PresentationCommandIdentity {
+    slideId: string;
+    knownRevision?: number;
+}
+export interface PresentationShapeRectPreviewRequest extends PresentationCommandIdentity {
+    basis: PresentationCommandBasis;
+    frame: PresentationCommandFrameTag;
+    target: PresentationCommandObjectTarget;
+    rect: ShapeRect;
+}
+export type PresentationCommandThumbnailResult = PresentationCommandIdentity & {
+    epoch: number;
+    slideId: string;
+    slideRevision: number;
+} & ({
+    status: 'unchanged';
+} | {
+    status: 'refused';
+    reason: 'bad-target';
+} | {
+    status: 'frame';
+    frame: PresentationCommandFrame;
+});
+export interface PresentationCommandSaveResult extends PresentationCommandIdentity {
+    epoch: number;
+    throughSeq: number;
+    version: string;
+    bytes: ArrayBuffer;
+    recoveryUpdate?: ArrayBuffer;
+}
+export interface PresentationCommandReadResult extends PresentationCommandAck {
+    result: PptxReadResult;
+}
+export type PresentationCommandMethods = FontDecoderMethods & {
+    /** Starts fetching the regular coverage face of each script (`cjk-jp`, `cjk-kr`, `cjk-sc`, `cjk-tc`) before the editor opens. */
+    prefetchCoverageFonts(scripts: string[], sliced?: boolean, fontCdn?: FontCdnConfiguration): void;
+    /** A sliced face with `text` loaded, unless the caller's revision `have` is still current; null for other families. */
+    readCoverageFont(family: string, text: string, have: number | null): SlicedFontRead | null;
+    /** The complete sliced faces, for paints that do not prepare their text. */
+    wholeCoverageFonts(have: string[]): DefaultFontFace[];
+    openCommandEditor(bytes: ArrayBuffer, options: PresentationCommandOpenOptions): PresentationCommandOpenResult;
+    command(envelope: PresentationCommandEnvelope): PresentationCommandAck;
+    previewShapeRect(request: PresentationShapeRectPreviewRequest): ArrayBuffer;
+    thumbnailFrame(request: PresentationCommandThumbnailRequest): PresentationCommandThumbnailResult;
+    flushCommandEditor(fence: PresentationCommandFence): PresentationCommandAck;
+    saveCommandEditor(fence: PresentationCommandFence): PresentationCommandSaveResult;
+    /** Draws a slide as PNG bytes in the worker, after the fenced commands. */
+    renderCommandPng(fence: PresentationCommandFence, target: PptxPngTarget, options: Omit<PptxPngOptions, 'signal'>): ArrayBuffer;
+    accessCommandEditor(fence: PresentationCommandFence, method: PresentationCommandAccessMethod, args: unknown[]): PresentationCommandAccessResult;
+    checkpointCommandEditor(fence: PresentationCommandFence, options?: {
+        rebase?: boolean;
+    }): PresentationCommandSaveResult;
+    prepareCommandPicture(fence: PresentationCommandFence, bytes: ArrayBuffer): ArrayBuffer;
+    readEditor(fence: PresentationCommandFence, request?: PptxReadRequest): PresentationCommandReadResult;
+};
+export type PresentationCommandEvents = {
+    ack: PresentationCommandAck;
+    collaborationPipe: PipeOutputBatch<PptxPresencePeer>[];
+};
+/** @internal An intent the worker had not acknowledged, for replay after a crash. */
+export interface PresentationPendingIntent {
+    seq: number;
+    intent: PresentationCommandIntent;
+    afterSeq?: number;
+}
+export interface PresentationCommandClient {
+    readonly state: PresentationCommandOpenResult;
+    readCoverageFont?(family: string, text: string, have: number | null): Promise<SlicedFontRead | null>;
+    wholeCoverageFonts?(have: string[]): Promise<DefaultFontFace[]>;
+    dispatch(intent: PresentationCommandIntent, basis?: PresentationCommandBasis): Promise<PresentationCommandAck>;
+    flush(seq?: number): Promise<PresentationCommandAck>;
+    save(): Promise<Uint8Array>;
+    /** Draws a slide as PNG bytes in the worker, after the commands sent so far. */
+    renderPng?(target: PptxPngTarget, options?: PptxPngOptions): Promise<Uint8Array>;
+    access?<K extends PresentationCommandAccessMethod>(method: K, ...args: Parameters<PresentationCommandAccessMethods[K]>): Promise<ReturnType<PresentationCommandAccessMethods[K]>>;
+    takeRecoveryUpdate?(): ArrayBuffer | undefined;
+    /** @internal Intents sent to the worker whose acknowledgement has not arrived, in send order, with the command each one follows. */
+    pendingIntents?(): PresentationPendingIntent[];
+    checkpoint?(options?: {
+        rebase?: boolean;
+    }): Promise<PresentationCommandSaveResult>;
+    preparePicture?(bytes: ArrayBuffer): Promise<ArrayBuffer>;
+    read(request?: PptxReadRequest): Promise<PresentationCommandReadResult>;
+    previewShapeRect(frame: PresentationCommandFrameTag, target: PresentationCommandObjectTarget, rect: ShapeRect): Promise<SlideDisplayList>;
+    thumbnail(slideId: string, knownRevision?: number): Promise<PresentationCommandThumbnailResult>;
+    subscribe(listener: (ack: PresentationCommandAck) => void): () => void;
+    subscribeFrame(listener: (frame: PresentationCommandFrame) => void): () => void;
+    subscribeMedia(listener: (media: PresentationCommandFrame['media']) => void): () => void;
+    subscribeUpdate?(listener: (update: Uint8Array, origin: 'local' | 'remote') => void): () => void;
+    subscribeFailure(listener: (error: PresentationCommandFailure) => void): () => void;
+    dispose(): Promise<void>;
+}
+export declare const PRESENTATION_COMMAND_METHODS: {
+    decodeFontFace: true;
+    prefetchCoverageFonts: true;
+    readCoverageFont: true;
+    wholeCoverageFonts: true;
+    openCommandEditor: true;
+    command: true;
+    previewShapeRect: true;
+    thumbnailFrame: true;
+    flushCommandEditor: true;
+    saveCommandEditor: true;
+    renderCommandPng: true;
+    readEditor: true;
+    prepareCommandPicture: true;
+    accessCommandEditor: true;
+    checkpointCommandEditor: true;
+};
+
+// ---- session/commandSlicedFonts.d.ts ----
+import type { PaintFontCoverage } from '../render/canvas';
+/** What the session needs from a progressive face. */
+export interface SlicedFontFace {
+    readonly revision: number;
+    bytes(): ArrayBuffer;
+    ensureText(text: string): Promise<number>;
+    prefetch(text: string): void;
+    chunksOf(text: string): number[];
+    loadedChunks(): ReadonlySet<number>;
+}
+interface ExportFaceHandle {
+    replaceExportFace(family: string, bytes: Uint8Array, keep?: (face: {
+        id: number;
+        bold?: boolean;
+        italic?: boolean;
+    }) => boolean): void;
+}
+/** A face's drawable bytes for a realm that keeps its own copy; `bytes` is absent when `have` is still current. */
+export interface SlicedFontRead {
+    revision: number;
+    bytes?: ArrayBuffer;
+}
+/**
+ * Sliced faces are verified in Chromium and Firefox. Safari, iOS browsers (all WebKit) and unknown engines
+ * use whole faces.
+ */
+export declare function slicedFacesSupported(userAgent?: string): boolean;
+/**
+ * The sliced faces of one session. A paint prepares its text first: the chunks it needs load, and when that
+ * changed the face a new revision is installed under its own family name, because a canvas in a worker never sees
+ * a replaced face under the same family. If a chunk cannot load the whole face takes over, so no glyph draws blank.
+ */
+export declare function createSlicedFontFaces(quietMs?: number): {
+    coverage: PaintFontCoverage;
+    fill: (text: string) => Promise<void>;
+    loadedWhole: (family: string) => ArrayBuffer | undefined;
+    wholeFaces: (names: readonly string[]) => Promise<{
+        family: string;
+        bytes: ArrayBuffer;
+    }[]>;
+    keepsExportFace: (family: string, face: {
+        id: number;
+        bold?: boolean;
+        italic?: boolean;
+    }) => boolean;
+    families: () => string[];
+    exportFamilies: () => string[];
+    plainStyles: () => string[];
+    supported: () => boolean;
+    /** What an acknowledgement carries, so a realm that paints too knows which families are sliced. */
+    ack: () => {
+        slicedFamilies: string[];
+        slicedPlainStyles: string[];
+    };
+    /** Fills from `read` a moment after fonts land, once for any number of calls. */
+    scheduleFill(read: () => string | undefined): void;
+    /** Upgrades a face that registered after its family's whole bytes loaded, whatever the ordering. */
+    upgradeRegistered(handle: ExportFaceHandle, family: string): void;
+    /** Gives export whole faces by font id, and by family for text measured with browser fonts. Rejects if one cannot load. */
+    completeExport(handle: ExportFaceHandle): Promise<{
+        family: string;
+        bold: boolean;
+        italic: boolean;
+        bytes: Uint8Array;
+    }[]>;
+    /** Whole faces of the families `have` lacks; one that cannot load is left out. */
+    wholeFonts(have: unknown): Promise<{
+        family: string;
+        bold: boolean;
+        italic: boolean;
+        bytes: ArrayBuffer;
+        kind: "coverage";
+    }[]>;
+    add(family: string, face: SlicedFontFace, whole: () => Promise<ArrayBuffer>): void;
+    has: (family: string) => boolean;
+    prefetch(text: string): void;
+    /** The face with `text` loaded, for a realm that keeps its own copy at revision `have`. */
+    read(family: string, text: string, have: number | null): Promise<SlicedFontRead | undefined>;
+    /** The complete face, for paints that cannot wait on coverage. */
+    whole(family: string): Promise<ArrayBuffer> | undefined;
+    /** Records a style of `family` that loaded as its own whole face, so it draws under its own name. */
+    plain(family: string, bold: boolean, italic: boolean): void;
+    /** Stops slicing a family a host registered a face for; its older faces still need whole bytes to export. */
+    forget(family: string, fontId: number): void;
+    dispose(): void;
+};
+export {};
+
 // ---- session/editPeer.d.ts ----
 import type { PresentationEditorConnection } from './client';
 import type { DeckSnapshot, HitTestResult } from '../types';
@@ -1663,6 +2534,8 @@ export declare const PRESENTATION_REPLAY_MUTATORS: {
     applyBuiltinTheme: true;
     setThemeColor: true;
     setThemeFont: true;
+    addMedia: true;
+    setMediaOptions: true;
     insertSlide: true;
     duplicateSlide: true;
     deleteSlide: true;
@@ -2090,6 +2963,16 @@ export interface CollaborationPipeHost<C = PipeCursor, P = PipePeer> {
 }
 export declare function createCollaborationPipeHost<Prov extends PipeProvider<C, P>, C = PipeCursor, P = PipePeer>(options: CollaborationPipeHostOptions<Prov, C, P>): CollaborationPipeHost<C, P>;
 export {};
+
+// ---- shared/fontFaceRequest.d.ts ----
+/** A font face that text needs and the editor does not have. */
+export interface FontFaceRequest {
+    family: string;
+    bold: boolean;
+    italic: boolean;
+}
+/** Returns the requested face's bytes, or null to fall back to the editor's own faces. */
+export type FontFaceLoader = (request: FontFaceRequest) => Promise<ArrayBuffer | null>;
 
 // ---- shared/fontPackDiagnostics.d.ts ----
 /** An installed font pack that cannot be used, so its faces are substituted. */
@@ -2582,6 +3465,44 @@ export declare class SessionFailure extends Error {
     readonly code: SessionFailureCode;
     readonly diagnostics?: string | undefined;
     constructor(code: SessionFailureCode, message: string, diagnostics?: string | undefined);
+}
+
+// ---- shared/pptxDefaultFonts.d.ts ----
+import type { FontFaceLoader, FontFaceRequest } from './fontFaceRequest';
+export interface RequestedFontFace {
+    family: string;
+    bold: boolean;
+    italic: boolean;
+    scripts?: string[];
+}
+export interface DefaultFontFace {
+    family: string;
+    bold: boolean;
+    italic: boolean;
+    bytes: ArrayBuffer;
+    kind?: 'primary' | 'coverage';
+    /** A lighter family's regular face drawn at its own weight whatever weight the run claims. */
+    ownWeight?: boolean;
+}
+/** A default face the worker registered; its bytes reach the main thread only in the install request. */
+export type DefaultFontLanding = Omit<DefaultFontFace, 'bytes'>;
+export interface DefaultFontPayload {
+    defaultFonts?: DefaultFontLanding[];
+}
+export declare const defaultFontInstaller = "pptxDefaultFontInstaller";
+export type DefaultFontInstallation = {
+    [defaultFontInstaller]?: (faces: readonly DefaultFontFace[], allowed?: (family: string) => boolean) => Promise<readonly DefaultFontFace[] | void>;
+};
+export interface DefaultFontInstallRequest {
+    id: number;
+    faces: DefaultFontFace[];
+}
+export declare const fontFaceLoader = "pptxFontFaceLoader";
+export type FontFaceLoading = {
+    [fontFaceLoader]?: FontFaceLoader;
+};
+export interface FontFaceLoadRequest extends FontFaceRequest {
+    id: number;
 }
 
 // ---- structuredExport.d.ts ----
@@ -3140,6 +4061,8 @@ export interface ShapeSnapshot {
     childRect?: ShapeRect;
     /** The source path of the shape a duplicate was copied from. */
     copyOf?: string;
+    /** The video or audio a picture plays. @experimental */
+    media?: MediaSnapshot;
 }
 /** The transform a placeholder takes from its layout or master. */
 export interface InheritedGeometry {
@@ -3983,6 +4906,8 @@ export interface SlideDisplayList {
     altText?: Record<string, ShapeAltText>;
     /** The shape holding the slide's title placeholder. */
     titleShape?: string;
+    /** The video and audio the slide's pictures play, by shape id. @experimental */
+    media?: Record<string, MediaSnapshot>;
 }
 export type HitTestResult = {
     kind: 'shape';
@@ -4042,6 +4967,64 @@ export interface AltTextReceipt {
     title: string | null;
     description: string | null;
     decorative: boolean;
+}
+/** Video or audio. @experimental */
+export type MediaFileKind = 'video' | 'audio';
+/** When the slideshow starts a media shape: on a click on it, as PowerPoint inserts it, or with the slide. @experimental */
+export type MediaPlay = 'onClick' | 'auto';
+/**
+ * How the slideshow plays a media shape. `volume` is a fraction of full volume; trims are
+ * milliseconds cut from the start and the end.
+ * @experimental
+ */
+export interface MediaOptions {
+    play: MediaPlay;
+    loop: boolean;
+    /** The shape shows only while it plays. */
+    hideWhenStopped: boolean;
+    volume: number;
+    muted: boolean;
+    trimStartMs: number;
+    trimEndMs: number;
+}
+/** Media options to change; absent fields stay. @experimental */
+export type MediaOptionsPatch = Partial<MediaOptions>;
+/**
+ * A media shape's file and how it plays. `asset` names its bytes for `mediaFile`: a part of the
+ * file, or media an edit added; a file linked outside the deck has `link` instead.
+ * @experimental
+ */
+export interface MediaSnapshot {
+    kind: MediaFileKind;
+    contentType?: string;
+    asset?: string;
+    link?: string;
+    options: MediaOptions;
+    /** How long the file plays, when the editor that added it said. */
+    durationMs?: number;
+    /** An edit added the shape or set its options. */
+    edited?: boolean;
+}
+/**
+ * A video or audio file to insert: MP4, WebM, M4V or MOV video, or MP3, M4A, WAV or Ogg audio, of
+ * at most `MAX_MEDIA_BYTES`. Without `rect` it is centered on the slide, at the poster's
+ * proportions for a video; without `poster` a neutral frame with a play or sound glyph shows.
+ * @experimental
+ */
+export interface MediaDraft {
+    name?: string;
+    rect?: ShapeRect;
+    contentType: string;
+    mediaBase64: string;
+    poster?: PictureMedia;
+    options?: MediaOptionsPatch;
+    durationMs?: number;
+}
+/** @experimental */
+export interface MediaReceipt {
+    slideId: string;
+    shapeId: string;
+    options: MediaOptions;
 }
 /**
  * A colour slot of a theme: dark and light text and background colours, six accents and the
@@ -4193,6 +5176,7 @@ export class PptxDocument {
     addAnimationJson(args: string): string;
     addCommentJson(args: string): string;
     addLineJson(args: string): string;
+    addMediaJson(args: string): string;
     addPictureJson(args: string): string;
     addSectionJson(args: string): string;
     addShapeJson(args: string): string;
@@ -4269,6 +5253,7 @@ export class PptxDocument {
     masterView(): boolean;
     materializeMastersJson(): string;
     mediaBytes(part_path: string): Uint8Array;
+    mediaFileBytes(args: string): Uint8Array;
     mergeTableCellsJson(args: string): string;
     metafileSvg(part_path: string): Uint8Array | undefined;
     moveAnimationJson(args: string): string;
@@ -4336,6 +5321,7 @@ export class PptxDocument {
     setCommentStatusJson(args: string): string;
     setCommentTextJson(args: string): string;
     setMasterView(on: boolean): void;
+    setMediaOptionsJson(args: string): string;
     setParagraphAlignmentJson(args: string): string;
     setParagraphPropertiesJson(args: string): string;
     setPictureCropJson(args: string): string;
@@ -4359,6 +5345,7 @@ export class PptxDocument {
     setThemeColorJson(args: string): string;
     setThemeFontJson(args: string): string;
     setUndoCaptureMode(mode: string): void;
+    shapeMediaJson(args: string): string;
     slideLayoutMappingJson(args: string): string;
     slideMotionJson(args: string): string;
     snapshotJson(): string;
@@ -4482,6 +5469,7 @@ export interface InitOutput {
     readonly pptxdocument_addAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addCommentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addLineJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_addMediaJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addPictureJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addSectionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -4537,6 +5525,7 @@ export interface InitOutput {
     readonly pptxdocument_masterView: (a: number) => number;
     readonly pptxdocument_materializeMastersJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_mediaBytes: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_mediaFileBytes: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_mergeTableCellsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_metafileSvg: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_moveAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -4584,6 +5573,7 @@ export interface InitOutput {
     readonly pptxdocument_setCommentStatusJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setMasterView: (a: number, b: number) => void;
+    readonly pptxdocument_setMediaOptionsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setParagraphAlignmentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setParagraphPropertiesJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setPictureCropJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -4607,6 +5597,7 @@ export interface InitOutput {
     readonly pptxdocument_setThemeColorJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setThemeFontJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setUndoCaptureMode: (a: number, b: number, c: number) => [number, number];
+    readonly pptxdocument_shapeMediaJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_slideLayoutMappingJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_slideMotionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_snapshotJson: (a: number) => [number, number, number, number];
@@ -4679,7 +5670,7 @@ import type { Proposal, ProposalAcceptance, ProposalDiffSlide, ProposalEdit, Pro
 import type { PptxEditRefusal, PptxEditRequest, PptxEditResult, PptxFindRequest, PptxFindResult, PptxReadRequest, PptxReadResult, PptxTextField, PptxValidationResult } from '../edits';
 import type { CollaborationReplica, CollaborationUpdateOrigin } from '../collaboration/types';
 import type { AnimationDraft, AnimationPatch, AnimationReceipt, SlideMotion, SlideTransitionPatch } from '../types';
-import type { CommentDraft, CommentEditor, CommentFlavor, CommentReceipt, CommentSnapshot, PptxReplaceAllReceipt, PptxTextQuery, PptxTextQueryResult, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ArrangeMode, ArrangeRelative, LineDraft, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, ChartDataReceipt, ChartDataSnapshot, ChartTable, BuiltinTheme, DeckTheme, ThemeColorSlot, ThemeDefinition, ThemeFontSlot, ThemeReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions, MasterSummary, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt } from '../types';
+import type { CommentDraft, CommentEditor, CommentFlavor, CommentReceipt, CommentSnapshot, PptxReplaceAllReceipt, PptxTextQuery, PptxTextQueryResult, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ArrangeMode, ArrangeRelative, LineDraft, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, ChartDataReceipt, ChartDataSnapshot, ChartTable, MediaDraft, MediaOptionsPatch, MediaReceipt, MediaSnapshot, BuiltinTheme, DeckTheme, ThemeColorSlot, ThemeDefinition, ThemeFontSlot, ThemeReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions, MasterSummary, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt } from '../types';
 export type WasmInitInput = InitInput | Promise<InitInput>;
 export interface InspectPresentationOptions {
     includeMedia?: boolean;
@@ -4880,6 +5871,14 @@ export interface PresentationHandle extends CollaborationReplica {
     resetPicture(slideId: string, shapeId: string, size?: boolean): PictureReceipt;
     /** Sets a shape's alternative text; absent fields stay and empty strings clear them. */
     setShapeAltText(slideId: string, shapeId: string, altText: AltTextDraft): AltTextReceipt;
+    /** Inserts a video or audio file on top of the slide as a picture that plays it, as one change. */
+    addMedia(slideId: string, draft: MediaDraft): MediaReceipt;
+    /** Changes how the slideshow plays a media shape, as one change. */
+    setMediaOptions(slideId: string, shapeId: string, options: MediaOptionsPatch): MediaReceipt;
+    /** The media a shape plays. */
+    shapeMedia(slideId: string, shapeId: string): MediaSnapshot;
+    /** The bytes of a media shape's `asset`. */
+    mediaFile(asset: string): Uint8Array;
     /** The deck's theme as its first master uses it. */
     theme(): DeckTheme;
     /** The themes the editor ships. */
@@ -5061,7 +6060,7 @@ export declare class PresentationPeerError extends Error {
     readonly code: string;
     constructor(code: string, message: string);
 }
-declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "setChartData", "applyTheme", "applyBuiltinTheme", "setThemeColor", "setThemeFont", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "setSlideHidden", "setSlideBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "setSlideTransition", "addAnimation", "setAnimation", "removeAnimation", "moveAnimation", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "setCommentText", "replaceAllText", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
+declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "setChartData", "applyTheme", "applyBuiltinTheme", "setThemeColor", "setThemeFont", "addMedia", "setMediaOptions", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "setSlideHidden", "setSlideBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "setSlideTransition", "addAnimation", "setAnimation", "removeAnimation", "moveAnimation", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "setCommentText", "replaceAllText", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
 /** @internal */
 export type PresentationReplayOp = {
     [K in typeof replayMethods[number]]: {
