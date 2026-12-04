@@ -183,6 +183,7 @@ function scoped<R>(doc: Doc, read: (doc: Doc) => R): R {
 interface Snapshot {
   slides: { id: string; layoutPartPath: string | null; shapes: { id: string; name: string; mediaPartPath: string | null; textStories: { id: string }[] }[] }[];
   comments?: { id: string }[];
+  sections?: { id: string }[];
 }
 
 const json = (value: unknown) => JSON.stringify(value);
@@ -443,6 +444,52 @@ const rows: Row<Pptx>[] = [
     mutates: true,
     call: ({ doc }) => doc.setSlideLayoutJson(json({ slideId: slideId(doc, 1), layoutPartPath: layoutPart(doc), mapping: [] })),
   },
+  {
+    method: 'PptxDocument.slideLayoutMappingJson',
+    call: ({ doc }) => doc.slideLayoutMappingJson(json({ slideId: slideId(doc, 1), layoutPartPath: layoutPart(doc) })),
+  },
+  { method: 'PptxDocument.setSlideHiddenJson', mutates: true, call: ({ doc }) => doc.setSlideHiddenJson(json({ slideId: slideId(doc, 1), hidden: true })) },
+  {
+    method: 'PptxDocument.setSlideBackgroundJson',
+    mutates: true,
+    call: ({ doc }) => doc.setSlideBackgroundJson(json({ slideId: slideId(doc, 0), background: { kind: 'fill', fill: { type: 'solid', color: { rgb: '336699' } } } })),
+  },
+  {
+    method: 'PptxDocument.setSlideBackgroundJson',
+    name: 'PptxDocument.setSlideBackgroundJson (picture)',
+    mutates: true,
+    call: ({ doc }) => doc.setSlideBackgroundJson(json({ slideId: slideId(doc, 1), background: { kind: 'picture', picture: { contentType: 'image/png', mediaBase64: PNG_BASE64 } } })),
+  },
+  { method: 'PptxDocument.addSectionJson', mutates: true, call: ({ doc }) => doc.addSectionJson(json({ beforeSlideId: slideId(doc, 1), name: 'Second' })) },
+  defineRow({
+    method: 'PptxDocument.renameSectionJson',
+    mutates: true,
+    setup: ({ doc }: Pptx) => doc.addSectionJson(json({ beforeSlideId: slideId(doc, 1), name: 'Second' })),
+    call: ({ doc }) => doc.renameSectionJson(json({ sectionId: snapshot(doc).sections![1]!.id, name: 'Renamed' })),
+  }),
+  defineRow({
+    method: 'PptxDocument.moveSectionJson',
+    mutates: true,
+    setup: ({ doc }: Pptx) => doc.addSectionJson(json({ beforeSlideId: slideId(doc, 1), name: 'Second' })),
+    call: ({ doc }) => doc.moveSectionJson(json({ sectionId: snapshot(doc).sections![1]!.id, toIndex: 0 })),
+  }),
+  defineRow({
+    method: 'PptxDocument.removeSectionJson',
+    mutates: true,
+    setup: ({ doc }: Pptx) => doc.addSectionJson(json({ beforeSlideId: slideId(doc, 1), name: 'Second' })),
+    call: ({ doc }) => doc.removeSectionJson(json({ sectionId: snapshot(doc).sections![1]!.id })),
+  }),
+  {
+    method: 'PptxDocument.setSlideSizeJson',
+    mutates: true,
+    call: ({ doc }) => doc.setSlideSizeJson(json({ size: { widthEmu: 9144000, heightEmu: 6858000, sizeType: 'screen4x3' }, mode: 'scale' })),
+  },
+  { method: 'PptxDocument.materializeMastersJson', mutates: true, call: ({ doc }) => doc.materializeMastersJson() },
+  {
+    method: 'PptxDocument.setMasterView',
+    call: ({ doc }) => { doc.setMasterView(true); return doc.snapshotJson(); },
+  },
+  { method: 'PptxDocument.masterView', call: ({ doc }) => doc.masterView() },
   { method: 'PptxDocument.setSlideNotesJson', mutates: true, call: ({ doc }) => doc.setSlideNotesJson(json({ slideId: slideId(doc, 0), text: 'Rewritten notes' })) },
   {
     method: 'PptxDocument.setSlideNotesJson',
