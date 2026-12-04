@@ -2083,6 +2083,7 @@ mod tests {
             primitives: Vec::new(),
             alt_text: Default::default(),
             title_shape: None,
+            media: Default::default(),
         }
     }
 

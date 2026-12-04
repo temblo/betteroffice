@@ -201,6 +201,7 @@ fn parse_package(
             hidden: Some(!bool_attribute(&root, "show", true)),
             transition: crate::timing::parse_transition(&root),
             animations: crate::timing::parse_animations(&root),
+            media: crate::media_timing::parse_media_playback(&root),
         });
     }
 
@@ -1810,6 +1811,7 @@ mod tests {
                 hidden: Some(false),
                 transition: None,
                 animations: Vec::new(),
+                media: Vec::new(),
             }
         }
 

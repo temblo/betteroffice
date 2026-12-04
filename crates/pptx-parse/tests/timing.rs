@@ -341,7 +341,14 @@ fn kept_effects_write_back_as_they_were_read() {
         .iter()
         .map(|effect| kept(effect, path_of(effect.shape_id.unwrap())))
         .collect();
-    let saved = write(&source, None, Some(TimingWrite { effects: writes }));
+    let saved = write(
+        &source,
+        None,
+        Some(TimingWrite {
+            effects: writes,
+            ..TimingWrite::default()
+        }),
+    );
     let reread = parse_pptx(&saved).unwrap();
     assert_eq!(
         without_nodes(reread.slides[0].animations.clone()),
@@ -378,7 +385,14 @@ fn a_reference_to_a_kept_effect_from_another_sequence_follows_its_new_id() {
         .map(|effect| kept(effect, path_of(effect.shape_id.unwrap())))
         .collect();
     writes.rotate_left(1);
-    let xml = slide_part(&write(&source, None, Some(TimingWrite { effects: writes })));
+    let xml = slide_part(&write(
+        &source,
+        None,
+        Some(TimingWrite {
+            effects: writes,
+            ..TimingWrite::default()
+        }),
+    ));
     let fade = tags(&xml, "cTn")
         .into_iter()
         .find(|attributes| {
@@ -465,7 +479,14 @@ fn reordered_removed_and_new_effects_rewrite_the_sequence() {
         new_zoom,
         grow,
     ];
-    let saved = write(&source, None, Some(TimingWrite { effects: writes }));
+    let saved = write(
+        &source,
+        None,
+        Some(TimingWrite {
+            effects: writes,
+            ..TimingWrite::default()
+        }),
+    );
     let reread = parse_pptx(&saved).unwrap();
     let read = without_nodes(reread.slides[0].animations.clone());
     assert_eq!(read.len(), 5, "{read:#?}");
@@ -544,6 +565,7 @@ fn an_effect_on_a_removed_shape_is_dropped_and_an_empty_sequence_removes_the_tim
         None,
         Some(TimingWrite {
             effects: Vec::new(),
+            ..TimingWrite::default()
         }),
     );
     let xml = slide_part(&saved);
@@ -561,6 +583,7 @@ fn an_effect_on_a_removed_shape_is_dropped_and_an_empty_sequence_removes_the_tim
         None,
         Some(TimingWrite {
             effects: Vec::new(),
+            ..TimingWrite::default()
         }),
     );
     assert!(!slide_part(&saved).contains("timing"));
@@ -576,6 +599,7 @@ fn an_effect_on_a_removed_shape_is_dropped_and_an_empty_sequence_removes_the_tim
                 source_nodes: Vec::new(),
                 ..dangling
             }],
+            ..TimingWrite::default()
         }),
     );
     assert!(!slide_part(&saved).contains("timing"));
@@ -604,6 +628,7 @@ fn a_new_timing_follows_the_transition() {
         None,
         Some(TimingWrite {
             effects: vec![effect],
+            ..TimingWrite::default()
         }),
     );
     let xml = slide_part(&saved);

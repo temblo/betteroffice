@@ -545,6 +545,18 @@ pub enum EditStep {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
     },
+    /// Adds a video or audio file on top of the slide as a picture that plays it, with a poster
+    /// frame; the receipt names it. Refused for types the editor does not add and files past
+    /// `MAX_MEDIA_BYTES`.
+    AddMedia {
+        target: SlideTarget,
+        media: crate::MediaDraft,
+    },
+    /// Changes how the slideshow plays a media shape; absent fields stay.
+    SetMediaOptions {
+        target: ShapeTarget,
+        options: crate::MediaOptionsPatch,
+    },
     /// Adds a picture on top of the slide; the receipt names it.
     AddPicture {
         target: SlideTarget,
@@ -992,6 +1004,7 @@ enum Property {
     AltText,
     ChartData,
     Theme,
+    Media,
 }
 
 enum Effect {
@@ -1050,6 +1063,8 @@ enum Effect {
     AltText(AltTextDraft),
     ChartData(crate::ChartTable),
     Theme(crate::ThemeDefinition),
+    NewMedia(Box<crate::MediaDraft>),
+    MediaOptions(crate::MediaOptionsPatch),
     ThemeColor(String, String),
     ThemeFont(crate::ThemeFontSlot, String),
     Table(TableDraft),
@@ -2653,6 +2668,9 @@ fn plan_step(
         | EditStep::ResetPicture { .. }
         | EditStep::SetAltText { .. } => plan_picture(deck, index, step),
         EditStep::SetChartData { target, table } => plan_chart(session, deck, index, target, table),
+        EditStep::AddMedia { .. } | EditStep::SetMediaOptions { .. } => {
+            plan_media(deck, index, step)
+        }
         EditStep::ApplyTheme { .. }
         | EditStep::SetThemeColor { .. }
         | EditStep::SetThemeFont { .. } => plan_theme(session, index, step),
@@ -2868,6 +2886,7 @@ fn target_slide(step: &EditStep) -> Option<&str> {
         | EditStep::AddTextBox { target, .. }
         | EditStep::AddShape { target, .. }
         | EditStep::AddPicture { target, .. }
+        | EditStep::AddMedia { target, .. }
         | EditStep::SetSlideHidden { target, .. }
         | EditStep::SetSlideBackgroundPicture { target, .. }
         | EditStep::SetSlideTransition { target, .. } => target.slide_id.as_str(),
@@ -2887,6 +2906,7 @@ fn target_slide(step: &EditStep) -> Option<&str> {
         | EditStep::ResetPicture { target, .. }
         | EditStep::SetAltText { target, .. }
         | EditStep::SetChartData { target, .. }
+        | EditStep::SetMediaOptions { target, .. }
         | EditStep::InsertTableRow { target, .. }
         | EditStep::DeleteTableRow { target, .. }
         | EditStep::InsertTableColumn { target, .. }
@@ -3656,6 +3676,69 @@ fn plan_picture(deck: &Deck<'_>, index: u32, step: &EditStep) -> Result<Planned,
     ))
 }
 
+fn plan_media(deck: &Deck<'_>, index: u32, step: &EditStep) -> Result<Planned, EditFailure> {
+    match step {
+        EditStep::AddMedia { target, media } => {
+            let requested = EditTarget::Slide(target.clone());
+            deck.slide(&target.slide_id, &requested)?;
+            crate::media::validate_media(&media.content_type, &media.media_bytes)
+                .map_err(|error| invalid(error, &requested))?;
+            if let Some(poster) = &media.poster {
+                crate::picture::validate_picture(&poster.content_type, &poster.media_bytes)
+                    .map_err(|error| invalid(error, &requested))?;
+            }
+            if let Some(options) = &media.options {
+                options
+                    .validate()
+                    .map_err(|error| invalid(error, &requested))?;
+            }
+            if let Some(rect) = media.rect {
+                crate::deck::validate_rect(rect).map_err(|error| invalid(error, &requested))?;
+            }
+            if let Some(name) = &media.name {
+                validate_xml_text(name).map_err(|error| invalid(error, &requested))?;
+            }
+            if media
+                .duration_ms
+                .is_some_and(|duration| !(duration.is_finite() && duration >= 0.0))
+            {
+                return Err(invalid(
+                    "a duration is a number of milliseconds",
+                    &requested,
+                ));
+            }
+            Ok(Planned::structural(
+                index,
+                target,
+                Vec::new(),
+                Some(Effect::NewMedia(Box::new(media.clone()))),
+            ))
+        }
+        EditStep::SetMediaOptions { target, options } => {
+            let requested = EditTarget::Shape(target.clone());
+            let shape = slide_shape(deck, target, &requested)?;
+            if shape.media.is_none() {
+                return Err(unsupported(
+                    format!("shape {} plays no media", quoted(&shape.id)),
+                    &requested,
+                ));
+            }
+            options
+                .validate()
+                .map_err(|error| invalid(error, &requested))?;
+            Ok(Planned::property(
+                index,
+                requested,
+                &target.slide_id,
+                Some(&shape.id),
+                Property::Media,
+                Some(Effect::MediaOptions(options.clone())),
+            ))
+        }
+        _ => unreachable!("only media steps"),
+    }
+}
+
 fn plan_theme(session: &DeckSession, index: u32, step: &EditStep) -> Result<Planned, EditFailure> {
     let requested = EditTarget::Deck;
     let current = session
@@ -4044,6 +4127,14 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
             }
             Some(Effect::Theme(theme)) => {
                 stage.apply_theme(&context, theme)?;
+            }
+            Some(Effect::NewMedia(draft)) => {
+                return Ok(made_shapes(vec![
+                    stage.add_media(&context, slide, draft)?.shape_id,
+                ]));
+            }
+            Some(Effect::MediaOptions(options)) => {
+                stage.set_media_options(&context, slide, shape, options)?;
             }
             Some(Effect::ThemeColor(slot, color)) => {
                 stage.set_theme_color(&context, slot, color)?;

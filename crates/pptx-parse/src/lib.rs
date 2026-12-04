@@ -11,6 +11,7 @@ mod drawing;
 mod error;
 mod fmath;
 mod inventory;
+mod media_timing;
 mod model;
 mod notes;
 mod package;
@@ -40,6 +41,7 @@ pub use error::PptxError;
 pub use inventory::{
     MediaKind, NotesSource, OmittedElement, OmittedInline, SlideSource, SourceShape,
 };
+pub use media_timing::MediaTimingWrite;
 pub use model::*;
 pub use package::{
     effective_color_map, master_for_layout, parse_pptx, parse_pptx_with_limits,
@@ -54,10 +56,11 @@ pub use timing::{
 };
 pub use write::{
     AltTextWrite, BackgroundWrite, ChartWrite, DeckWrite, GroupAdd, InheritedTransform, LinkWrite,
-    NotesWrite, ParagraphWrite, ParentWrite, PictureAdd, RunWrite, SectionWrite, ShapeAdd,
-    ShapePatch, ShapeWrite, SlideSizeWrite, SlideWrite, TableAdd, TableCellWrite, TableRowSource,
-    TableStructure, TextTarget, TextWrite, ThemeWrite, is_supported_image_content_type,
-    text_paragraph_xml, write_pptx_with_edits,
+    MediaAdd, NotesWrite, ParagraphWrite, ParentWrite, PictureAdd, RunWrite, SectionWrite,
+    ShapeAdd, ShapePatch, ShapeWrite, SlideSizeWrite, SlideWrite, TableAdd, TableCellWrite,
+    TableRowSource, TableStructure, TextTarget, TextWrite, ThemeWrite,
+    is_supported_image_content_type, media_content_type_extension, text_paragraph_xml,
+    write_pptx_with_edits,
 };
 pub use xml::ParseLimits;
 

@@ -171,7 +171,9 @@ impl FloatBitsWalk for pptx_edit::ShapeSnapshot {
             children,
             child_rect,
             copy_of,
+            media,
         } = self;
+        media.float_bits(out);
         id.float_bits(out);
         source_id.float_bits(out);
         kind.float_bits(out);
@@ -743,7 +745,9 @@ impl FloatBitsWalk for pptx_parse::Picture {
             outline,
             shape_effects,
             style,
+            media,
         } = self;
+        media.float_bits(out);
         base.float_bits(out);
         aspect_ratio_locked.float_bits(out);
         relationship_id.float_bits(out);
@@ -757,6 +761,56 @@ impl FloatBitsWalk for pptx_parse::Picture {
         outline.float_bits(out);
         shape_effects.float_bits(out);
         style.float_bits(out);
+    }
+}
+
+impl FloatBitsWalk for pptx_parse::MediaFile {
+    fn float_bits(&self, out: &mut Vec<u64>) {
+        let Self {
+            kind: _,
+            part_path,
+            link,
+            trim_start_ms,
+            trim_end_ms,
+        } = self;
+        part_path.float_bits(out);
+        link.float_bits(out);
+        trim_start_ms.float_bits(out);
+        trim_end_ms.float_bits(out);
+    }
+}
+
+impl FloatBitsWalk for pptx_edit::MediaSnapshot {
+    fn float_bits(&self, out: &mut Vec<u64>) {
+        let Self {
+            kind: _,
+            content_type,
+            asset,
+            link,
+            options,
+            duration_ms,
+            edited,
+        } = self;
+        content_type.float_bits(out);
+        asset.float_bits(out);
+        link.float_bits(out);
+        let pptx_edit::MediaOptions {
+            play: _,
+            loops,
+            hide_when_stopped,
+            volume,
+            muted,
+            trim_start_ms,
+            trim_end_ms,
+        } = options;
+        loops.float_bits(out);
+        hide_when_stopped.float_bits(out);
+        volume.float_bits(out);
+        muted.float_bits(out);
+        trim_start_ms.float_bits(out);
+        trim_end_ms.float_bits(out);
+        duration_ms.float_bits(out);
+        edited.float_bits(out);
     }
 }
 
@@ -1471,6 +1525,7 @@ mod tests {
                     ..Default::default()
                 },
             },
+            media: None,
             aspect_ratio_locked: false,
             relationship_id: None,
             media_part_path: None,

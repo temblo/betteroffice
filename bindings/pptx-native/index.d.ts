@@ -117,6 +117,10 @@ export declare class PptxDocument {
   setPictureCropJson(args: string): string
   replacePictureJson(args: string): string
   resetPictureJson(args: string): string
+  addMediaJson(args: string): string
+  setMediaOptionsJson(args: string): string
+  shapeMediaJson(args: string): string
+  mediaFileBytes(args: string): Uint8Array
   themeJson(): string
   builtinThemesJson(): string
   themeFromFileJson(bytes: Uint8Array): string

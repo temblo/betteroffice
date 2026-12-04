@@ -24,7 +24,7 @@ test-counters = []
 [dependencies]
 base64 = "0.22"
 js-sys = { version = "0.3", optional = true }
-ooxml-drawingml.workspace = true
+ooxml-drawingml = { workspace = true, features = ["png"] }
 ooxml-diff.workspace = true
 ooxml-metafile.workspace = true
 ooxml-text.workspace = true

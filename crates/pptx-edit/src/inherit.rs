@@ -15,6 +15,8 @@ pub(crate) struct SlideContext<'a> {
     pub(crate) source_shapes: &'a [ShapeNode],
     /// Each slide's index in the saved deck, for links to slides.
     pub(crate) slide_indices: Option<&'a HashMap<String, usize>>,
+    /// The type and bytes of media edits added, by asset.
+    pub(crate) media: Option<&'a HashMap<String, (String, Vec<u8>)>>,
 }
 
 impl<'a> SlideContext<'a> {
@@ -45,6 +47,7 @@ impl<'a> SlideContext<'a> {
                 .or_else(|| source_part_path.and_then(own))
                 .unwrap_or_default(),
             slide_indices: None,
+            media: None,
         }
     }
 

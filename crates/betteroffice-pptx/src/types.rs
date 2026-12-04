@@ -53,6 +53,10 @@ pub use pptx_edit::{
     ChartWorkbook,
 };
 pub use pptx_edit::{
+    MAX_MEDIA_BYTES, MEDIA_CONTENT_TYPES, MediaDraft, MediaFileKind, MediaOptions,
+    MediaOptionsPatch, MediaPlay, MediaReceipt, MediaSnapshot,
+};
+pub use pptx_edit::{
     MAX_REPLACED_MATCHES, MAX_TEXT_MATCHES, ReplaceAllOutcome, ReplaceAllReceipt, TextQuery,
     TextQueryMatch, TextQueryResult,
 };

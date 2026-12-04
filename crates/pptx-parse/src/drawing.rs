@@ -919,6 +919,67 @@ fn parse_picture(
         outline: properties.and_then(parse_outline),
         shape_effects: properties.and_then(parse_effects),
         style: parse_shape_style(element.child("style"), properties).map(Box::new),
+        media: parse_media_file(element, relationships).map(Box::new),
+    })
+}
+
+/// The `a:ext` uri of PowerPoint 2010's media extension on a picture's `p:nvPr`.
+pub(crate) const MEDIA_EXTENSION_URI: &str = "{DAA4B4D4-6D71-4841-9C94-3DA4B1C1F1E0}";
+
+/// The video or audio a picture's `p:nvPr` names, through `p14:media` or its file element.
+fn parse_media_file(picture: &XmlElement, relationships: &[Relationship]) -> Option<MediaFile> {
+    let properties = picture.child("nvPicPr")?.child("nvPr")?;
+    let mut kind = None;
+    let mut linked = None;
+    for child in properties.child_elements() {
+        match child.local_name() {
+            "videoFile" | "quickTimeFile" => {
+                kind = Some(MediaFileKind::Video);
+                linked = child.attribute_local("link");
+            }
+            "audioFile" | "wavAudioFile" => {
+                kind = kind.or(Some(MediaFileKind::Audio));
+                linked = linked.or(child
+                    .attribute_local("link")
+                    .or(child.attribute_local("embed")));
+            }
+            _ => {}
+        }
+    }
+    let media = properties
+        .child("extLst")
+        .into_iter()
+        .flat_map(|list| list.children_named("ext"))
+        .filter(|ext| ext.attribute("uri") == Some(MEDIA_EXTENSION_URI))
+        .find_map(|ext| ext.child("media"));
+    let kind = kind.or(media.map(|_| MediaFileKind::Video))?;
+    let relationship = |id: Option<&str>| {
+        id.and_then(|id| {
+            relationships
+                .iter()
+                .find(|relationship| relationship.id == id)
+        })
+    };
+    let embedded = relationship(media.and_then(|media| media.attribute_local("embed")));
+    let link = relationship(linked);
+    let part_path = embedded
+        .or(link)
+        .and_then(|relationship| relationship.resolved_target.clone());
+    let trim = media.and_then(|media| media.child("trim"));
+    let milliseconds = |name: &str| {
+        trim.and_then(|trim| trim.attribute(name))
+            .and_then(|value| value.parse::<f64>().ok())
+            .filter(|value| value.is_finite() && *value >= 0.0)
+    };
+    Some(MediaFile {
+        kind,
+        link: match (&part_path, link) {
+            (None, Some(relationship)) => Some(relationship.target.clone()),
+            _ => None,
+        },
+        part_path,
+        trim_start_ms: milliseconds("st"),
+        trim_end_ms: milliseconds("end"),
     })
 }
 
@@ -1057,6 +1118,7 @@ fn parse_graphic_frame(
                     .and_then(|object| object.attribute("spid"))
                     .and_then(|spid| previews.get(spid))?;
                 Some(Picture {
+                    media: None,
                     base: base.clone(),
                     aspect_ratio_locked: false,
                     relationship_id: None,

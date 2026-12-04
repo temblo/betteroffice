@@ -39,6 +39,7 @@ use pptx_edit::{
     MasterSummary, SectionReceipt, SectionSnapshot, SlideBackgroundDraft, SlideSize, SlideSizeMode,
     SlideSizeReceipt,
 };
+use pptx_edit::{MediaDraft, MediaOptionsPatch, MediaReceipt, MediaSnapshot};
 use pptx_parse::{
     MediaPart, ParseLimits, PptxPackage, Presentation as PresentationModel, Slide, SlideLayout,
     SlideMaster, ThemePart,
@@ -1395,6 +1396,39 @@ impl Presentation {
         Ok(self
             .session
             .set_shape_alt_text(context, slide_id, shape_id, draft)?)
+    }
+
+    /// Inserts a video or audio file on top of the slide as a picture that plays it.
+    pub fn add_media(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        draft: &MediaDraft,
+    ) -> Result<MediaReceipt> {
+        Ok(self.session.add_media(context, slide_id, draft)?)
+    }
+
+    /// Changes how the slideshow plays a media shape.
+    pub fn set_media_options(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_id: &str,
+        options: &MediaOptionsPatch,
+    ) -> Result<MediaReceipt> {
+        Ok(self
+            .session
+            .set_media_options(context, slide_id, shape_id, options)?)
+    }
+
+    /// The media a shape plays.
+    pub fn shape_media(&self, slide_id: &str, shape_id: &str) -> Result<MediaSnapshot> {
+        Ok(self.session.shape_media(slide_id, shape_id)?)
+    }
+
+    /// The type and bytes of a media shape's asset.
+    pub fn media_file(&self, asset: &str) -> Result<(String, Vec<u8>)> {
+        Ok(self.session.media_file(asset)?)
     }
 
     /// The deck's theme as its first master uses it.

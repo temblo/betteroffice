@@ -50,6 +50,10 @@ pub struct SurfaceDisplayList {
     /// The shape holding the slide's title placeholder, for assistive technology.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_shape: Option<String>,
+    /// The video and audio the slide's pictures play, by shape id, for a slideshow to play them
+    /// over their posters. Nothing painted reads it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub media: BTreeMap<String, pptx_edit::MediaSnapshot>,
 }
 
 /// What `p:cNvPr` says about a shape for assistive technology.
@@ -700,6 +704,7 @@ mod tests {
             primitives: Vec::new(),
             alt_text: BTreeMap::new(),
             title_shape: None,
+            media: BTreeMap::new(),
         };
         assert!(!list.has_glyphs());
         for primitive in [
@@ -747,6 +752,7 @@ mod tests {
             }],
             alt_text: BTreeMap::new(),
             title_shape: None,
+            media: BTreeMap::new(),
         };
 
         let json = serde_json::to_string(&list).expect("serialize display list");

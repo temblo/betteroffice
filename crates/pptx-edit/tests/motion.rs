@@ -1296,7 +1296,7 @@ fn a_3_2_deck_carries_forward_with_its_effects() {
     let bytes = animated_deck();
     let session = DeckSession::open(&bytes, 165).unwrap();
     let update = session.encode_state_as_update_v1();
-    assert_eq!(schema_version(&update), Some(3.7));
+    assert_eq!(schema_version(&update), Some(3.8));
     let doc = yrs::Doc::new();
     doc.transact_mut()
         .apply_update(Update::decode_v1(&update).unwrap())
@@ -1312,7 +1312,7 @@ fn a_3_2_deck_carries_forward_with_its_effects() {
     let carried = DeckSession::open_from_update_with_source(&stored, &bytes, 166).unwrap();
     assert_eq!(
         schema_version(&carried.encode_state_as_update_v1()),
-        Some(3.7)
+        Some(3.8)
     );
     assert_eq!(carried.snapshot().unwrap(), session.snapshot().unwrap());
     assert_eq!(part(&carried.save().unwrap(), SLIDE), ANIMATED);

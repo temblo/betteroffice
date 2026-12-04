@@ -244,6 +244,9 @@ pub struct Slide {
     /// The main sequence of `p:timing`, in the order it plays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub animations: Vec<crate::AnimationEffect>,
+    /// How `p:timing` plays the slide's media shapes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media: Vec<MediaPlayback>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -558,6 +561,57 @@ pub struct Picture {
     pub shape_effects: Option<ShapeEffects>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<Box<ShapeStyle>>,
+    /// The video or audio the picture is the poster frame of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<Box<MediaFile>>,
+}
+
+/// Video or audio.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaFileKind {
+    Video,
+    Audio,
+}
+
+/// The media a picture plays: `a:videoFile` or `a:audioFile` and the `p14:media` extension.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaFile {
+    pub kind: MediaFileKind,
+    /// The media part inside the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part_path: Option<String>,
+    /// Where a linked file lives outside the package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// `p14:trim/@st`, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim_start_ms: Option<f64>,
+    /// `p14:trim/@end`, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim_end_ms: Option<f64>,
+}
+
+/// How a slide's timing plays a media shape: `p:cMediaNode` and the effects naming it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaPlayback {
+    /// `p:cNvPr/@id` of the media shape.
+    pub shape_id: u32,
+    /// Fraction of full volume, from `@vol`.
+    pub volume: f64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
+    /// `p:cTn/@repeatCount` is `indefinite`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub loops: bool,
+    /// `@showWhenStopped` is false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_when_stopped: bool,
+    /// The main sequence starts it with or after the previous effect.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_play: bool,
 }
 
 fn rect_geometry() -> String {

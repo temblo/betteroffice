@@ -374,6 +374,9 @@ pub struct ShapeSnapshot {
     /// The source path of the shape a duplicate was copied from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_of: Option<String>,
+    /// The video or audio a picture plays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<crate::MediaSnapshot>,
 }
 
 /// The transform a placeholder takes from its layout or master.
@@ -1002,6 +1005,8 @@ pub enum EditError {
     InvalidChart(String),
     #[error("invalid theme: {0}")]
     InvalidTheme(String),
+    #[error("invalid media: {0}")]
+    InvalidMedia(String),
 }
 
 pub type EditResult<T> = Result<T, EditError>;

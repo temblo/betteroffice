@@ -120,6 +120,8 @@ enum Op {
     ResetPicture(String, String, bool),
     SetShapeAltText(String, String, crate::AltTextDraft),
     SetChartData(String, String, crate::ChartTable),
+    AddMedia(String, crate::MediaDraft),
+    SetMediaOptions(String, String, crate::MediaOptionsPatch),
     ApplyTheme(crate::ThemeDefinition),
     ApplyBuiltinTheme(String),
     SetThemeColor(String, String),
@@ -675,6 +677,14 @@ impl WireOp {
                 let (slide, shape, table) = tuple(a, 3, 3)?;
                 Op::SetChartData(slide, shape, table)
             }
+            "addMedia" => {
+                let (slide, draft) = tuple(a, 2, 2)?;
+                Op::AddMedia(slide, draft)
+            }
+            "setMediaOptions" => {
+                let (slide, shape, options) = tuple(a, 3, 3)?;
+                Op::SetMediaOptions(slide, shape, options)
+            }
             "applyTheme" => {
                 let (theme,) = tuple(a, 1, 1)?;
                 Op::ApplyTheme(theme)
@@ -943,6 +953,10 @@ impl Op {
             Self::SetChartData(slide, shape, table) => {
                 value(session.set_chart_data(&ctx, slide, shape, table)?)
             }
+            Self::AddMedia(slide, draft) => value(session.add_media(&ctx, slide, draft)?),
+            Self::SetMediaOptions(slide, shape, options) => {
+                value(session.set_media_options(&ctx, slide, shape, options)?)
+            }
             Self::ApplyTheme(theme) => value(session.apply_theme(&ctx, theme)?),
             Self::ApplyBuiltinTheme(id) => value(session.apply_builtin_theme(&ctx, id)?),
             Self::SetThemeColor(slot, color) => value(session.set_theme_color(&ctx, slot, color)?),
@@ -1066,6 +1080,8 @@ impl Op {
             | Self::RemoveAnimation(id, _)
             | Self::MoveAnimation(id, _, _)
             | Self::SetChartData(id, _, _)
+            | Self::AddMedia(id, _)
+            | Self::SetMediaOptions(id, _, _)
             | Self::SetStoryParagraphs(id, _) => {
                 targets.insert(id.clone());
             }

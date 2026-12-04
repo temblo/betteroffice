@@ -111,6 +111,7 @@ fn slide(primitives: Vec<Primitive>) -> SurfaceDisplayList {
         primitives,
         alt_text: Default::default(),
         title_shape: None,
+        media: Default::default(),
     }
 }
 

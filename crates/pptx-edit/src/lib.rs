@@ -24,6 +24,7 @@ mod effects;
 mod find;
 mod inherit;
 mod masters;
+mod media;
 mod metafile;
 mod model;
 mod motion;
@@ -69,6 +70,10 @@ pub use find::{
     TextQueryMatch, TextQueryResult,
 };
 pub use masters::{MasterKind, MasterSummary};
+pub use media::{
+    MAX_MEDIA_BYTES, MEDIA_CONTENT_TYPES, MediaDraft, MediaOptions, MediaOptionsPatch, MediaPlay,
+    MediaReceipt, MediaSnapshot,
+};
 #[doc(hidden)]
 pub use metafile::MetafileSvgCache;
 pub use model::*;
@@ -86,9 +91,9 @@ pub use picture::{
 };
 pub use pptx_parse::{
     AnimationClass, AnimationTrigger, ChartDataRefusal, ChartTable, ChartTableSeries,
-    ChartWorkbook, EMPHASIS_EFFECTS, ENTRANCE_EFFECTS, SlideTransition, TRANSITION_KINDS,
-    animation_default_amount, animation_directions, animation_effects, transition_directions,
-    transition_takes_black,
+    ChartWorkbook, EMPHASIS_EFFECTS, ENTRANCE_EFFECTS, MediaFileKind, SlideTransition,
+    TRANSITION_KINDS, animation_default_amount, animation_directions, animation_effects,
+    transition_directions, transition_takes_black,
 };
 pub use proposal_diff::*;
 pub use proposals::*;

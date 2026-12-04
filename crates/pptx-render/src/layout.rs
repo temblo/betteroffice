@@ -818,6 +818,7 @@ impl SlideRenderer {
             alt_text: BTreeMap::new(),
             alt_scope: AltScope::default(),
             title_shape: None,
+            media: BTreeMap::new(),
             hit_regions: Vec::new(),
             autofit: HashMap::new(),
             substitutions: SubstitutionLog::default(),
@@ -892,6 +893,7 @@ impl SlideRenderer {
                 primitives: builder.primitives,
                 alt_text: builder.alt_text,
                 title_shape: builder.title_shape,
+                media: builder.media,
             },
             font_substitutions: builder.substitutions.entries,
             hit_regions: builder.hit_regions,
@@ -1943,6 +1945,7 @@ struct LayoutBuilder<'a> {
     alt_text: BTreeMap<String, ShapeAltText>,
     alt_scope: AltScope,
     title_shape: Option<String>,
+    media: BTreeMap<String, pptx_edit::MediaSnapshot>,
     hit_regions: Vec<HitRegion>,
     autofit: HashMap<String, TextAutofit>,
     substitutions: SubstitutionLog,
@@ -2122,6 +2125,9 @@ impl<'a> LayoutBuilder<'a> {
             .is_some_and(|kind| matches!(kind, "title" | "ctrTitle"));
         if title && self.title_shape.is_none() {
             self.title_shape = Some(shape.id.clone());
+        }
+        if let Some(media) = &shape.media {
+            self.media.insert(shape.id.clone(), media.clone());
         }
         let outer = std::mem::replace(&mut self.alt_scope, alt_scope);
         let rendered = self.render_visible_snapshot_shape(shape, space, nodes);
@@ -9526,6 +9532,7 @@ mod tests {
             outline: None,
             shape_effects: None,
             style: None,
+            media: None,
         };
         let rect = PxRect {
             x: 0.0,
@@ -12401,6 +12408,7 @@ mod tests {
                 primitives: Vec::new(),
                 alt_text: BTreeMap::new(),
                 title_shape: None,
+                media: BTreeMap::new(),
             },
             font_substitutions: Vec::new(),
             autofit: HashMap::new(),
@@ -12573,6 +12581,7 @@ mod tests {
                 primitives: Vec::new(),
                 alt_text: BTreeMap::new(),
                 title_shape: None,
+                media: BTreeMap::new(),
             },
             font_substitutions: Vec::new(),
             autofit: HashMap::new(),
@@ -12668,6 +12677,7 @@ mod tests {
                 primitives: Vec::new(),
                 alt_text: BTreeMap::new(),
                 title_shape: None,
+                media: BTreeMap::new(),
             },
             font_substitutions: Vec::new(),
             autofit: HashMap::new(),
@@ -13947,6 +13957,7 @@ mod tests {
         let shape = ShapeSnapshot {
             child_rect: None,
             copy_of: None,
+            media: None,
             id: String::new(),
             source_id: 0,
             kind: ShapeKind::Shape,
@@ -15098,6 +15109,7 @@ mod tests {
             paths: Vec::new(),
             adjust_values: BTreeMap::new(),
             style: None,
+            media: None,
             fill: None,
             outline: None,
         };
@@ -15538,6 +15550,7 @@ mod tests {
         let snapshot = ShapeSnapshot {
             child_rect: None,
             copy_of: None,
+            media: None,
             aspect_ratio_locked: false,
             id: "placeholder".to_owned(),
             source_id: 1,
@@ -17034,6 +17047,7 @@ mod tests {
             alt_text: BTreeMap::new(),
             alt_scope: AltScope::default(),
             title_shape: None,
+            media: BTreeMap::new(),
             hit_regions: Vec::new(),
             autofit: HashMap::new(),
             substitutions: SubstitutionLog::default(),
@@ -17191,6 +17205,7 @@ mod tests {
             alt_text: BTreeMap::new(),
             alt_scope: AltScope::default(),
             title_shape: None,
+            media: BTreeMap::new(),
             hit_regions: Vec::new(),
             autofit: HashMap::new(),
             substitutions: SubstitutionLog::default(),

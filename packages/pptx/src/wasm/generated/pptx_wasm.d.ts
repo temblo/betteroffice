@@ -20,6 +20,7 @@ export class PptxDocument {
     addAnimationJson(args: string): string;
     addCommentJson(args: string): string;
     addLineJson(args: string): string;
+    addMediaJson(args: string): string;
     addPictureJson(args: string): string;
     addSectionJson(args: string): string;
     addShapeJson(args: string): string;
@@ -96,6 +97,7 @@ export class PptxDocument {
     masterView(): boolean;
     materializeMastersJson(): string;
     mediaBytes(part_path: string): Uint8Array;
+    mediaFileBytes(args: string): Uint8Array;
     mergeTableCellsJson(args: string): string;
     metafileSvg(part_path: string): Uint8Array | undefined;
     moveAnimationJson(args: string): string;
@@ -163,6 +165,7 @@ export class PptxDocument {
     setCommentStatusJson(args: string): string;
     setCommentTextJson(args: string): string;
     setMasterView(on: boolean): void;
+    setMediaOptionsJson(args: string): string;
     setParagraphAlignmentJson(args: string): string;
     setParagraphPropertiesJson(args: string): string;
     setPictureCropJson(args: string): string;
@@ -186,6 +189,7 @@ export class PptxDocument {
     setThemeColorJson(args: string): string;
     setThemeFontJson(args: string): string;
     setUndoCaptureMode(mode: string): void;
+    shapeMediaJson(args: string): string;
     slideLayoutMappingJson(args: string): string;
     slideMotionJson(args: string): string;
     snapshotJson(): string;
@@ -309,6 +313,7 @@ export interface InitOutput {
     readonly pptxdocument_addAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addCommentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addLineJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_addMediaJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addPictureJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addSectionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -364,6 +369,7 @@ export interface InitOutput {
     readonly pptxdocument_masterView: (a: number) => number;
     readonly pptxdocument_materializeMastersJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_mediaBytes: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_mediaFileBytes: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_mergeTableCellsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_metafileSvg: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_moveAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -411,6 +417,7 @@ export interface InitOutput {
     readonly pptxdocument_setCommentStatusJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setMasterView: (a: number, b: number) => void;
+    readonly pptxdocument_setMediaOptionsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setParagraphAlignmentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setParagraphPropertiesJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setPictureCropJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -434,6 +441,7 @@ export interface InitOutput {
     readonly pptxdocument_setThemeColorJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setThemeFontJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setUndoCaptureMode: (a: number, b: number, c: number) => [number, number];
+    readonly pptxdocument_shapeMediaJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_slideLayoutMappingJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_slideMotionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_snapshotJson: (a: number) => [number, number, number, number];

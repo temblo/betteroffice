@@ -1073,6 +1073,10 @@ pub struct EffectWrite {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TimingWrite {
     pub effects: Vec<EffectWrite>,
+    /// The main sequence stays as the source has it; only `media` is written.
+    pub keep_main_sequence: bool,
+    /// Media shapes whose playback nodes are written anew.
+    pub media: Vec<crate::MediaTimingWrite>,
 }
 
 /// Effect nodes of the source timing by `p:cTn/@id`, as the `p:par` holding each.

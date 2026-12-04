@@ -444,6 +444,26 @@ impl PptxDocument {
         self.inner.reset_picture_json(args).map_err(to_js)
     }
 
+    #[wasm_bindgen(js_name = addMediaJson)]
+    pub fn add_media_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.add_media_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setMediaOptionsJson)]
+    pub fn set_media_options_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_media_options_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = shapeMediaJson)]
+    pub fn shape_media_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.shape_media_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = mediaFileBytes)]
+    pub fn media_file_bytes(&self, args: &str) -> Result<Vec<u8>, JsValue> {
+        self.inner.media_file_bytes(args).map_err(to_js)
+    }
+
     #[wasm_bindgen(js_name = themeJson)]
     pub fn theme_json(&self) -> Result<String, JsValue> {
         self.inner.theme_json().map_err(to_js)

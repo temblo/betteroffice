@@ -532,6 +532,27 @@ struct ResetPictureArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AddMediaArgs {
+    slide_id: String,
+    media: crate::MediaDraft,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MediaOptionsArgs {
+    slide_id: String,
+    shape_id: String,
+    options: crate::MediaOptionsPatch,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MediaFileArgs {
+    asset: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ThemeArgs {
     theme: crate::ThemeDefinition,
 }
@@ -1746,6 +1767,48 @@ impl Document {
                 .reset_picture(&local_context(), &args.slide_id, &args.shape_id, args.size)
                 .map_err(message_error)?,
         )
+    }
+
+    pub fn add_media_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: AddMediaArgs = parse_args(args)?;
+        json(
+            self.session
+                .add_media(&local_context(), &args.slide_id, &args.media)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_media_options_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: MediaOptionsArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_media_options(
+                    &local_context(),
+                    &args.slide_id,
+                    &args.shape_id,
+                    &args.options,
+                )
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn shape_media_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: ShapeArgs = parse_args(args)?;
+        json(
+            self.session
+                .shape_media(&args.slide_id, &args.shape_id)
+                .map_err(message_error)?,
+        )
+    }
+
+    /// The bytes of a media shape's asset.
+    pub fn media_file_bytes(&self, args: &str) -> Result<Vec<u8>, EngineError> {
+        let args: MediaFileArgs = parse_args(args)?;
+        Ok(self
+            .session
+            .media_file(&args.asset)
+            .map_err(message_error)?
+            .1)
     }
 
     pub fn theme_json(&self) -> Result<String, EngineError> {

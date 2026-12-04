@@ -48,10 +48,11 @@ use crate::{
 /// the shape anchors of a file's modern comments; a 3.4 engine would seed them as points. 3.6
 /// keeps chart tables an edit set; a 3.5 engine would draw and save the file's data. 3.7 keeps
 /// theme colours and fonts edits set, and seeds runs coloured from the theme with that colour;
-/// a 3.6 engine would draw the file's theme.
-const SCHEMA_VERSION: f64 = 3.7;
+/// a 3.6 engine would draw the file's theme. 3.8 adds video and audio, and keeps the bytes of a
+/// file's video and audio out of the stored package; a 3.7 engine would drop added media.
+const SCHEMA_VERSION: f64 = 3.8;
 /// Versions [`migrate_doc`] can carry forward. Anything else is unreadable.
-const MIGRATABLE_SCHEMA_VERSIONS: [f64; 19] = [
+const MIGRATABLE_SCHEMA_VERSIONS: [f64; 20] = [
     1.0,
     2.0,
     2.1,
@@ -70,6 +71,7 @@ const MIGRATABLE_SCHEMA_VERSIONS: [f64; 19] = [
     3.4,
     3.5,
     3.6,
+    3.7,
     SCHEMA_VERSION,
 ];
 const MAX_GEOMETRY: i64 = 1_000_000_000_000_000;
@@ -152,8 +154,8 @@ pub(crate) struct DeckMetadata {
 }
 
 pub(crate) fn seed_doc(doc: &Doc, package: &PptxPackage, fingerprint: &str) -> EditResult<()> {
-    let package_json =
-        serde_json::to_vec(package).map_err(|error| EditError::Json(error.to_string()))?;
+    let package_json = crate::media::stored_package_json(package)
+        .map_err(|error| EditError::Json(error.to_string()))?;
     let mut txn = doc.transact_mut_with("pptx:bootstrap");
     let meta = txn.get_or_insert_map(META);
     meta.insert(&mut txn, "schemaVersion", SCHEMA_VERSION);
@@ -2032,7 +2034,7 @@ impl<'a> SourceImport<'a> {
         if &self.package == baseline {
             return Ok(());
         }
-        let bytes = serde_json::to_vec(&self.package)
+        let bytes = crate::media::stored_package_json(&self.package)
             .map_err(|error| EditError::Json(error.to_string()))?;
         let mut txn = doc.transact_mut_with(MIGRATE_ORIGIN);
         let meta = required_map(&txn, META)?;
@@ -2633,8 +2635,8 @@ fn migrate_doc_to_v2_2(doc: &Doc) -> EditResult<PptxPackage> {
     let mut txn = doc.transact_mut_with(MIGRATE_ORIGIN);
     let meta = required_map(&txn, META)?;
     let package = package_from_meta(&meta, &txn)?;
-    let package_json =
-        serde_json::to_vec(&package).map_err(|error| EditError::Json(error.to_string()))?;
+    let package_json = crate::media::stored_package_json(&package)
+        .map_err(|error| EditError::Json(error.to_string()))?;
     meta.insert(
         &mut txn,
         "packageJson",
@@ -2814,8 +2816,8 @@ fn migrate_doc_to_v2_1(doc: &Doc) -> EditResult<PptxPackage> {
     let mut txn = doc.transact_mut_with(MIGRATE_ORIGIN);
     let meta = required_map(&txn, META)?;
     let package = package_from_meta(&meta, &txn)?;
-    let package_json =
-        serde_json::to_vec(&package).map_err(|error| EditError::Json(error.to_string()))?;
+    let package_json = crate::media::stored_package_json(&package)
+        .map_err(|error| EditError::Json(error.to_string()))?;
     meta.insert(
         &mut txn,
         "packageJson",
@@ -3217,6 +3219,14 @@ pub(crate) fn snapshot_slide<T: ReadTxn>(
         )?);
     }
     record_inherited(&mut snapshot.shapes, &context);
+    crate::media::attach_media(
+        &mut snapshot.shapes,
+        shapes,
+        txn,
+        &source_nodes,
+        package,
+        snapshot.source_part_path.as_deref(),
+    );
     Ok(snapshot)
 }
 
@@ -3789,6 +3799,7 @@ pub(crate) fn shape_parts<T: ReadTxn>(
         children: Vec::new(),
         child_rect: child_rect_of(&shape, txn)?,
         copy_of: map_string(&shape, txn, "copyOf"),
+        media: None,
     };
     Ok(ShapeParts {
         snapshot,
@@ -3871,6 +3882,12 @@ fn baseline_slide(
         )?);
     }
     record_inherited(&mut shapes, &context);
+    crate::media::attach_baseline_media(
+        &mut shapes,
+        &source_nodes,
+        package,
+        Some(slide.part_path.as_str()),
+    );
     let animations = crate::motion::baseline_animations(&slide_id, slide);
     Ok(SlideSnapshot {
         header_footer: None,
@@ -4036,6 +4053,7 @@ pub(crate) fn baseline_shape(
             _ => None,
         },
         copy_of: None,
+        media: None,
     })
 }
 
@@ -5582,6 +5600,7 @@ mod tests {
     #[test]
     fn a_reattached_source_restores_picture_paths_a_stored_package_lacks() {
         let source = vec![ShapeNode::Picture(pptx_parse::Picture {
+            media: None,
             base: ShapeBase {
                 id: 42,
                 name: "Custom picture".to_owned(),

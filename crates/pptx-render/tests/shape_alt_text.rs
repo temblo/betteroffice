@@ -181,6 +181,7 @@ fn a_slide_without_alternative_text_serializes_without_the_field() {
         primitives: Vec::new(),
         alt_text: Default::default(),
         title_shape: None,
+        media: Default::default(),
     };
     assert!(
         serde_json::to_value(&list)

@@ -227,6 +227,8 @@ pub struct ShapePatch {
     pub picture_crop: Option<crate::PictureCrop>,
     /// A new image for a picture, in a media part of its own.
     pub picture: Option<PictureAdd>,
+    /// A media picture's `p14:trim`, start and end in milliseconds; `(None, None)` removes it.
+    pub media_trim: Option<(Option<f64>, Option<f64>)>,
     pub alt_text: Option<AltTextWrite>,
     pub texts: Vec<TextWrite>,
     /// Non-empty only when a group's child list must be rebuilt.
@@ -397,6 +399,18 @@ pub struct PictureAdd {
     pub media_bytes: Vec<u8>,
     pub content_type: String,
     pub crop: crate::PictureCrop,
+    /// The video or audio the picture is the poster frame of, in a media part of its own.
+    pub media: Option<Box<MediaAdd>>,
+}
+
+/// A video or audio file a new picture plays.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MediaAdd {
+    pub kind: crate::MediaFileKind,
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+    pub trim_start_ms: Option<f64>,
+    pub trim_end_ms: Option<f64>,
 }
 
 /// Writes the package with `deck` applied. Slides marked [`SlideWrite::Keep`]
@@ -2490,7 +2504,10 @@ fn patch_motion(
         tree.as_ref()
             .and_then(|tree| written_shape_id(tree, path, elements))
     };
-    crate::timing::patch_timing(root, timing, &prefix, &resolve, &live);
+    if !timing.keep_main_sequence {
+        crate::timing::patch_timing(root, timing, &prefix, &resolve, &live);
+    }
+    crate::media_timing::patch_media_timing(root, &timing.media, &prefix, &resolve);
 }
 
 /// The shape elements directly under `parent` as the model counts them, `mc:AlternateContent`
@@ -3531,6 +3548,9 @@ fn patch_shape(
     }
     if let Some(picture) = &patch.picture {
         replace_picture_media(element, picture, prefixes, part, sink, budget)?;
+    }
+    if let Some((start, end)) = patch.media_trim {
+        set_media_trim(element, start, end);
     }
     if let Some(alt) = &patch.alt_text {
         let name = non_visual_name_mut(element)
@@ -4718,6 +4738,153 @@ fn add_picture_media(
         &target,
         budget,
     )
+}
+
+const VIDEO_RELATIONSHIP_TYPE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/video";
+const AUDIO_RELATIONSHIP_TYPE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/audio";
+const MEDIA_RELATIONSHIP_TYPE: &str =
+    "http://schemas.microsoft.com/office/2007/relationships/media";
+const P14_NAMESPACE: &str = "http://schemas.microsoft.com/office/powerpoint/2010/main";
+
+/// The part name extension PowerPoint gives a video or audio type.
+pub fn media_content_type_extension(content_type: &str) -> Option<&'static str> {
+    match content_type {
+        "video/mp4" => Some("mp4"),
+        "video/webm" => Some("webm"),
+        "video/x-m4v" => Some("m4v"),
+        "video/quicktime" => Some("mov"),
+        "audio/mpeg" => Some("mp3"),
+        "audio/mp4" | "audio/x-m4a" => Some("m4a"),
+        "audio/wav" | "audio/x-wav" => Some("wav"),
+        "audio/ogg" => Some("ogg"),
+        _ => None,
+    }
+}
+
+fn p14_trim(start: Option<f64>, end: Option<f64>) -> Option<XmlElement> {
+    let milliseconds = |value: f64| format!("{}", value.max(0.0).round() as u64);
+    let start = start.filter(|value| *value > 0.0);
+    let end = end.filter(|value| *value > 0.0);
+    if start.is_none() && end.is_none() {
+        return None;
+    }
+    let mut trim = XmlElement::new("p14:trim");
+    if let Some(start) = start {
+        trim.set_attribute("st", milliseconds(start));
+    }
+    if let Some(end) = end {
+        trim.set_attribute("end", milliseconds(end));
+    }
+    Some(trim)
+}
+
+/// `p:nvPr` of a new media picture: its file element and `p14:media`, with the media part and
+/// the relationships they name.
+fn media_properties(
+    media: &MediaAdd,
+    slide_part_path: &str,
+    prefixes: &Prefixes,
+    sink: &mut PartSink<'_>,
+    budget: &mut ParseBudget<'_>,
+) -> Result<XmlElement, PptxError> {
+    let extension = media_content_type_extension(&media.content_type).ok_or_else(|| {
+        write_error(
+            "media",
+            format!("unsupported media type {:?}", media.content_type),
+        )
+    })?;
+    let existing: HashSet<String> = sink
+        .package
+        .parts
+        .iter()
+        .map(|part| part.path.clone())
+        .chain(sink.new_parts.iter().map(|(path, _)| path.clone()))
+        .collect();
+    let written = sink
+        .new_parts
+        .iter()
+        .find(|(path, bytes)| path.starts_with("ppt/media/media") && *bytes == media.bytes)
+        .map(|(path, _)| path.clone());
+    let part_path = match written {
+        Some(path) => path,
+        None => {
+            let mut number = 1_u64;
+            while existing.contains(&format!("ppt/media/media{number}.{extension}")) {
+                number += 1;
+            }
+            let path = format!("ppt/media/media{number}.{extension}");
+            sink.store(&path, media.bytes.clone());
+            ensure_media_content_type(sink, extension, &path, &media.content_type, budget)?;
+            path
+        }
+    };
+    let relationships_path = slide_relationships_path(slide_part_path);
+    let target = relative_target(slide_part_path, &part_path);
+    let (file, file_type) = match media.kind {
+        crate::MediaFileKind::Video => ("videoFile", VIDEO_RELATIONSHIP_TYPE),
+        crate::MediaFileKind::Audio => ("audioFile", AUDIO_RELATIONSHIP_TYPE),
+    };
+    let link = add_relationship(sink, &relationships_path, file_type, &target, budget)?;
+    let embed = add_relationship(
+        sink,
+        &relationships_path,
+        MEDIA_RELATIONSHIP_TYPE,
+        &target,
+        budget,
+    )?;
+    let mut extension_media = XmlElement::new("p14:media")
+        .with_attribute("xmlns:p14", P14_NAMESPACE)
+        .with_attribute(prefixes.relationship("embed"), embed);
+    if let Some(trim) = p14_trim(media.trim_start_ms, media.trim_end_ms) {
+        extension_media = extension_media.with_child(trim);
+    }
+    Ok(XmlElement::new(prefixes.presentation("nvPr"))
+        .with_child(
+            XmlElement::new(prefixes.drawing(file))
+                .with_attribute(prefixes.relationship("link"), link),
+        )
+        .with_child(
+            XmlElement::new(prefixes.presentation("extLst")).with_child(
+                XmlElement::new(prefixes.presentation("ext"))
+                    .with_attribute("uri", crate::drawing::MEDIA_EXTENSION_URI)
+                    .with_child(extension_media),
+            ),
+        ))
+}
+
+/// Sets or removes `p14:trim` on a media picture's `p14:media`.
+fn set_media_trim(element: &mut XmlElement, start: Option<f64>, end: Option<f64>) {
+    let Some(media) = element
+        .child_mut("nvPicPr")
+        .and_then(|names| names.child_mut("nvPr"))
+        .and_then(|properties| properties.child_mut("extLst"))
+        .and_then(|list| {
+            list.children.iter_mut().find_map(|child| match child {
+                XmlNode::Element(ext)
+                    if ext.local_name() == "ext"
+                        && ext.attribute("uri") == Some(crate::drawing::MEDIA_EXTENSION_URI) =>
+                {
+                    ext.child_mut("media")
+                }
+                _ => None,
+            })
+        })
+    else {
+        return;
+    };
+    let prefix = media
+        .name
+        .rsplit_once(':')
+        .map_or(String::new(), |(prefix, _)| prefix.to_owned());
+    media
+        .children
+        .retain(|child| !matches!(child, XmlNode::Element(child) if child.local_name() == "trim"));
+    if let Some(mut trim) = p14_trim(start, end) {
+        trim.name = qualified(&prefix, "trim");
+        media.children.insert(0, XmlNode::Element(trim));
+    }
 }
 
 fn replace_picture_media(
@@ -6351,6 +6518,17 @@ fn picture_shape_element(
     let mut name = XmlElement::new(prefixes.presentation("cNvPr"))
         .with_attribute("id", shape_id.to_string())
         .with_attribute("name", add.name.clone());
+    let properties = match &picture.media {
+        Some(media) => {
+            name = name.with_child(
+                XmlElement::new(prefixes.drawing("hlinkClick"))
+                    .with_attribute(prefixes.relationship("id"), "")
+                    .with_attribute("action", "ppaction://media"),
+            );
+            media_properties(media, slide_part_path, prefixes, sink, budget)?
+        }
+        None => XmlElement::new(prefixes.presentation("nvPr")),
+    };
     apply_alt_text(&mut name, &add.alt_text, prefixes);
     let non_visual = XmlElement::new(prefixes.presentation("nvPicPr"))
         .with_child(name)
@@ -6359,7 +6537,7 @@ fn picture_shape_element(
                 XmlElement::new(prefixes.drawing("picLocks")).with_attribute("noChangeAspect", "1"),
             ),
         )
-        .with_child(XmlElement::new(prefixes.presentation("nvPr")));
+        .with_child(properties);
     let mut blip_fill = XmlElement::new(prefixes.presentation("blipFill")).with_child(
         XmlElement::new(prefixes.drawing("blip"))
             .with_attribute(prefixes.relationship("embed"), relationship_id),

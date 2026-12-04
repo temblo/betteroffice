@@ -1284,6 +1284,39 @@ impl PptxDocument {
     }
 
     #[napi(catch_unwind)]
+    pub fn add_media_json(&self, env: Env, args: String) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .add_media_json(&args)
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
+    pub fn set_media_options_json(&self, env: Env, args: String) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .set_media_options_json(&args)
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
+    pub fn shape_media_json(&self, env: Env, args: String) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .shape_media_json(&args)
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
+    pub fn media_file_bytes(&self, env: Env, args: String) -> Result<Uint8Array> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .media_file_bytes(&args)
+            .map(Uint8Array::from)
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
     pub fn theme_json(&self, env: Env) -> Result<String> {
         let _call = EngineCall::new(env);
         self.document(env)?

@@ -8,10 +8,10 @@ use ooxml_drawingml::{ColorValue, ShapeFill};
 use pptx_parse::{
     AltTextWrite, BackgroundWrite, Bullet, CommentAuthorWrite, CommentFlavor, CommentSlide,
     CommentWrite, CommentsWrite, DeckWrite, EffectTarget, EffectWrite, GroupAdd,
-    InheritedTransform, LinkWrite, NotesWrite, ParagraphWrite, ParentWrite, PictureAdd,
-    PictureCrop, PptxPackage, RunProperties, RunWrite, SectionWrite, ShapeAdd, ShapeNode,
-    ShapePatch, ShapeWrite, SlideSizeWrite, SlideWrite, TableAdd, TextAutofit, TextTarget,
-    TextWrite, TimingWrite, TransitionWrite,
+    InheritedTransform, LinkWrite, MediaTimingWrite, NotesWrite, ParagraphWrite, ParentWrite,
+    PictureAdd, PictureCrop, PptxPackage, RunProperties, RunWrite, SectionWrite, ShapeAdd,
+    ShapeNode, ShapePatch, ShapeWrite, SlideSizeWrite, SlideWrite, TableAdd, TextAutofit,
+    TextTarget, TextWrite, TimingWrite, TransitionWrite,
 };
 use yrs::Transact;
 
@@ -181,6 +181,14 @@ fn deck_write(
         .enumerate()
         .map(|(index, slide)| (slide.id.clone(), index))
         .collect();
+    let mut assets = Vec::new();
+    for slide in &current.slides {
+        crate::media::live_media_keys(&slide.shapes, &mut assets);
+    }
+    let media: HashMap<String, (String, Vec<u8>)> = assets
+        .into_iter()
+        .map(|asset| session.media_file(&asset).map(|file| (asset, file)))
+        .collect::<EditResult<_>>()?;
     let mut slides = Vec::with_capacity(current.slides.len());
     for slide in &current.slides {
         let mut context = SlideContext::new(
@@ -189,6 +197,7 @@ fn deck_write(
             slide.layout_part_path.as_deref(),
         );
         context.slide_indices = Some(&slide_indices);
+        context.media = Some(&media);
         let write = match baseline_slides.get(slide.id.as_str()) {
             Some(base)
                 if *base == slide && !slide_has_east_asian_fonts(slide, east_asian_fonts) =>
@@ -205,7 +214,10 @@ fn deck_write(
                 layout_part_path: changed_layout(slide, base),
                 hidden: (slide.hidden != base.hidden).then(|| slide.hidden.unwrap_or(false)),
                 transition: transition_write(slide, base),
-                timing: timing_changed(slide, base).then(|| timing_write(slide, Some(base))),
+                timing: with_media(
+                    timing_changed(slide, base).then(|| timing_write(slide, Some(base))),
+                    slide,
+                ),
             },
             None if slide.source_part_path.is_some() => {
                 let mut base = baseline
@@ -237,7 +249,10 @@ fn deck_write(
                     layout_part_path: changed_layout(slide, &base),
                     hidden: (slide.hidden != base.hidden).then(|| slide.hidden.unwrap_or(false)),
                     transition: transition_write(slide, &base),
-                    timing: timing_changed(slide, &base).then(|| timing_write(slide, Some(&base))),
+                    timing: with_media(
+                        timing_changed(slide, &base).then(|| timing_write(slide, Some(&base))),
+                        slide,
+                    ),
                 }
             }
             None => SlideWrite::Add {
@@ -254,7 +269,10 @@ fn deck_write(
                 },
                 hidden: slide.hidden == Some(true),
                 transition: slide.transition.clone().map(TransitionWrite::Set),
-                timing: (!slide.animations.is_empty()).then(|| timing_write(slide, None)),
+                timing: with_media(
+                    (!slide.animations.is_empty()).then(|| timing_write(slide, None)),
+                    slide,
+                ),
             },
         };
         slides.push(write);
@@ -265,6 +283,41 @@ fn deck_write(
         notes: notes_write(current, baseline),
         ..DeckWrite::default()
     })
+}
+
+/// `timing` with the playback of the slide's media shapes an edit added or set; a slide whose
+/// effects stayed keeps its main sequence.
+fn with_media(timing: Option<TimingWrite>, slide: &SlideSnapshot) -> Option<TimingWrite> {
+    fn collect(shapes: &[ShapeSnapshot], path: &mut Vec<usize>, found: &mut Vec<MediaTimingWrite>) {
+        for (position, shape) in shapes.iter().enumerate() {
+            path.push(position);
+            if let Some(media) = shape.media.as_ref().filter(|media| media.edited) {
+                found.push(MediaTimingWrite {
+                    target: EffectTarget::Path(path.clone()),
+                    kind: media.kind,
+                    auto_play: media.options.play == crate::MediaPlay::Auto,
+                    loops: media.options.loops,
+                    hide_when_stopped: media.options.hide_when_stopped,
+                    volume: media.options.volume,
+                    muted: media.options.muted,
+                    duration_ms: media.duration_ms,
+                });
+            }
+            collect(&shape.children, path, found);
+            path.pop();
+        }
+    }
+    let mut media = Vec::new();
+    collect(&slide.shapes, &mut Vec::new(), &mut media);
+    if media.is_empty() {
+        return timing;
+    }
+    let mut timing = timing.unwrap_or(TimingWrite {
+        keep_main_sequence: true,
+        ..TimingWrite::default()
+    });
+    timing.media = media;
+    Some(timing)
 }
 
 /// The transition to write when an edit changed it.
@@ -386,7 +439,10 @@ fn timing_write(slide: &SlideSnapshot, base: Option<&SlideSnapshot>) -> TimingWr
             })
         })
         .collect();
-    TimingWrite { effects }
+    TimingWrite {
+        effects,
+        ..TimingWrite::default()
+    }
 }
 
 /// `p:sldSz` when an edit changed the slide size or its type.
@@ -496,6 +552,7 @@ fn picture_background(
         media_bytes,
         content_type,
         crop: PictureCrop::default(),
+        media: None,
     })))
 }
 
@@ -1241,6 +1298,18 @@ fn shape_patch(
         {
             patch.picture = Some(picture_add(pending, PictureCrop::default())?);
         }
+        if let (Some(media), Some(before)) = (&shape.media, &base.media) {
+            let trim = |media: &crate::MediaSnapshot| {
+                (media.options.trim_start_ms, media.options.trim_end_ms)
+            };
+            if media.edited && trim(media) != trim(before) {
+                let positive = |value: f64| (value > 0.0).then_some(value);
+                patch.media_trim = Some((
+                    positive(media.options.trim_start_ms),
+                    positive(media.options.trim_end_ms),
+                ));
+            }
+        }
     }
     if shape.alt_text_edited
         && (&shape.title, &shape.description, shape.decorative)
@@ -1527,7 +1596,7 @@ fn shape_add(
     east_asian_fonts: &EastAsianFonts,
 ) -> EditResult<ShapeAdd> {
     if shape.kind == ShapeKind::Picture {
-        return picture_shape_add(shape);
+        return picture_shape_add(shape, context);
     }
     if shape.kind == ShapeKind::GraphicFrame
         && let (Some(structure), Some(pptx_parse::GraphicFrameData::Table(table))) =
@@ -1615,6 +1684,7 @@ fn picture_add(pending: &crate::PendingMedia, crop: PictureCrop) -> EditResult<P
             .map_err(|error| EditError::Write(format!("invalid pending image data: {error}")))?,
         content_type: pending.content_type.clone(),
         crop,
+        media: None,
     })
 }
 
@@ -1669,14 +1739,29 @@ fn table_shape_add(
     })
 }
 
-fn picture_shape_add(shape: &ShapeSnapshot) -> EditResult<ShapeAdd> {
+fn picture_shape_add(shape: &ShapeSnapshot, context: &SlideContext<'_>) -> EditResult<ShapeAdd> {
     let pending = shape.pending_media.as_ref().ok_or_else(|| {
         EditError::Write(format!(
             "shape {} is a picture but carries no pending image data",
             shape.id
         ))
     })?;
-    let picture = picture_add(pending, shape.crop.clone().unwrap_or_default())?;
+    let mut picture = picture_add(pending, shape.crop.clone().unwrap_or_default())?;
+    if let Some(media) = &shape.media
+        && let Some((content_type, bytes)) = media
+            .asset
+            .as_ref()
+            .and_then(|asset| context.media?.get(asset))
+    {
+        let positive = |value: f64| (value > 0.0).then_some(value);
+        picture.media = Some(Box::new(pptx_parse::MediaAdd {
+            kind: media.kind,
+            content_type: content_type.clone(),
+            bytes: bytes.clone(),
+            trim_start_ms: positive(media.options.trim_start_ms),
+            trim_end_ms: positive(media.options.trim_end_ms),
+        }));
+    }
     Ok(ShapeAdd {
         name: shape.name.clone(),
         geometry: "rect".to_owned(),
