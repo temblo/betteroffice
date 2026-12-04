@@ -224,8 +224,7 @@ export function PeerlessReview({ run, diffHost, state, proposals, commands, pres
     </aside>}
     {state.diff && state.selectedId && diffHost.current && createPortal(<Diff key={previewGeneration} run={run} id={state.selectedId} slideId={state.slideVersion && state.slideVersion !== run.client.state.version ? null : state.slideId} onPreview={onPreview} onError={onError} onTarget={() => { void commands.execute('proposalsPanel', { open: true }); }} />, diffHost.current)}
     {state.presenting && <PeerlessPresentationOverlay frameSource={frameSource} fontCoverage={run.fontCoverage}
-      session={show.session} mediaSource={media?.source} playLabel={t('presentation.playMedia')}
-      pauseLabel={t('presentation.pauseMedia')}
+      session={show.session} mediaSource={media?.source}
       subscribeRevision={subscribeRevision} revision={revision}
       slideIndex={(slideId) => { const index = shown.current.indexOf(run.client.state.slides.findIndex((slide) => slide.id === slideId)); return index < 0 ? null : index; }}
       slideCount={shown.current.length} startIndex={shown.current.indexOf(run.client.state.slides.findIndex((slide) => slide.id === run.client.state.activeSlideId))}

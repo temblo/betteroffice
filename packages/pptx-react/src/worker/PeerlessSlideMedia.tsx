@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type SyntheticEvent } from 'react';
 import { mediaStart, mediaTick, type SlideMediaSpot } from '../slideshow/media';
+import { useTranslation } from '../i18n';
 
 /** Where a slideshow reads a media file: an address a media element plays, or `null` without one. */
 export type SlideMediaSource = (asset: string, contentType: string | undefined) => Promise<string | null>;
@@ -13,13 +14,14 @@ function stop(event: SyntheticEvent) {
  * on the shape, looping, trimmed and at their volume; a video shows while it plays or is paused
  * part way, and the poster shows again when it ends. Everything stops when the slide changes.
  */
-export function PeerlessSlideMedia({ spots, scale, source, playLabel, pauseLabel }: {
+export function PeerlessSlideMedia({ spots, scale, source }: {
   spots: readonly SlideMediaSpot[];
   scale: number;
   source: SlideMediaSource;
-  playLabel: string;
-  pauseLabel: string;
 }) {
+  const { t } = useTranslation();
+  const playLabel = t('presentation.playMedia');
+  const pauseLabel = t('presentation.pauseMedia');
   return <>{spots.map((spot) => <MediaPlayer key={spot.shapeId} spot={spot} scale={scale} source={source}
     playLabel={playLabel} pauseLabel={pauseLabel} />)}</>;
 }
