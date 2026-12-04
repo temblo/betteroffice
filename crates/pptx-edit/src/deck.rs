@@ -81,9 +81,9 @@ pub(crate) struct SlideMetadata {
     /// The slide's own background; absent when it shows its layout's or master's.
     #[serde(skip_serializing_if = "Option::is_none")]
     background: Option<crate::design::BackgroundSummary>,
-    /// The kind of the slide's transition; absent without one.
+    /// The slide's transition; absent without one.
     #[serde(skip_serializing_if = "Option::is_none")]
-    transition: Option<String>,
+    transition: Option<pptx_parse::SlideTransition>,
     /// How many effects the slide plays.
     #[serde(skip_serializing_if = "is_zero")]
     animations: usize,
@@ -449,8 +449,7 @@ impl DeckSession {
                 hidden: crate::design::slide_hidden(&slide, &txn, &self.package).unwrap_or(false),
                 section_id: section_of.get(slide_id.as_str()).map(|id| (*id).to_owned()),
                 background: crate::design::background_summary(&slide, &txn, &self.package),
-                transition: crate::motion::slide_transition(&slide, &txn, &self.package)
-                    .map(|transition| transition.kind),
+                transition: crate::motion::slide_transition(&slide, &txn, &self.package),
                 animations: crate::motion::slide_animations(
                     &txn,
                     &slide,

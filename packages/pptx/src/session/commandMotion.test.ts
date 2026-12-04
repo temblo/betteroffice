@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { createSessionClient } from '../../../../shared/office-session/client';
@@ -7,7 +7,7 @@ import { createInProcessPair } from '../../../../shared/office-session/testing/i
 import * as wasm from '../wasm/loader';
 import type { SlideMotion } from '../types';
 import { registerPresentationCommandHandlers } from './commandHost';
-import { validAnimationPatch, validTransitionPatch } from './commandMotion';
+import { validAnimationPatch, validTransitionPatch } from '../motion';
 import { PRESENTATION_COMMAND_METHODS, type PresentationCommandAck, type PresentationCommandEnvelope,
   type PresentationCommandEvents, type PresentationCommandIntent, type PresentationCommandMethods } from './commandProtocol';
 
@@ -66,7 +66,7 @@ test('transitions_and_effects_reach_the_slides_metadata_the_motion_read_undo_and
     const ids = ack.slides!.map((slide) => slide.id);
     ack = await session.command(ack, 3, invoke('setSlidesTransition', ids, { kind: 'push', direction: 'up', durationMs: 1200 }));
     expect(ack.outcomes[0]).toMatchObject({ status: 'applied', committed: true });
-    expect(ack.slides!.map((slide) => slide.transition)).toEqual(['push', 'push', 'push']);
+    expect(ack.slides!.map((slide) => slide.transition?.kind)).toEqual(['push', 'push', 'push']);
     const before = await session.motion(3, ids[1]!);
     expect(before.transition).toEqual({ kind: 'push', direction: 'up', durationMs: 1200, advanceOnClick: true });
     expect(before.animations ?? []).toEqual([]);
@@ -103,6 +103,7 @@ test('transitions_and_effects_reach_the_slides_metadata_the_motion_read_undo_and
     expect(ack.slides!.map((slide) => slide.animations ?? 0)).toEqual([0, 0, 0]);
     ack = await session.command(ack, 14, { kind: 'undo', payload: input });
     expect(ack.slides!.map((slide) => slide.transition ?? null), 'one undo step for every slide').toEqual([null, null, null]);
+    expect(ack.slides!.every((slide) => !('transition' in slide))).toBe(true);
   } finally { await session.dispose(); }
 });
 

@@ -9,7 +9,7 @@ import type {
   PptxReadResult,
   PptxValidationResult,
 } from '../edits';
-import type { SlideBackgroundSummary, SlideDisplayList } from '../types';
+import type { SlideBackgroundSummary, SlideDisplayList, SlideTransition } from '../types';
 import type { OpenPresentationOptions } from '../wasm/loader';
 import type { PptxPngOptions, PptxPngTarget } from '../wasm/pngOptions';
 
@@ -70,8 +70,8 @@ export interface PresentationSlideSummary {
   sectionId?: string;
   /** Its own background; absent when it shows its layout's or master's. */
   background?: SlideBackgroundSummary;
-  /** The kind of its transition; absent without one. */
-  transition?: string;
+  /** Its transition; absent without one. */
+  transition?: SlideTransition;
   /** How many effects it plays; absent without any. */
   animations?: number;
 }

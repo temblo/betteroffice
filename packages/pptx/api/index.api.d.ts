@@ -843,6 +843,9 @@ export type { ExportCompletion, ExportDiagnostic, ExportSeverity, MarkdownAnchor
 export type { InspectPresentationOptions, OpenPresentationOptions, SavePresentationOptions, PresentationHandle, UndoCaptureMode, WasmInitInput, } from './wasm/loader';
 export type { EditSuccess, OperationFailure, OperationRefusal, PptxEditFailure, PptxEditFailureCode, PptxEditHistory, PptxEditPreview, PptxEditReceipt, PptxEditRefusal, PptxEditRequest, PptxEditResult, PptxEditSource, PptxEditStep, PptxEditTarget, PptxAnimationTarget, PptxFindMatch, PptxFindRequest, PptxFindResult, PptxFindScope, PptxParagraphText, PptxReadRequest, PptxReadResult, PptxShapeTarget, PptxSlideTarget, PptxStoryTarget, PptxStoryText, PptxTextField, PptxTextGuard, PptxTextRange, PptxTextTarget, PptxValidationResult, ValidationSuccess, } from './edits';
 export type { BlipEffect, BulletFont, CaretStop, ColorTransform, ColorValue, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, EditProfile, GeometryPathCommand, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ImageEffect, ImageCrop, ImagePrimitive, InheritedGeometry, LayoutProfile, Paint, ParagraphAlignment, ParagraphPropertiesPatch, ParagraphSnapshot, ParagraphSpacing, PictureDraft, PlaceholderPrimitive, PositionedGlyph, PositionedTextLine, PositionedTextRun, PlaceholderMapping, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, PrimitiveTransform, ShapeAdjustReceipt, ShapeDraft, ShapeText, ShapeFill, ShapeFillReceipt, ShapeGradient, ShapeKind, ShapeLineEnd, ShapeOutline, ShapePrimitive, ShapeReceipt, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapeGeometry, ShapesReceipt, ArrangeMode, ArrangeRelative, ZOrder, LineDash, LineEndType, LineDraft, ShapeAltText, TextLanguage, TextLink, TextLinkTarget, TableGrid, TableGridCell, ChartData, ChartDataSeries, SlideDisplayList, SlidePrimitive, SlideReceipt, SlideSnapshot, SlideLayoutSnapshot, HeaderFooterSettings, SlideHeaderFooterText, SlideDateText, SlideHeaderFooter, StorySnapshot, Stroke, StrokeEnd, TextAutofitMode, TextBoxPrimitive, TextInsets, TextReceipt, TextParagraphDraft, TextRunLink, TextRunSnapshot, TextStyle, TextStylePatch, TextStyleSnapshot, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableBorderEdges, TableCellRange, TableDraft, TableStyleOptions, UpdateEvent, MasterSummary, AnimationClass, AnimationDirection, AnimationDraft, AnimationEffectName, AnimationEmphasisEffect, AnimationEntranceEffect, AnimationPatch, AnimationReceipt, AnimationSnapshot, AnimationTrigger, SlideMotion, SlideTransition, SlideTransitionDirection, SlideTransitionKind, SlideTransitionPatch, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt, } from './types';
+export { ANIMATION_AMOUNTS, ANIMATION_DIRECTIONS, ANIMATION_EFFECTS, TRANSITION_BLACK, TRANSITION_DIRECTIONS } from './motion';
+/** @internal */
+export { validAnimationPatch, validTransitionPatch } from './motion';
 /** @internal */
 export { metafileImageBytes } from './render/image';
 /** @internal */
@@ -855,6 +858,40 @@ export { fontPackDiagnostics } from './fontPackDiagnostics';
 export type { FontPackDiagnostic } from './fontPackDiagnostics';
 export { fontPreflight, preloadPreflightWasm } from './wasm/preflight';
 export type { FontPreflight, FontPreflightFace } from './wasm/preflight';
+
+// ---- motion.d.ts ----
+import type { AnimationDraft, AnimationPatch, AnimationSnapshot, ShapeSnapshot, SlideTransitionPatch } from './types';
+/**
+ * Transition kinds the slideshow plays, and the directions each takes, its default first.
+ * @experimental
+ */
+export declare const TRANSITION_DIRECTIONS: Readonly<Record<string, readonly string[]>>;
+/**
+ * The transition kinds that can pass through black.
+ * @experimental
+ */
+export declare const TRANSITION_BLACK: readonly string[];
+/**
+ * The effects each class plays.
+ * @experimental
+ */
+export declare const ANIMATION_EFFECTS: Readonly<Record<'entrance' | 'exit' | 'emphasis', readonly string[]>>;
+/**
+ * The directions each effect takes, its default first.
+ * @experimental
+ */
+export declare const ANIMATION_DIRECTIONS: Readonly<Record<string, readonly string[]>>;
+/**
+ * The lowest, highest and default amount of the effects that take one.
+ * @experimental
+ */
+export declare const ANIMATION_AMOUNTS: Readonly<Record<string, readonly [number, number, number]>>;
+/** @internal Whether `patch` is a transition change the engine takes for a slide whose kind is `current`. */
+export declare function validTransitionPatch(value: unknown, current: string): value is SlideTransitionPatch;
+/** @internal Whether `draft` adds an effect the engine takes on the slide. */
+export declare function validAnimationDraft(value: unknown, shapes: readonly ShapeSnapshot[], count: number): value is AnimationDraft;
+/** @internal Whether `patch` changes `effect` as the engine takes it. */
+export declare function validAnimationPatch(value: unknown, effect: AnimationSnapshot, shapes: readonly ShapeSnapshot[]): value is AnimationPatch;
 
 // ---- proposals.d.ts ----
 import type { DeckSnapshot, ParagraphAlignment, ShapeDraft, PresetShapeDraft, PictureDraft, ShapeFill, ShapeRect, ShapeSnapshot, ShapeStroke, SlideDisplayList, TextParagraphDraft, TextStyleSnapshot } from './types';
@@ -1274,7 +1311,7 @@ export declare function createPresentationEditorSession(bytes: Uint8Array | Arra
 import type { MethodPolicies, SessionState } from '../../../../shared/office-session';
 import type { FontCdnConfiguration } from '../../../../shared/office-session/fontCdn';
 import type { PptxEditRequest, PptxEditResult, PptxFindRequest, PptxFindResult, PptxReadRequest, PptxReadResult, PptxValidationResult } from '../edits';
-import type { SlideBackgroundSummary, SlideDisplayList } from '../types';
+import type { SlideBackgroundSummary, SlideDisplayList, SlideTransition } from '../types';
 import type { OpenPresentationOptions } from '../wasm/loader';
 import type { PptxPngOptions, PptxPngTarget } from '../wasm/pngOptions';
 /** PNG options a session call carries; an abort signal stays on the caller's side. */
@@ -1331,8 +1368,8 @@ export interface PresentationSlideSummary {
     sectionId?: string;
     /** Its own background; absent when it shows its layout's or master's. */
     background?: SlideBackgroundSummary;
-    /** The kind of its transition; absent without one. */
-    transition?: string;
+    /** Its transition; absent without one. */
+    transition?: SlideTransition;
     /** How many effects it plays; absent without any. */
     animations?: number;
 }

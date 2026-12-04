@@ -253,6 +253,9 @@ export type {
   SlideSizeMode,
   SlideSizeReceipt,
 } from './types';
+export { ANIMATION_AMOUNTS, ANIMATION_DIRECTIONS, ANIMATION_EFFECTS, TRANSITION_BLACK, TRANSITION_DIRECTIONS } from './motion';
+/** @internal */
+export { validAnimationPatch, validTransitionPatch } from './motion';
 /** @internal */
 export { metafileImageBytes } from './render/image';
 // Static editor paths import these four here so bundlers keep the command core out of the default editor's static chunk.
