@@ -557,6 +557,7 @@
   },
   "paste": {
     "imageTooLarge": "Esa imagen es demasiado grande para pegarla.",
-    "imageUnsupported": "Ese formato de imagen no se puede pegar."
+    "imageUnsupported": "Ese formato de imagen no se puede pegar.",
+    "textTooLong": "Ese texto es demasiado largo para pegarlo de una vez."
   }
 }

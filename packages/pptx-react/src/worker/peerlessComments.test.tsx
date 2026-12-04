@@ -171,3 +171,31 @@ test('pasting HTML keeps its formatting at the caret and an image becomes a pict
     });
   } finally { prepare.mockRestore(); }
 });
+
+test('a paste with an image and text pastes the text, and text past the limits is refused', async () => {
+  const value = await open();
+  const { api } = value;
+  const text = await story(api);
+  await act(async () => {
+    expect(await api.selectText({ slide: 1, shapeId: value.box.shapeId!, storyId: text.storyId, start: 11, end: 12 })).toBe(true);
+  });
+  await withClipboard([
+    { type: 'image/png', data: new Blob([PNG], { type: 'image/png' }) },
+    { type: 'text/html', data: new Blob(['<table><tr><td>A1</td><td>B1</td></tr></table>'], { type: 'text/html' }) },
+    { type: 'text/plain', data: new Blob(['A1\tB1'], { type: 'text/plain' }) },
+  ], async () => {
+    await act(async () => { expect(await api.commands.execute('paste', null)).toEqual({ ok: true, status: 'executed' }); });
+  });
+  await waitFor(async () => expect((await story(api)).text).toBe('alpha beta\nA1\tB1\nalpha beta'));
+  const handle = await api.handleAsync();
+  expect((await handle.snapshot()).slides[0]!.shapes, 'no picture').toHaveLength(1);
+
+  await act(async () => { await api.clearSelection(); });
+  await withClipboard([{ type: 'text/plain', data: new Blob(['line\n'.repeat(10_001)], { type: 'text/plain' }) }], async () => {
+    await act(async () => {
+      expect(await api.commands.execute('paste', null)).toMatchObject({ ok: false, failure: { code: 'paste-too-long',
+        message: 'That text is too long to paste at once.' } });
+    });
+  });
+  expect((await handle.snapshot()).slides[0]!.shapes).toHaveLength(1);
+});

@@ -13,12 +13,57 @@ export interface PeerlessClipboardData {
 
 /** The largest image a paste takes, as an inserted picture does. */
 export const MAX_PASTED_IMAGE_BYTES = 8 * 1024 * 1024;
+/** The most HTML a paste reads for its formatting; longer HTML pastes as its plain text. */
+export const MAX_PASTED_HTML_CHARS = 4 * 1024 * 1024;
+/** The most paragraphs, runs in one paragraph and runs in all a formatted paste inserts. */
+export const MAX_PASTED_PARAGRAPHS = 10_000;
+export const MAX_PASTED_PARAGRAPH_RUNS = 10_000;
+export const MAX_PASTED_RUNS = 50_000;
 
 /** A paste the editor refuses, with the key of the message a host shows. */
 export class PeerlessPasteError extends Error {
-  constructor(readonly key: 'paste.imageTooLarge' | 'paste.imageUnsupported', message: string) {
+  constructor(readonly key: 'paste.imageTooLarge' | 'paste.imageUnsupported' | 'paste.textTooLong', message: string) {
     super(message);
     this.name = 'PeerlessPasteError';
+  }
+}
+
+/** What a paste inserts: a picture, or text with the paragraphs its HTML formats. */
+export type PeerlessPasteContent =
+  | { kind: 'picture'; file: File }
+  | { kind: 'text'; text: string; rich: PresentationRichParagraph[] | null };
+
+/**
+ * @internal The clipboard's text, formatted when it has HTML, and its image only when it holds
+ * no text, as PowerPoint pastes what Word, Excel and web pages copy; `null` with nothing to
+ * paste. HTML over {@link MAX_PASTED_HTML_CHARS} pastes as its plain text, or is refused without one.
+ */
+export function pasteContent(data: PeerlessClipboardData, translate: (key: PeerlessPasteError['key']) => string,
+  plain = false): PeerlessPasteContent | null {
+  const html = plain ? '' : data.html;
+  const readable = html.length <= MAX_PASTED_HTML_CHARS;
+  const rich = html && readable ? htmlToPaste(html) : null;
+  const text = rich?.text ?? data.text.replace(/\r\n?/gu, '\n');
+  const image = plain ? undefined : data.files.find((file) => file.type.startsWith('image/'));
+  if (!text.trim()) {
+    if (image) return { kind: 'picture', file: image };
+    if (!readable) throw new PeerlessPasteError('paste.textTooLong', translate('paste.textTooLong'));
+    if (!text) return null;
+  }
+  return { kind: 'text', text, rich: rich?.paragraphs ?? null };
+}
+
+/** @internal Refuses paragraphs past the paste limits, which the worker would refuse. */
+export function checkPastedParagraphs(paragraphs: readonly PresentationRichParagraph[],
+  translate: (key: PeerlessPasteError['key']) => string): void {
+  let runs = 0;
+  for (const paragraph of paragraphs) {
+    runs += paragraph.runs.length;
+    if (paragraph.runs.length > MAX_PASTED_PARAGRAPH_RUNS) break;
+  }
+  if (paragraphs.length > MAX_PASTED_PARAGRAPHS || runs > MAX_PASTED_RUNS ||
+    paragraphs.some((paragraph) => paragraph.runs.length > MAX_PASTED_PARAGRAPH_RUNS)) {
+    throw new PeerlessPasteError('paste.textTooLong', translate('paste.textTooLong'));
   }
 }
 
@@ -60,38 +105,40 @@ export function plainParagraphs(text: string): PresentationRichParagraph[] {
 }
 
 /**
- * @internal Pastes an image as a picture fitted to the slide, or text, formatted when the clipboard
- * has HTML, at the caret or as a new text box; `null` when there is nothing to paste or the slide
- * changed. Images over {@link MAX_PASTED_IMAGE_BYTES} and formats a picture cannot hold reject with
- * a {@link PeerlessPasteError}.
+ * @internal Pastes text, formatted when the clipboard has HTML, at the caret or as a new text box,
+ * or an image the clipboard holds without text as a picture fitted to the slide; `null` when there
+ * is nothing to paste or the slide changed. Images over {@link MAX_PASTED_IMAGE_BYTES}, formats a
+ * picture cannot hold and text past the paste limits reject with a {@link PeerlessPasteError}.
  */
 export async function pastePeerlessClipboard(run: PeerlessPresentation, data: PeerlessClipboardData,
   translate: (key: PeerlessPasteError['key']) => string, plain = false): Promise<PresentationCommandAck | null> {
   run.require();
   const view = run.store.getSnapshot();
   if (view.editState.readOnly || view.composition) return null;
-  const image = plain ? undefined : data.files.find((file) => file.type.startsWith('image/'));
-  if (image) return pastePicture(run, image, translate);
-  const rich = !plain && data.html ? htmlToPaste(data.html) : null;
-  const text = rich?.text ?? data.text.replace(/\r\n?/gu, '\n');
-  if (!text) return null;
+  const content = pasteContent(data, translate, plain);
+  if (!content) return null;
+  if (content.kind === 'picture') return pastePicture(run, content.file, translate);
+  const { text, rich } = content;
   const group = `paste-${++nextPasteGroup}`;
   const selection = view.selection;
   const at = peerlessInputReference(run.store, true);
   if (selection && selection.kind !== 'object' && at) {
-    return run.store.dispatch({ kind: 'replaceText', payload: { at, text, ...(rich ? { paragraphs: rich.paragraphs } : {}),
+    if (rich) checkPastedParagraphs(rich, translate);
+    return run.store.dispatch({ kind: 'replaceText', payload: { at, text, ...(rich ? { paragraphs: rich } : {}),
       inputTime: performance.now(), undoGroup: group } });
   }
   const confirmed = view.confirmed;
   if (!confirmed) return null;
   const size = run.client.state.size;
-  const lines = (rich?.paragraphs.length ?? text.split('\n').length);
+  const paragraphs = rich ?? plainParagraphs(text);
+  checkPastedParagraphs(paragraphs, translate);
+  const lines = paragraphs.length;
   const width = Math.round(size.width * 0.8);
   const height = Math.min(Math.round(size.height * 0.8), Math.max(1, lines) * 457_200);
   return run.store.dispatch({ kind: 'insertTextBox', payload: { slideId: confirmed.frame.slideId,
     draft: { name: 'TextBox', rect: { x: Math.round((size.width - width) / 2), y: Math.round((size.height - height) / 2),
       width, height }, text: '', style: DEFAULT_EDITOR_TEXT_STYLE },
-    paragraphs: rich?.paragraphs ?? plainParagraphs(text), inputTime: performance.now(), undoGroup: group } });
+    paragraphs, inputTime: performance.now(), undoGroup: group } });
 }
 
 /** @internal The clipboard's plain text, read at once so the read keeps the user's gesture. */

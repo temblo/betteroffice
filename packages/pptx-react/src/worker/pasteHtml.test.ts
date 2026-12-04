@@ -1,7 +1,8 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { afterAll, expect, test } from 'bun:test';
 import { cssColor, cssPoints, htmlToPaste } from './pasteHtml';
-import { fittedRect, plainParagraphs } from './peerlessPaste';
+import { MAX_PASTED_HTML_CHARS, PeerlessPasteError, checkPastedParagraphs, fittedRect, pasteContent,
+  plainParagraphs } from './peerlessPaste';
 
 const ownsDom = !GlobalRegistrator.isRegistered;
 if (ownsDom) GlobalRegistrator.register();
@@ -77,4 +78,42 @@ test('pasted pictures fit inside the slide without growing, and plain text keeps
   expect(big.y).toBe(1_714_500);
   expect(plainParagraphs('a\r\nb\n\nc')).toEqual([{ runs: [{ text: 'a' }] }, { runs: [{ text: 'b' }] }, { runs: [] },
     { runs: [{ text: 'c' }] }]);
+});
+
+const translate = (key: string) => `message:${key}`;
+const png = () => new File([new Uint8Array([1])], 'image.png', { type: 'image/png' });
+
+test('text or HTML wins over an image, as PowerPoint pastes what Word, Excel and pages copy', () => {
+  const fromWord = pasteContent({ files: [png()], html: '<p><b>Cell</b> text</p>', text: 'Cell text' }, translate);
+  expect(fromWord).toMatchObject({ kind: 'text', text: 'Cell text' });
+  expect(fromWord?.kind === 'text' && fromWord.rich?.[0]?.runs[0]).toEqual({ text: 'Cell', style: { bold: true } });
+  expect(pasteContent({ files: [png()], html: '', text: 'Plain' }, translate)).toEqual({ kind: 'text', text: 'Plain',
+    rich: null });
+  const svg = new File(['<svg/>'], 'drawing.svg', { type: 'image/svg+xml' });
+  expect(pasteContent({ files: [svg], html: '', text: 'Caption' }, translate)).toMatchObject({ kind: 'text', text: 'Caption' });
+  const image = png();
+  expect(pasteContent({ files: [image], html: '<img src="x.png">', text: '' }, translate)).toEqual({ kind: 'picture',
+    file: image });
+  expect(pasteContent({ files: [image], html: '<p> </p>', text: '\r\n' }, translate)).toEqual({ kind: 'picture', file: image });
+  expect(pasteContent({ files: [image], html: '<p>Kept</p>', text: 'Kept' }, translate, true)).toEqual({ kind: 'text',
+    text: 'Kept', rich: null });
+  expect(pasteContent({ files: [], html: '', text: '' }, translate)).toBeNull();
+});
+
+test('HTML past the size it reads pastes as plain text, or is refused without any', () => {
+  const html = `<p>${'x'.repeat(MAX_PASTED_HTML_CHARS)}</p>`;
+  expect(pasteContent({ files: [], html, text: 'short' }, translate)).toEqual({ kind: 'text', text: 'short', rich: null });
+  expect(() => pasteContent({ files: [], html, text: '' }, translate)).toThrow(PeerlessPasteError);
+});
+
+test('paragraphs and runs past what the editor inserts at once are refused with a message', () => {
+  expect(() => checkPastedParagraphs(plainParagraphs('a\n'.repeat(9_999)), translate)).not.toThrow();
+  let refused: unknown;
+  try { checkPastedParagraphs(plainParagraphs('a\n'.repeat(10_000)), translate); } catch (error) { refused = error; }
+  expect(refused).toBeInstanceOf(PeerlessPasteError);
+  expect(refused).toMatchObject({ key: 'paste.textTooLong', message: 'message:paste.textTooLong' });
+  const wide = [{ runs: Array.from({ length: 10_001 }, (_, index) => ({ text: String(index) })) }];
+  expect(() => checkPastedParagraphs(wide, translate)).toThrow(PeerlessPasteError);
+  const many = Array.from({ length: 6 }, () => ({ runs: Array.from({ length: 9_000 }, () => ({ text: 'r' })) }));
+  expect(() => checkPastedParagraphs(many, translate)).toThrow(PeerlessPasteError);
 });

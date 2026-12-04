@@ -176,7 +176,7 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
                 run.require();
                 if (ack instanceof PeerlessPasteError) {
                   return { ok: false, failure: commandReason(ack.key === 'paste.imageTooLarge' ? 'image-too-large'
-                    : 'image-unsupported', env) };
+                    : ack.key === 'paste.textTooLong' ? 'paste-too-long' : 'image-unsupported', env) };
                 }
                 const result: PptxCommandResult = ack ? receipt(ack, env) : { ok: true, status: 'noop' };
                 if (result.ok) focus();

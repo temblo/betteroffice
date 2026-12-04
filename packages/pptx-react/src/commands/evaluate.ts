@@ -180,6 +180,7 @@ const REASON_KEYS: Record<PptxCommandFailureCode, TranslationKey> = {
   'legacy-comments': 'commands.reasons.legacyComments',
   'image-too-large': 'paste.imageTooLarge',
   'image-unsupported': 'paste.imageUnsupported',
+  'paste-too-long': 'paste.textTooLong',
   'review-active': 'commands.reasons.reviewActive',
   'preview-pending': 'commands.reasons.previewPending',
   'preview-failed': 'commands.reasons.previewFailed',

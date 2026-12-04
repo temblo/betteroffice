@@ -584,6 +584,8 @@ export type PptxCommandDisabledCode =
   | 'image-too-large'
   /** A pasted image is in a format a picture cannot hold. */
   | 'image-unsupported'
+  /** Pasted text holds more paragraphs or runs than the editor inserts at once. */
+  | 'paste-too-long'
   | 'review-active'
   /** The canvas diff of a proposal has not painted yet; reported by the canvas review control. */
   | 'preview-pending'
