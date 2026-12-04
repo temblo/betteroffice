@@ -170,6 +170,7 @@ export class PptxDocument {
     setTableStyleOptionsJson(args: string): string;
     setTextLinkJson(args: string): string;
     setUndoCaptureMode(mode: string): void;
+    slideLayoutMappingJson(args: string): string;
     snapshotJson(): string;
     splitTableCellJson(args: string): string;
     startUpdateObservation(): void;
@@ -398,6 +399,7 @@ export interface InitOutput {
     readonly pptxdocument_setTableStyleOptionsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTextLinkJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setUndoCaptureMode: (a: number, b: number, c: number) => [number, number];
+    readonly pptxdocument_slideLayoutMappingJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_snapshotJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_splitTableCellJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_startUpdateObservation: (a: number) => [number, number];

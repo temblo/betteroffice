@@ -1047,6 +1047,14 @@ impl PptxDocument {
     }
 
     #[napi(catch_unwind)]
+    pub fn slide_layout_mapping_json(&self, env: Env, args: String) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .slide_layout_mapping_json(&args)
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
     pub fn set_slide_hidden_json(&self, env: Env, args: String) -> Result<String> {
         let _call = EngineCall::new(env);
         self.document(env)?

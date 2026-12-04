@@ -841,6 +841,9 @@ fn scale_shape(
     offset: (f64, f64),
 ) -> EditResult<()> {
     let rect = crate::deck::shape_rect(shape, &*txn)?;
+    if (rect.width <= 0 || rect.height <= 0) && rect.x == 0 && rect.y == 0 {
+        return Ok(());
+    }
     let x = (rect.x as f64 * scale + offset.0).round();
     let y = (rect.y as f64 * scale + offset.1).round();
     let width = (rect.width as f64 * scale).round().max(0.0);

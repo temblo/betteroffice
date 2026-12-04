@@ -612,6 +612,76 @@ impl DeckSession {
         Ok(())
     }
 
+    /// Pairs a slide's placeholders with a layout's, as a layout change maps them: titles with
+    /// titles, then the others by `idx` and kind, then by kind in order, each layout placeholder
+    /// taken once.
+    pub fn slide_layout_mapping(
+        &self,
+        slide_id: &str,
+        layout_part_path: &str,
+    ) -> EditResult<Vec<(String, u32)>> {
+        let layout = self
+            .package
+            .layouts
+            .iter()
+            .find(|layout| layout.part_path == layout_part_path)
+            .ok_or_else(|| {
+                EditError::InvalidState(format!("unknown slide layout {layout_part_path:?}"))
+            })?;
+        let kind = |kind: Option<&str>| match kind {
+            Some("ctrTitle" | "title") => "title".to_owned(),
+            None | Some("subTitle" | "body" | "obj") => "body".to_owned(),
+            Some(other) => other.to_owned(),
+        };
+        let mut free: Vec<LayoutSlot> = layout
+            .shapes
+            .iter()
+            .filter_map(|node| {
+                let base = shape_base(node);
+                let placeholder = base.placeholder.as_ref()?;
+                Some((
+                    base.id,
+                    kind(placeholder.placeholder_type.as_deref()),
+                    placeholder.index,
+                ))
+            })
+            .collect();
+        let mut take = |matches: &dyn Fn(&LayoutSlot) -> bool| {
+            let index = free.iter().position(matches)?;
+            Some(free.remove(index).0)
+        };
+        let txn = self.doc.transact();
+        let slide = deck_slide_ref(&txn, slide_id)?;
+        let mut mapping = Vec::new();
+        let mut pending = Vec::new();
+        for shape_id in live_shape_order(&slide_shape_order(&slide, &txn)?, &txn)? {
+            let shape = shape_ref(&txn, &shape_id)?;
+            let Some(placeholder) =
+                optional_json::<Placeholder, _>(&shape, &txn, "placeholderJson")?
+            else {
+                continue;
+            };
+            let own = kind(placeholder.placeholder_type.as_deref());
+            let found = if own == "title" {
+                take(&|candidate| candidate.1 == "title")
+            } else {
+                placeholder.index.and_then(|index| {
+                    take(&|candidate| candidate.2 == Some(index) && candidate.1 == own)
+                })
+            };
+            match found {
+                Some(target) => mapping.push((shape_id, target)),
+                None => pending.push((shape_id, own)),
+            }
+        }
+        for (shape_id, own) in pending {
+            if let Some(target) = take(&|candidate| candidate.1 == own) {
+                mapping.push((shape_id, target));
+            }
+        }
+        Ok(mapping)
+    }
+
     /// Checks a layout change as [`Self::set_slide_layout`] does, without writing it.
     pub(crate) fn check_slide_layout(
         &self,
@@ -1554,6 +1624,9 @@ impl DeckSession {
         Ok(())
     }
 }
+
+/// A layout placeholder a layout change may map onto: its shape id, kind and `idx`.
+type LayoutSlot = (u32, String, Option<u32>);
 
 pub(crate) fn layout_master_path<'a>(
     package: &'a PptxPackage,

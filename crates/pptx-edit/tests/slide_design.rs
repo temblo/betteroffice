@@ -320,7 +320,17 @@ fn a_new_slide_size_scales_slides_layouts_and_masters() {
     assert_eq!(scaled.y, (shape.y as f64 * 0.75).round() as i64 + offset);
     assert!(session.masters_materialized());
 
+    let inherits = after.slides[1].shapes[0].clone();
+    assert_eq!(
+        (inherits.x, inherits.y, inherits.width),
+        (0, 0, 0),
+        "a placeholder that inherits keeps inheriting"
+    );
+    let placed = inherits.inherited.unwrap();
+    assert_eq!(placed.x, (685_800.0_f64 * 0.75).round() as i64);
     let (bytes, reopened) = reopen(&session, 7_503);
+    let reread = reopened.snapshot().unwrap().slides[1].shapes[0].clone();
+    assert_eq!(reread.inherited.unwrap(), placed);
     assert!(
         part(&bytes, "ppt/presentation.xml")
             .contains(r#"<p:sldSz cx="9144000" cy="6858000" type="screen4x3"/>"#)
@@ -678,5 +688,34 @@ fn batch_steps_edit_shapes_and_text_on_a_layout() {
             .unwrap()
             .x,
         685_800
+    );
+}
+
+#[test]
+fn a_layout_change_maps_titles_to_titles_and_bodies_by_index() {
+    let session = DeckSession::open(&deck(7_931), 7_932).unwrap();
+    let slide = session.snapshot().unwrap().slides[1].clone();
+    let mapping = session.slide_layout_mapping(&slide.id, CONTENT).unwrap();
+    assert_eq!(
+        mapping,
+        [
+            (slide.shapes[0].id.clone(), 2),
+            (slide.shapes[1].id.clone(), 3)
+        ]
+    );
+    session
+        .set_slide_layout(&context(), &slide.id, CONTENT, &mapping)
+        .unwrap();
+    let moved = &session.snapshot().unwrap().slides[1];
+    assert_eq!(moved.layout_part_path.as_deref(), Some(CONTENT));
+    let placeholder = moved.shapes[1].placeholder.as_ref().unwrap();
+    assert_eq!(placeholder.placeholder_type.as_deref(), Some("body"));
+    let (_, reopened) = reopen(&session, 7_933);
+    let slide = &reopened.snapshot().unwrap().slides[1];
+    assert_eq!(slide.layout_part_path.as_deref(), Some(CONTENT));
+    assert!(
+        session
+            .slide_layout_mapping(&slide.id, "ppt/none.xml")
+            .is_err()
     );
 }

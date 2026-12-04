@@ -131,6 +131,7 @@ export const pptxdocument_setTableCellFillJson: (a: number, b: number, c: number
 export const pptxdocument_setTableStyleOptionsJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setTextLinkJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setUndoCaptureMode: (a: number, b: number, c: number) => [number, number];
+export const pptxdocument_slideLayoutMappingJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_snapshotJson: (a: number) => [number, number, number, number];
 export const pptxdocument_splitTableCellJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_startUpdateObservation: (a: number) => [number, number];

@@ -615,6 +615,18 @@ impl Presentation {
             .set_slide_background_draft(context, slide_id, background)?)
     }
 
+    /// Pairs a slide's placeholders with a layout's as a layout change maps them, for
+    /// [`Self::set_slide_layout`].
+    pub fn slide_layout_mapping(
+        &self,
+        slide_id: &str,
+        layout_part_path: &str,
+    ) -> Result<Vec<(String, u32)>> {
+        Ok(self
+            .session
+            .slide_layout_mapping(slide_id, layout_part_path)?)
+    }
+
     /// Hides a slide from the slideshow, or shows it again; `false` when it already was so.
     pub fn set_slide_hidden(
         &self,

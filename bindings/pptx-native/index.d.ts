@@ -87,6 +87,17 @@ export declare class PptxDocument {
   insertSlideProfiledJson(args: string): string
   deleteSlideJson(args: string): string
   setSlideLayoutJson(args: string): string
+  slideLayoutMappingJson(args: string): string
+  setSlideHiddenJson(args: string): string
+  setSlideBackgroundJson(args: string): string
+  addSectionJson(args: string): string
+  renameSectionJson(args: string): string
+  removeSectionJson(args: string): string
+  moveSectionJson(args: string): string
+  setSlideSizeJson(args: string): string
+  materializeMastersJson(): string
+  setMasterView(on: boolean): void
+  masterView(): boolean
   setSlideNotesJson(args: string): string
   moveSlideJson(args: string): string
   addTextBoxJson(args: string): string
