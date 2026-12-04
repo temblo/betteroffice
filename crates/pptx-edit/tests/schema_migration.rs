@@ -2460,3 +2460,114 @@ fn a_2_7_table_an_edit_reshaped_keeps_its_cells_and_structure_and_edits_on() {
     assert_eq!(peer.snapshot().unwrap(), other.snapshot().unwrap());
     assert_eq!(table_texts(&peer), table_texts(&fresh));
 }
+
+fn table_shape(session: &DeckSession) -> ShapeSnapshot {
+    session.snapshot().unwrap().slides[0]
+        .shapes
+        .iter()
+        .find(|shape| shape.table_structure.is_some())
+        .unwrap()
+        .clone()
+}
+
+fn cell_fill(shape: &ShapeSnapshot, row: usize, column: usize) -> Option<ooxml_drawingml::ShapeFill> {
+    let Some(pptx_parse::GraphicFrameData::Table(table)) = &shape.graphic else {
+        panic!("a table")
+    };
+    table.rows[row].cells[column].fill.clone()
+}
+
+#[test]
+fn two_peers_migrating_one_2_7_table_at_once_keep_both_edits() {
+    for edited in [false, true] {
+        let fresh = DeckSession::open(TABLE_FIXTURE, 822).unwrap();
+        let stored = as_2_7_table(
+            &fresh.encode_state_as_update_v1(),
+            &fresh.snapshot().unwrap(),
+            edited,
+        );
+        let left = DeckSession::open_from_update_with_source(&stored, TABLE_FIXTURE, 823).unwrap();
+        let right =
+            DeckSession::open_from_update_with_source(&stored, TABLE_FIXTURE, 824).unwrap();
+        let slide = left.snapshot().unwrap().slides[0].id.clone();
+        let table = table_shape(&left).id;
+        let rows = table_texts(&left).len();
+        let context = EditCtx::local("test");
+        left.set_table_cell_fill(
+            &context,
+            &slide,
+            &table,
+            pptx_edit::TableCellRange {
+                first_row: 0,
+                first_column: 0,
+                last_row: 0,
+                last_column: 0,
+            },
+            Some("#FF0000"),
+        )
+        .unwrap();
+        right
+            .insert_table_row(
+                &context,
+                &slide,
+                &table,
+                0,
+                pptx_edit::TableInsertPosition::After,
+                &["From the right".into()],
+            )
+            .unwrap();
+        let a = left.encode_state_as_update_v1();
+        let b = right.encode_state_as_update_v1();
+        left.apply_update_v1(&b).unwrap();
+        right.apply_update_v1(&a).unwrap();
+        assert_eq!(left.snapshot().unwrap(), right.snapshot().unwrap());
+        let shape = table_shape(&left);
+        assert!(
+            cell_fill(&shape, 0, 0).is_some(),
+            "the left peer's fill stays (edited {edited})"
+        );
+        assert!(
+            table_texts(&left).iter().any(|text| text == "From the right"),
+            "the right peer's row stays (edited {edited})"
+        );
+        assert_eq!(
+            table_texts(&left).len(),
+            rows + table_shape(&left).table_structure.unwrap().grid.len(),
+        );
+    }
+}
+
+#[test]
+fn a_2_7_table_whose_structure_does_not_fit_its_grid_opens_rebuilt_from_its_grid() {
+    let fresh = DeckSession::open(TABLE_FIXTURE, 825).unwrap();
+    let stored = as_2_7_table(
+        &fresh.encode_state_as_update_v1(),
+        &fresh.snapshot().unwrap(),
+        true,
+    );
+    let doc = hydrated(&stored);
+    {
+        let mut txn = doc.transact_mut();
+        let shapes = txn.get_map(SHAPES).unwrap();
+        let id = table_shape(&fresh).id;
+        let shape = shapes.get(&txn, &id).unwrap().cast::<MapRef>().unwrap();
+        let Some(Out::Any(Any::String(json))) = shape.get(&txn, "tableStructureJson") else {
+            panic!("a 2.7 structure")
+        };
+        let mut structure: serde_json::Value = serde_json::from_str(&json).unwrap();
+        structure["rows"].as_array_mut().unwrap().pop();
+        shape.insert(&mut txn, "tableStructureJson", structure.to_string());
+    }
+    let broken = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let migrated = DeckSession::open_from_update_with_source(&broken, TABLE_FIXTURE, 826).unwrap();
+    assert_eq!(
+        stamped_version(&migrated.encode_state_as_update_v1()),
+        Some(2.8)
+    );
+    assert_eq!(table_texts(&migrated), table_texts(&fresh));
+    let saved = migrated.save().unwrap();
+    let reopened = DeckSession::open(&saved, 827).unwrap();
+    assert_eq!(table_texts(&reopened), table_texts(&fresh));
+}

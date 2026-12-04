@@ -2655,32 +2655,56 @@ fn delete_line(
     })
 }
 
-/// Carries a positional 2.7 table into the live model: its current rows and columns get ids
-/// and its cells keep the stories they had.
-pub(crate) fn migrate_positional_table(
+/// What carrying one positional 2.7 table into the live model writes.
+pub(crate) struct TableMigration {
+    live: LiveTable,
+    template_edited: bool,
+}
+
+impl TableMigration {
+    /// The migration as text, equal on every replica that reads the same table.
+    pub(crate) fn fingerprint(&self) -> String {
+        let mut cells: Vec<_> = self.live.cells.iter().collect();
+        cells.sort_by(|a, b| a.0.cmp(b.0));
+        format!(
+            "{:?}|{:?}|{cells:?}|{:?}|{}",
+            self.live.rows, self.live.columns, self.live.style, self.template_edited
+        )
+    }
+}
+
+/// Plans carrying a positional 2.7 table into the live model: its current rows and columns
+/// get ids and its cells keep the stories they had. A stored structure that does not fit the
+/// table's grid is set aside and the table is rebuilt from its grid, so opening never fails on it.
+pub(crate) fn plan_positional_migration<T: ReadTxn>(
     shape: &MapRef,
-    txn: &mut TransactionMut<'_>,
-) -> EditResult<()> {
+    txn: &T,
+    stories: &MapRef,
+) -> EditResult<Option<TableMigration>> {
     if is_live(shape, txn) {
-        return Ok(());
+        return Ok(None);
     }
     let Some(table) = template_table(shape, txn)? else {
-        return Ok(());
+        return Ok(None);
     };
     if !is_live_candidate(&table) {
-        return Ok(());
+        return Ok(None);
     }
     let shape_id = map_string(shape, txn, "id").unwrap_or_default();
-    let structure: Option<LegacyStructure> = optional_json(shape, txn, "tableStructureJson")?;
+    let stored = map_string(shape, txn, "tableStructureJson").is_some();
+    let columns = table.grid.len();
+    let cells = table.rows.len() * columns;
+    let structure = optional_json::<LegacyStructure, _>(shape, txn, "tableStructureJson")
+        .ok()
+        .flatten()
+        .filter(|structure| {
+            structure.rows.len() == table.rows.len()
+                && structure.columns.len() == columns
+                && structure.copied_columns.len() == columns
+                && structure.story_keys.len() == cells
+        });
     let mut live = LiveTable::seeded(&table);
     if let Some(structure) = &structure {
-        let columns = table.grid.len();
-        if structure.rows.len() != table.rows.len()
-            || structure.columns.len() != columns
-            || structure.story_keys.len() != table.rows.len() * columns
-        {
-            return Err(invalid("a 2.7 table's structure does not match its grid"));
-        }
         for (index, (row, source)) in live.rows.iter_mut().zip(&structure.rows).enumerate() {
             row.id = format!("m{index}");
             row.source = Some(source.source_row);
@@ -2701,22 +2725,48 @@ pub(crate) fn migrate_positional_table(
                     .story = Some(structure.story_keys[r * columns + c].clone());
             }
         }
-        shape.insert(txn, "tableTemplateEdited", true);
     } else {
-        let stories = crate::deck::map_string_array(shape, txn, "textStories")?;
+        let listed = |key: &str| {
+            crate::deck::map_string_array(shape, txn, key)
+                .ok()
+                .filter(|keys| keys.len() == cells)
+        };
+        let candidates: Vec<Vec<String>> = [listed("tableStoryKeys"), listed("textStories")]
+            .into_iter()
+            .flatten()
+            .collect();
         for (r, row) in live.rows.iter().enumerate() {
             for (c, column) in live.columns.iter().enumerate() {
                 let public = story_id(&shape_id, &row.id, &column.id);
-                if let Some(existing) = stories.get(r * table.grid.len() + c)
-                    && *existing != public
+                let found = candidates
+                    .iter()
+                    .map(|keys| &keys[r * columns + c])
+                    .find(|key| stories.get(txn, key).is_some());
+                if let Some(key) = found
+                    && *key != public
                 {
                     live.cells
                         .entry((row.id.clone(), column.id.clone()))
                         .or_default()
-                        .story = Some(existing.clone());
+                        .story = Some(key.clone());
                 }
             }
         }
+    }
+    Ok(Some(TableMigration {
+        live,
+        template_edited: stored,
+    }))
+}
+
+/// Writes a planned migration into its shape, dropping the 2.7 keys.
+pub(crate) fn apply_positional_migration(
+    shape: &MapRef,
+    txn: &mut TransactionMut<'_>,
+    migration: &TableMigration,
+) {
+    if migration.template_edited {
+        shape.insert(txn, "tableTemplateEdited", true);
     }
     let keys: Vec<String> = shape
         .keys(txn)
@@ -2732,8 +2782,7 @@ pub(crate) fn migrate_positional_table(
     ]) {
         shape.remove(txn, key);
     }
-    write_live_table(shape, txn, &live);
-    Ok(())
+    write_live_table(shape, txn, &migration.live);
 }
 
 /// The structure a 2.7 table edit stored.

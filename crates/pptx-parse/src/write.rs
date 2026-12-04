@@ -3448,10 +3448,11 @@ fn patch_table(
         .map(|((width, source), copied)| {
             let mut column = originals
                 .get(*source)
+                .or(originals.last())
                 .cloned()
                 .ok_or_else(|| write_error(part, "table source grid column is out of range"))?;
             set_integer_attribute(&mut column, "w", *width);
-            if *copied {
+            if *copied || *source >= originals.len() {
                 fresh_table_ids(&mut column, &mut next_id, &mut used, part)?;
             }
             Ok(XmlNode::Element(column))
@@ -3467,7 +3468,9 @@ fn patch_table(
                 .ok_or_else(|| write_error(part, "table row has no source"))?;
             let original = original_rows
                 .get(source_row)
+                .or(original_rows.last())
                 .ok_or_else(|| write_error(part, "table source row is out of range"))?;
+            let beyond = source_row >= original_rows.len();
             let mut row = original.clone();
             set_integer_attribute(&mut row, "h", source.height);
             let cells = source
@@ -3479,9 +3482,10 @@ fn patch_table(
                     let mut cell = original
                         .children_named("tc")
                         .nth(*column)
+                        .or(original.children_named("tc").last())
                         .cloned()
                         .ok_or_else(|| write_error(part, "table source cell is out of range"))?;
-                    if *copied && !source.copied {
+                    if (*copied || *column >= originals.len()) && !source.copied && !beyond {
                         fresh_table_ids(&mut cell, &mut next_id, &mut used, part)?;
                     }
                     apply_cell_write(&mut cell, write, prefixes, part)?;
@@ -3489,7 +3493,7 @@ fn patch_table(
                 })
                 .collect::<Result<Vec<_>, PptxError>>()?;
             replace_children(&mut row, "tc", cells);
-            if source.copied {
+            if source.copied || beyond {
                 fresh_table_ids(&mut row, &mut next_id, &mut used, part)?;
             }
             Ok(XmlNode::Element(row))

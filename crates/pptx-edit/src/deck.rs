@@ -14,6 +14,7 @@ use pptx_parse::{
 #[cfg(any(feature = "engine", test))]
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use sha2::{Digest, Sha256};
 use yrs::types::AsPrelim;
 use yrs::types::text::YChange;
 use yrs::updates::decoder::Decode;
@@ -2163,20 +2164,85 @@ pub(crate) fn migrate_doc(doc: &Doc) -> EditResult<()> {
     Ok(())
 }
 
-/// Moves 2.7 tables, positional, into live tables whose rows and columns have ids.
+/// Names the table migration's output: a replica that migrates a different table writes under
+/// a different client.
+const TABLE_MIGRATION: &str = "pptx-tables-2.8:1";
+
+/// Moves 2.7 tables, positional, into live tables whose rows and columns have ids. The writes
+/// come from a client derived from what they write, so replicas migrating the same tables at
+/// once write the same items and merge them instead of keeping one replica's tables.
 fn migrate_tables(doc: &Doc) -> EditResult<()> {
-    let mut txn = doc.transact_mut_with(MIGRATE_ORIGIN);
-    let shapes = required_map(&txn, SHAPES)?;
-    let ids: Vec<String> = shapes.keys(&txn).map(str::to_owned).collect();
-    for id in ids {
-        if let Some(shape) = shapes
-            .get(&txn, &id)
-            .and_then(|value| value.cast::<MapRef>().ok())
-            && map_string(&shape, &txn, "kind").as_deref() == Some("graphicFrame")
-        {
-            crate::table::migrate_positional_table(&shape, &mut txn)?;
+    let (migrations, client) = {
+        let txn = doc.transact();
+        let shapes = required_map(&txn, SHAPES)?;
+        let stories = required_map(&txn, STORIES)?;
+        let mut ids: Vec<String> = shapes.keys(&txn).map(str::to_owned).collect();
+        ids.sort();
+        let mut hasher = Sha256::new();
+        hasher.update(TABLE_MIGRATION);
+        let mut migrations = Vec::new();
+        for id in ids {
+            let Some(shape) = shapes
+                .get(&txn, &id)
+                .and_then(|value| value.cast::<MapRef>().ok())
+                .filter(|shape| {
+                    map_string(shape, &txn, "kind").as_deref() == Some("graphicFrame")
+                })
+            else {
+                continue;
+            };
+            let Some(migration) =
+                crate::table::plan_positional_migration(&shape, &txn, &stories)?
+            else {
+                continue;
+            };
+            hasher.update(id.len().to_le_bytes());
+            hasher.update(&id);
+            let fingerprint = migration.fingerprint();
+            hasher.update(fingerprint.len().to_le_bytes());
+            hasher.update(fingerprint);
+            migrations.push((id, migration));
+        }
+        let digest = hasher.finalize();
+        let mut bytes = [0_u8; 8];
+        bytes.copy_from_slice(&digest[..8]);
+        let client = (u64::from_le_bytes(bytes) & crate::MAX_SAFE_CLIENT_ID).max(1);
+        (migrations, client.min(crate::BOOTSTRAP_CLIENT_ID - 1))
+    };
+    if migrations.is_empty() {
+        return Ok(());
+    }
+    let scratch = crate::doc_with_client_id(client);
+    {
+        let state = doc
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        let update = Update::decode_v1(&state)
+            .map_err(|error| EditError::InvalidUpdate(error.to_string()))?;
+        scratch
+            .transact_mut_with(MIGRATE_ORIGIN)
+            .apply_update(update)
+            .map_err(|error| EditError::InvalidUpdate(error.to_string()))?;
+    }
+    {
+        let mut txn = scratch.transact_mut_with(MIGRATE_ORIGIN);
+        let shapes = required_map(&txn, SHAPES)?;
+        for (id, migration) in &migrations {
+            let shape = shapes
+                .get(&txn, id)
+                .and_then(|value| value.cast::<MapRef>().ok())
+                .ok_or_else(|| EditError::ShapeNotFound(id.clone()))?;
+            crate::table::apply_positional_migration(&shape, &mut txn, migration);
         }
     }
+    let written = scratch
+        .transact()
+        .encode_state_as_update_v1(&doc.transact().state_vector());
+    let update =
+        Update::decode_v1(&written).map_err(|error| EditError::InvalidUpdate(error.to_string()))?;
+    doc.transact_mut_with(MIGRATE_ORIGIN)
+        .apply_update(update)
+        .map_err(|error| EditError::InvalidUpdate(error.to_string()))?;
     Ok(())
 }
 
