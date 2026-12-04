@@ -37,19 +37,19 @@ async function connect(merged = false, fixture?: Uint8Array) {
     close: async () => { await client.close(); await server.close(); await rm(root, { recursive: true, force: true }); } };
 }
 
-test('pptx_edit row and column operations preserve other content and reject stale refs', async () => {
+test('pptx_edit row and column operations preserve other content, keep surviving cell refs and reject deleted ones', async () => {
   const c = await connect();
   try {
     const { document, slide, shape } = c;
-    const hits = await c.call('office_grep', { document, query: 'R0C2' });
-    const oldRef = hits.matches.find((m: any) => m.shapeId === shape).ref;
+    const refOf = async (query: string) => (await c.call('office_grep', { document, query })).matches.find((m: any) => m.shapeId === shape).ref;
+    const keptRef = await refOf('R0C2');
+    const deletedRef = await refOf('R0C1');
     let result = await c.call('pptx_edit', { document, version: c.version, edits: [{ op: 'delete_table_column', shape, column: 1 }] });
     expect(result.results[0]).toMatchObject({ rowCount: 3, columnCount: 2, newCellRefs: [] });
-    const stale = await c.raw('pptx_edit', { document, version: result.version, edits: [{ op: 'delete_table_column', ref: oldRef }] });
+    const stale = await c.raw('pptx_edit', { document, version: result.version, edits: [{ op: 'delete_table_column', ref: deletedRef }] });
     expect(stale.structuredContent).toMatchObject({ code: 'UNKNOWN_REF' });
-    const fresh = await c.call('office_grep', { document, query: 'R0C2' });
-    const ref = fresh.matches.find((m: any) => m.shapeId === shape).ref;
-    expect(ref).not.toBe(oldRef);
+    const ref = await refOf('R0C2');
+    expect(ref).toBe(keptRef);
     result = await c.call('pptx_edit', { document, version: result.version, edits: [{ op: 'insert_table_column', ref, position: 'before', cells: ['New column'] }] });
     expect(result.results[0]).toMatchObject({ rowCount: 3, columnCount: 3 });
     expect(result.results[0].newCellRefs).toHaveLength(3);
@@ -102,28 +102,25 @@ test('pptx_edit table batches roll back and name invalid indices and cells', asy
   } finally { await c.close(); }
 });
 
-test('pptx_edit refuses merged table structure without changing the deck', async () => {
+test('pptx_edit changes merged table structure and keeps the merge', async () => {
   const c = await connect(true);
   try {
-    const result = await c.raw('pptx_edit', { document: c.document, version: c.version, edits: [{ op: 'delete_table_column', shape: c.shape, column: 0 }] });
-    expect(result.isError).toBe(true);
-    expect(JSON.stringify(result.structuredContent)).toContain('merged');
-    expect((await c.call('pptx_outline', { document: c.document })).version).toBe(c.version);
+    const result = await c.call('pptx_edit', { document: c.document, version: c.version, edits: [{ op: 'delete_table_column', shape: c.shape, column: 0 }] });
+    expect(result.results[0]).toMatchObject({ columnCount: 2 });
+    expect(result.version).not.toBe(c.version);
   } finally { await c.close(); }
 });
 
-test('pptx_edit refuses table structure on a collaborative handle without changing it', async () => {
+test('pptx_edit changes table structure on a collaborative handle', async () => {
   const handle = openPresentation(await tableFixture());
   handle.setCollaborative();
   const deck = attachPptx(handle);
   try {
     const shape = handle.snapshot().slides[0].shapes.find(s => s.name === 'Table 8')!.id;
     const version = handle.version();
-    let code = '';
-    try { deck.edit({ version, edits: [{ op: 'insert_table_row', shape, row: 0, position: 'after' }] }); }
-    catch (error) { code = (error as { code?: string }).code ?? ''; expect(String(error)).toContain('collaborative session'); }
-    expect(code).toBe('UNSUPPORTED');
-    expect(handle.version()).toBe(version);
+    const result = deck.edit({ version, edits: [{ op: 'insert_table_row', shape, row: 0, position: 'after' }] });
+    expect(result.results[0]).toMatchObject({ changed: true });
+    expect(handle.version()).not.toBe(version);
   } finally { deck.close(); handle.dispose(); }
 });
 

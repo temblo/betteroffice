@@ -1,5 +1,3 @@
-import pytest
-
 import betteroffice_pptx as bo
 from test_parity_ops import _table_deck
 
@@ -11,14 +9,20 @@ def _replicas(sample_bytes):
     return first, joined, shape_id
 
 
-def test_collaborative_constructors_refuse_table_structure_edits(sample_bytes):
+def test_collaborative_replicas_merge_table_structure_edits(sample_bytes):
     first, joined, shape_id = _replicas(sample_bytes)
     for replica in (first, joined):
         assert replica.is_collaborative
-        with pytest.raises(bo.PptxError, match="collaborative mode"):
-            replica.insert_table_row(0, shape_id, 0, "after", ["New row"])
-        with pytest.raises(bo.PptxError, match="collaborative mode"):
-            replica.insert_table_column(0, shape_id, 0, "after", ["New column"])
+    first.insert_table_row(0, shape_id, 0, "after", ["First row"])
+    joined.insert_table_column(0, shape_id, 0, "after", ["Joined column"])
+    first_update = first.state_as_update()
+    joined_update = joined.state_as_update()
+    first.apply_update(joined_update)
+    joined.apply_update(first_update)
+    for replica in (first, joined):
+        shapes = replica.read_content()["slides"][0]["shapes"]
+        graphic = next(shape["graphic"] for shape in shapes if shape["id"] == shape_id)
+        assert (len(graphic["rows"]), len(graphic["grid"])) == (3, 3)
 
 
 def test_standalone_open_allows_table_structure_edits(sample_bytes):

@@ -111,7 +111,7 @@ def test_open_from_update_rejects_invalid_updates_and_client_ids(sample_bytes):
         bo.Presentation.open_from_update(update)
 
 
-def test_marking_collaborative_refuses_table_structure_edits(sample_bytes):
+def test_marking_collaborative_keeps_table_structure_edits_and_their_undo(sample_bytes):
     deck = bo.Presentation.open(_table_source(sample_bytes))
     table = next(shape for shape in deck[0].shapes if shape.name == "Collaboration table")
     assert deck.is_collaborative is False
@@ -119,17 +119,13 @@ def test_marking_collaborative_refuses_table_structure_edits(sample_bytes):
     assert deck.can_undo
     deck.set_collaborative()
     assert deck.is_collaborative is True
-    assert deck.can_undo is False
-    before = _plain(deck.snapshot())
+    assert deck.can_undo is True
     for method in (
         "insert_table_row", "delete_table_row", "insert_table_column", "delete_table_column",
     ):
-        with pytest.raises(bo.PptxError, match="collaborative mode"):
-            deck.check_table_edit(method, 0, table.id, 0)
+        deck.check_table_edit(method, 0, table.id, 0)
         args = (0, table.id, 0, "before") if method.startswith("insert") else (0, table.id, 0)
-        with pytest.raises(bo.PptxError, match="collaborative mode"):
-            getattr(deck, method)(*args)
-    assert _plain(deck.snapshot()) == before
+        getattr(deck, method)(*args)
     with pytest.raises(bo.NotCollaborativeError):
         deck.state_vector()
 
