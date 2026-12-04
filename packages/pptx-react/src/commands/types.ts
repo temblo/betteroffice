@@ -1,5 +1,6 @@
 import type {
-  AnimationDirection, AnimationEffectName, AnimationPatch, AnimationTrigger, ArrangeMode, HyperlinkTarget,
+  AnimationDirection, AnimationEffectName, AnimationPatch, AnimationTrigger, ArrangeMode, ChartDataRefusal, ChartTable,
+  ChartWorkbook, HyperlinkTarget,
   LineDash, LineEndType, ParagraphAlignment, PptxEditRefusal, PptxTextQuery, PptxTextQueryMatch, SlideTransitionPatch,
   TableAxis, TableBorderEdges,
 } from '@betteroffice/pptx';
@@ -98,6 +99,15 @@ export type PptxPictureCrop = {
   top: number;
   right: number;
   bottom: number;
+};
+
+/**
+ * A selected chart's workbook and the reason its data cannot be edited, `null` when it can.
+ * @experimental
+ */
+export type PptxChartDataValue = {
+  workbook: ChartWorkbook;
+  refusal: ChartDataRefusal | null;
 };
 
 /**
@@ -205,6 +215,8 @@ export interface PptxCommandArgs {
   resetPicture: { size: boolean };
   /** Sets the selected shape's alternative text; absent fields stay and an empty string clears one. */
   altText: Partial<PptxAltText>;
+  /** Replaces the selected chart's data as one change; `api.chartData` reads the table to start from. */
+  chartData: { table: ChartTable };
   /** Puts the slides, the selected ones by default, on a layout of their master, placeholders mapped onto its own. */
   slideLayout: { layoutPartPath: string; slideIds?: readonly string[] };
   /** Sets the background of the slides, the selected ones by default, or of every slide with `all`. One change. */
@@ -426,6 +438,8 @@ export interface PptxCommandValues {
   resetPicture: null;
   /** The selected shape's alternative text. */
   altText: PptxAltText | null;
+  /** Where the selected chart's data lives and why it cannot be edited, if it cannot. */
+  chartData: PptxChartDataValue | null;
   /** The layout part of the selected slides; `null` when they differ. */
   slideLayout: string | null;
   /** The selected slides' background; `null` when they differ. */
@@ -564,6 +578,10 @@ export type PptxCommandDisabledCode =
   | 'merged-cell-required'
   /** Cropping, replacing and resetting need one selected picture. */
   | 'picture-required'
+  /** Chart data commands need one selected chart. */
+  | 'chart-required'
+  /** The selected chart's data cannot be edited: see `PptxChartDataValue.refusal`. */
+  | 'chart-not-editable'
   /** Slide commands do not apply while the masters and layouts are shown. */
   | 'master-view'
   /** Section commands need a slide in a section. */

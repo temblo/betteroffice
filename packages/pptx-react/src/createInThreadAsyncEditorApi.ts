@@ -35,7 +35,7 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
   }
   const accessMethods = ['snapshot', 'story', 'searchText', 'listProposals', 'comments', 'previewProposal',
     'layoutSlide', 'layoutProposalSlide', 'layoutProposalDiffSlide', 'layoutProposalDiffSlideById', 'proposalSlideStrip', 'encodeStateVector', 'encodeStateAsUpdate',
-    'exportStructured', 'exportMarkdown', 'findAllText', 'commentFlavor'] as const;
+    'exportStructured', 'exportMarkdown', 'findAllText', 'commentFlavor', 'chartData'] as const;
   const operations = Object.fromEntries([...accessMethods, ...PRESENTATION_COMMAND_MUTATIONS].map((method) => [
     method, (...args: unknown[]) => {
       const invoke = () => Reflect.apply(handle[method], handle, args);
@@ -80,6 +80,8 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
       () => handle.duplicateSlides(slideIds).map((receipt) => receipt.slideId)),
     deleteSlides: (slideIds) => slideGroup('delete', slideIds, () => { handle.deleteSlides(slideIds); }),
     setSlideNotes: (slideId, text) => mutate(() => handle.setSlideNotes(slideId, text)),
+    chartData: (slideId, shapeId) => read(() => handle.chartData(slideId, shapeId)),
+    setChartData: (slideId, shapeId, table) => mutate(() => { handle.setChartData(slideId, shapeId, table); }),
     commands: api.commands,
     get hydrated() { return true; },
     failure: undefined,

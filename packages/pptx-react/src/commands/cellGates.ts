@@ -5,7 +5,7 @@ import { documentGate, reviewGate, slideGate, writeGate, type PptxCommandChoice,
 import type { PptxCommandArgs, PptxCommandId, PptxTableStyleFlags } from './types';
 
 const CELL_COMMANDS = new Set<PptxCommandId>(['insertTable', 'tableCellFill', 'tableBorders', 'mergeCells', 'splitCell',
-  'tableDistribute', 'tableStyleOptions', 'cropPicture', 'replaceImage', 'resetPicture', 'altText']);
+  'tableDistribute', 'tableStyleOptions', 'cropPicture', 'replaceImage', 'resetPicture', 'altText', 'chartData']);
 export const MAX_NEW_TABLE_SIDE = 75;
 export const MAX_CELL_BORDER_POINTS = 1000;
 /** Table sizes a picker offers, as PowerPoint's first rows of its grid. */
@@ -75,6 +75,8 @@ function validArgs(id: PptxCommandId, args: unknown): boolean {
     case 'altText':
       return isRecord(args) && Object.entries(args).every(([key, value]) =>
         key === 'decorative' ? typeof value === 'boolean' : (key === 'title' || key === 'description') && typeof value === 'string');
+    case 'chartData':
+      return isRecord(args) && isRecord(args.table) && Array.isArray(args.table.categories) && Array.isArray(args.table.series);
     default:
       return args === null;
   }
@@ -157,6 +159,11 @@ export function pptxCellGates(id: PptxCommandId, args: unknown, env: PptxCommand
         { args: { size: true }, label: t('toolbar.resetPictureAndSize') },
       ];
       return { gate: pictureGate(env), value: null, options } as PptxCommandEvaluation;
+    }
+    case 'chartData': {
+      const chart = env.shape?.chart ?? null;
+      return { gate: writeGate(env) ?? reviewGate(env) ?? (!chart ? 'chart-required' : chart.refusal ? 'chart-not-editable' : null),
+        value: chart ? { workbook: chart.workbook, refusal: chart.refusal } : null } as PptxCommandEvaluation;
     }
     default:
       return { gate: writeGate(env) ?? reviewGate(env) ?? (env.shape?.altText ? null : 'shape-required'),

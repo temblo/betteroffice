@@ -46,7 +46,7 @@ const supported = new Set<PptxCommandId>(['bold', 'italic', 'underline', 'strike
   'highlight', 'link', 'tool', 'insertImage', 'save', 'undo', 'redo', 'shapeFill', 'shapeStrokeColor', 'shapeStrokeWidth', 'shapeAdjustment', 'zOrder', 'insertSlide',
   'rotate', 'flip', 'align', 'group', 'ungroup', 'shapeGeometry', 'duplicate', 'shapeStrokeDash', 'shapeArrows', 'zoom', 'proposalsPanel', 'proposalSelect', 'proposalDiff', 'proposalAccept', 'proposalReject', 'slideshow', 'exportPng',
   'insertTable', 'tableCellFill', 'tableBorders', 'mergeCells', 'splitCell', 'tableDistribute', 'tableStyleOptions',
-  'cropPicture', 'replaceImage', 'resetPicture', 'altText', 'slideLayout', 'slideBackground', 'hideSlide', 'addSection',
+  'cropPicture', 'replaceImage', 'resetPicture', 'altText', 'chartData', 'slideLayout', 'slideBackground', 'hideSlide', 'addSection',
   'renameSection', 'removeSection', 'moveSection', 'slideSize', 'editMaster', 'slideTransition', 'addAnimation', 'animation',
   'removeAnimation', 'moveAnimation', 'addComment', 'replyComment', 'editComment', 'resolveComment', 'deleteComment',
   'replaceText', 'replaceAll']);
@@ -265,7 +265,7 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
           case 'tableCellFill': case 'tableBorders': case 'mergeCells': case 'splitCell': case 'tableDistribute': case 'tableStyleOptions':
             operation = peerlessTableCommand(run, env, id, args as never);
             break;
-          case 'cropPicture': case 'replaceImage': case 'resetPicture': case 'altText': {
+          case 'cropPicture': case 'replaceImage': case 'resetPicture': case 'altText': case 'chartData': {
             if (id === 'cropPicture' && args === null) {
               return startCrop?.() ? { ok: true, status: 'opened' } : { ok: false, failure: commandReason('picture-required', env) };
             }

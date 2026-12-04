@@ -8,7 +8,7 @@ import { invokePeerless } from './peerlessObjectCommands';
 import type { PeerlessPresentation } from './usePeerlessPresentation';
 
 type TableCommand = 'tableCellFill' | 'tableBorders' | 'mergeCells' | 'splitCell' | 'tableDistribute' | 'tableStyleOptions';
-type PictureCommand = 'cropPicture' | 'replaceImage' | 'resetPicture' | 'altText';
+type PictureCommand = 'cropPicture' | 'replaceImage' | 'resetPicture' | 'altText' | 'chartData';
 
 /** One table operation over the selected cells, or the caret's cell. */
 export function peerlessTableCommand<K extends TableCommand>(run: PeerlessPresentation, env: PptxCommandEnvironment, id: K,
@@ -63,6 +63,8 @@ export function peerlessPictureCommand<K extends PictureCommand>(run: PeerlessPr
     }
     case 'resetPicture':
       return invokePeerless(run, { method: 'resetPicture', args: [slideId, shapeId, (args as PptxCommandArgs['resetPicture']).size] });
+    case 'chartData':
+      return invokePeerless(run, { method: 'setChartData', args: [slideId, shapeId, (args as PptxCommandArgs['chartData']).table] });
     default:
       return invokePeerless(run, { method: 'setShapeAltText', args: [slideId, shapeId, args as PptxCommandArgs['altText']] });
   }

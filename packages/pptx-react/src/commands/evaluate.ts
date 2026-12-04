@@ -1,6 +1,6 @@
 import type { HyperlinkTarget, LineDash, LineEndType, ParagraphAlignment } from '@betteroffice/pptx';
 import type {
-  PresentationCommandAltTextState, PresentationCommandArrangementState, PresentationCommandPictureState,
+  PresentationCommandAltTextState, PresentationCommandArrangementState, PresentationCommandChartState, PresentationCommandPictureState,
   PresentationCommandTableState,
 } from '@betteroffice/pptx/worker';
 import type { TFunction, TranslationKey } from '@betteroffice/pptx-i18n';
@@ -87,6 +87,8 @@ export interface PptxShapeEnvironment {
   picture?: PresentationCommandPictureState | null;
   /** One selected shape's alternative text. */
   altText?: PresentationCommandAltTextState | null;
+  /** One selected chart. */
+  chart?: PresentationCommandChartState | null;
 }
 
 export interface PptxProposalEnvironment {
@@ -170,6 +172,8 @@ const REASON_KEYS: Record<PptxCommandFailureCode, TranslationKey> = {
   'cell-range-required': 'commands.reasons.cellRangeRequired',
   'merged-cell-required': 'commands.reasons.mergedCellRequired',
   'picture-required': 'commands.reasons.pictureRequired',
+  'chart-required': 'commands.reasons.chartRequired',
+  'chart-not-editable': 'commands.reasons.chartNotEditable',
   'master-view': 'commands.reasons.masterView',
   'section-required': 'commands.reasons.sectionRequired',
   'animation-required': 'commands.reasons.animationRequired',

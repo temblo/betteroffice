@@ -115,6 +115,25 @@ describe('picture commands', () => {
     expect(evaluatePptxCommand('altText', { title: 'x' }, testEnvironment({ shape: null })).disabledReason?.code).toBe('shape-required');
   });
 
+  test('chart data needs one selected chart whose data can be edited', () => {
+    const base = testEnvironment();
+    const chart = (value: { workbook: 'embedded' | 'linked' | 'none'; refusal: 'noWorkbook' | null } | null) =>
+      testEnvironment({ shape: { ...base.shape!, chart: value } });
+    const table = { categories: ['Q1'], series: [{ name: 'North', values: [1], source: 0 }] };
+    expect(evaluatePptxCommand('chartData', undefined, chart({ workbook: 'embedded', refusal: null })))
+      .toMatchObject({ enabled: true, value: { workbook: 'embedded', refusal: null } });
+    expect(evaluatePptxCommand('chartData', { table }, chart({ workbook: 'linked', refusal: null })).enabled).toBe(true);
+    expect(evaluatePptxCommand('chartData', { table }, chart({ workbook: 'none', refusal: 'noWorkbook' })).disabledReason)
+      .toMatchObject({ code: 'chart-not-editable', message: "This chart's data can't be edited here." });
+    expect(evaluatePptxCommand('chartData', { table }, chart(null)).disabledReason)
+      .toMatchObject({ code: 'chart-required', message: 'Select a chart first.' });
+    expect(evaluatePptxCommand('chartData', { table: 'rows' } as never, chart({ workbook: 'embedded', refusal: null }))
+      .disabledReason?.code).toBe('invalid-arguments');
+    expect(evaluatePptxCommand('chartData', { table }, testEnvironment({ readOnly: true, shape: { ...base.shape!,
+      chart: { workbook: 'embedded', refusal: null } } })).disabledReason?.code).toBe('read-only');
+    expect(PPTX_COMMAND_DESCRIPTORS.chartData.mutatesDocument).toBe(true);
+  });
+
   test('crop handles move their edges and keep part of the image', () => {
     const whole = { left: 0, top: 0, right: 0, bottom: 0 };
     expect(draggedCrop(whole, 'w', 0.25, 0)).toEqual({ left: 0.25, top: 0, right: 0, bottom: 0 });

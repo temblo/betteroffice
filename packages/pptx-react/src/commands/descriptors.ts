@@ -56,6 +56,7 @@ export const PPTX_COMMAND_DESCRIPTORS: DescriptorTable = Object.freeze({
   replaceImage: descriptor('replaceImage', 'toolbar.replaceImage', true),
   resetPicture: descriptor('resetPicture', 'toolbar.resetPicture', true),
   altText: descriptor('altText', 'toolbar.altText', true),
+  chartData: descriptor('chartData', 'toolbar.chartData', true),
   slideLayout: descriptor('slideLayout', 'toolbar.slideLayout', true),
   slideBackground: descriptor('slideBackground', 'toolbar.slideBackground', true),
   hideSlide: descriptor('hideSlide', 'toolbar.hideSlide', true),

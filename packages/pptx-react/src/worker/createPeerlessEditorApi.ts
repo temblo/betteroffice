@@ -1,5 +1,5 @@
 import { PRESENTATION_COMMAND_MUTATIONS, hitGeometry, indexGeometry, PptxWorkerUnsupportedError } from '@betteroffice/pptx/worker';
-import type { AnimationSnapshot, PptxEditRefusal, PptxFontFace, PptxTextQuery, PptxTextQueryMatch,
+import type { AnimationSnapshot, ChartDataSnapshot, ChartTable, PptxEditRefusal, PptxFontFace, PptxTextQuery, PptxTextQueryMatch,
   PptxTextQueryResult } from '@betteroffice/pptx';
 import { loadPeerlessComments, setPeerlessCommentSelection } from './peerlessComments';
 import type {
@@ -144,6 +144,22 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
    * @experimental
    */
   selectMatch(match: PptxTextQueryMatch): Promise<boolean>;
+  /**
+   * A chart's data as a table, where its workbook lives (`embedded` in the file, `linked` outside
+   * it, or `none`) and `refusal` when the data cannot be edited. Works while `readOnly`. A shape
+   * that is not a chart rejects with `invalid-arguments`.
+   * @experimental
+   */
+  chartData(slideId: string, shapeId: string): Promise<ChartDataSnapshot>;
+  /**
+   * Replaces a chart's data with `table` as one change and one undo step: the chart's caches and,
+   * when the file holds its workbook, the workbook at save; a linked workbook is left alone. Series
+   * keep the formatting of the series their `source` names; new ones copy the series before them.
+   * A chart whose data cannot be edited, or a table past the limits, rejects with
+   * `invalid-arguments`.
+   * @experimental
+   */
+  setChartData(slideId: string, shapeId: string, table: ChartTable): Promise<void>;
 };
 
 const caller = { reportRefusal: false } as const;
@@ -302,6 +318,15 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
       setPeerlessCommentSelection(run, commentId);
     },
     findAll: (query, options) => read('findAllText', query, options),
+    chartData: async (slideId, shapeId) => {
+      if (typeof slideId !== 'string' || typeof shapeId !== 'string') throw new PptxCommandAdmissionError('invalid-arguments');
+      try { return await read('chartData', slideId, shapeId); }
+      catch (error) {
+        run.require();
+        throw error instanceof PptxCommandAdmissionError ? error : new PptxCommandAdmissionError('invalid-arguments');
+      }
+    },
+    setChartData: async (slideId, shapeId, table) => { await mutations.setChartData(slideId, shapeId, table); },
     selectMatch: async (match) => {
       run.require();
       if (!match || typeof match.slideId !== 'string') throw new PptxCommandAdmissionError('invalid-arguments');
@@ -388,6 +413,7 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
     layoutProposalDiffSlideById: (id, slideId) => read('layoutProposalDiffSlideById', id, slideId),
     previewProposal: (id) => read('previewProposal', id), layoutSlide: (index) => read('layoutSlide', index),
     slideMotion: (slideId) => read('slideMotion', slideId),
+    chartData: (slideId, shapeId) => read('chartData', slideId, shapeId),
     findAllText: (query, options) => read('findAllText', query, options),
     commentFlavor: () => read('commentFlavor'),
     layoutProposalSlide: (id, index) => read('layoutProposalSlide', id, index), layoutProposalDiffSlide: (id, index) => read('layoutProposalDiffSlide', id, index),
