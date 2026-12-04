@@ -145,6 +145,15 @@ pub(crate) fn seed_story(
                 let style = style_from_run_properties(&run.properties, theme);
                 let index = story.len(txn);
                 insert_styled_text(&story, txn, index, &run.text, &style, false, None);
+                if let Some(scheme) = color_scheme(&run.properties) {
+                    let length = run.text.encode_utf16().count() as u32;
+                    story.format(
+                        txn,
+                        index,
+                        length,
+                        Attrs::from([(Arc::from(COLOR_SCHEME), Any::from(scheme))]),
+                    );
+                }
             }
         }
         let bullet_json = paragraph
@@ -306,6 +315,9 @@ pub(crate) const LINE_SPACING: &str = "lineSpacing";
 pub(crate) const SPACE_BEFORE: &str = "spaceBefore";
 pub(crate) const SPACE_AFTER: &str = "spaceAfter";
 pub(crate) const LINK: &str = "link";
+/// A run colour taken from the theme, as the JSON of its `ColorValue`; `color` holds what it
+/// resolves to, which a theme change rewrites.
+pub(crate) const COLOR_SCHEME: &str = "colorScheme";
 pub(crate) const HIGHLIGHT: &str = "highlight";
 pub(crate) const LIST: &str = "listJson";
 
@@ -1142,11 +1154,12 @@ impl DeckSession {
                 east_asian,
             );
             let length = text.encode_utf16().count() as u32;
+            let scheme = scheme_beside(&diffs, index, style.color.as_deref());
             story.format(
                 &mut txn,
                 index,
                 length,
-                Attrs::from([(Arc::from(LINK), link)]),
+                Attrs::from([(Arc::from(LINK), link), (Arc::from(COLOR_SCHEME), scheme)]),
             );
         }
         let length = text.encode_utf16().count() as u32;
@@ -2293,6 +2306,43 @@ fn font_at(diffs: &[Diff<YChange>], index: u32) -> Option<(Option<&str>, Option<
     None
 }
 
+/// The theme colour a run seeded from `properties` keeps beside its resolved colour.
+pub(crate) fn color_scheme(properties: &RunProperties) -> Option<String> {
+    properties
+        .color
+        .as_ref()
+        .filter(|color| color.theme_color.is_some())
+        .and_then(|color| serde_json::to_string(color).ok())
+}
+
+/// The theme colour of the text before `index`, kept by inserted text that takes its colour;
+/// `Null` when the inserted colour is another.
+fn scheme_beside(diffs: &[Diff<YChange>], index: u32, color: Option<&str>) -> Any {
+    let mut offset = 0;
+    let mut before = None;
+    for diff in diffs {
+        if offset >= index {
+            break;
+        }
+        before = match diff.insert {
+            Out::Any(Any::String(_)) => diff.attributes.as_deref(),
+            _ => None,
+        };
+        offset += out_len(&diff.insert);
+    }
+    let Some(attrs) = before else {
+        return Any::Null;
+    };
+    match (attrs.get(COLOR_SCHEME), attrs.get("color"), color) {
+        (Some(scheme @ Any::String(_)), Some(Any::String(beside)), Some(color))
+            if beside.eq_ignore_ascii_case(color) =>
+        {
+            scheme.clone()
+        }
+        _ => Any::Null,
+    }
+}
+
 fn inserted_east_asian_font<'a>(
     anchor: Option<(Option<&str>, Option<&'a str>)>,
     family: Option<&'a str>,
@@ -2329,7 +2379,10 @@ pub(crate) fn insert_styled_text(
         txn,
         index,
         length,
-        Attrs::from([(Arc::from(EAST_ASIAN_FONT_FAMILY), east_asian)]),
+        Attrs::from([
+            (Arc::from(EAST_ASIAN_FONT_FAMILY), east_asian),
+            (Arc::from(COLOR_SCHEME), Any::Null),
+        ]),
     );
 }
 
@@ -2392,12 +2445,13 @@ fn style_values(style: &TextStyle) -> [(&'static str, Any); 12] {
     ]
 }
 
-fn patch_values(patch: &TextStylePatch) -> [(&'static str, Option<Any>); 10] {
+fn patch_values(patch: &TextStylePatch) -> [(&'static str, Option<Any>); 11] {
     [
         ("bold", patch.bold.map(Any::Bool)),
         ("italic", patch.italic.map(Any::Bool)),
         ("fontSize", patch.font_size_pt.map(Any::Number)),
         ("color", patch.color.as_deref().map(Any::from)),
+        (COLOR_SCHEME, patch.color.as_ref().map(|_| Any::Null)),
         ("fontFamily", patch.font_family.as_deref().map(Any::from)),
         ("underline", patch.underline.as_deref().map(Any::from)),
         ("strike", patch.strike.as_deref().map(Any::from)),

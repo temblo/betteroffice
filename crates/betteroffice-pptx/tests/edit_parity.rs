@@ -899,3 +899,53 @@ fn chart_data_matches_session() {
             .set_chart_data(&pair.context, &slide.id, &shape.id, &data.table),
     );
 }
+
+#[test]
+fn themes_match_session() {
+    let pair = Pair::demo();
+    assert_eq!(pair.facade.theme().unwrap(), pair.session.theme().unwrap());
+    assert_eq!(
+        pair.facade
+            .apply_builtin_theme(&pair.context, "ocean")
+            .unwrap(),
+        pair.session
+            .apply_builtin_theme(&pair.context, "ocean")
+            .unwrap()
+    );
+    assert_eq!(
+        pair.facade
+            .set_theme_color(&pair.context, "accent1", "#123456")
+            .unwrap(),
+        pair.session
+            .set_theme_color(&pair.context, "accent1", "#123456")
+            .unwrap()
+    );
+    assert_eq!(
+        pair.facade
+            .set_theme_font(
+                &pair.context,
+                betteroffice_pptx::ThemeFontSlot::Minor,
+                "Georgia"
+            )
+            .unwrap(),
+        pair.session
+            .set_theme_font(
+                &pair.context,
+                betteroffice_pptx::ThemeFontSlot::Minor,
+                "Georgia"
+            )
+            .unwrap()
+    );
+    let theme = betteroffice_pptx::builtin_themes()[0].theme.clone();
+    assert_eq!(
+        pair.facade.apply_theme(&pair.context, &theme).unwrap(),
+        pair.session.apply_theme(&pair.context, &theme).unwrap()
+    );
+    pair.assert_snapshot();
+    pair.assert_refusal(
+        pair.facade
+            .set_theme_color(&pair.context, "accent9", "#123456"),
+        pair.session
+            .set_theme_color(&pair.context, "accent9", "#123456"),
+    );
+}

@@ -117,6 +117,13 @@ export declare class PptxDocument {
   setPictureCropJson(args: string): string
   replacePictureJson(args: string): string
   resetPictureJson(args: string): string
+  themeJson(): string
+  builtinThemesJson(): string
+  themeFromFileJson(bytes: Uint8Array): string
+  applyThemeJson(args: string): string
+  applyBuiltinThemeJson(args: string): string
+  setThemeColorJson(args: string): string
+  setThemeFontJson(args: string): string
   chartDataJson(args: string): string
   setChartDataJson(args: string): string
   setShapeAltTextJson(args: string): string

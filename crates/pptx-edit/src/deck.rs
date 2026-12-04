@@ -46,10 +46,12 @@ use crate::{
 /// starts that order from a client derived from the slide; a 3.2 engine would order them by id.
 /// 3.4 anchors comments to shapes; a 3.3 engine would show them at their point only. 3.5 seeds
 /// the shape anchors of a file's modern comments; a 3.4 engine would seed them as points. 3.6
-/// keeps chart tables an edit set; a 3.5 engine would draw and save the file's data.
-const SCHEMA_VERSION: f64 = 3.6;
+/// keeps chart tables an edit set; a 3.5 engine would draw and save the file's data. 3.7 keeps
+/// theme colours and fonts edits set, and seeds runs coloured from the theme with that colour;
+/// a 3.6 engine would draw the file's theme.
+const SCHEMA_VERSION: f64 = 3.7;
 /// Versions [`migrate_doc`] can carry forward. Anything else is unreadable.
-const MIGRATABLE_SCHEMA_VERSIONS: [f64; 18] = [
+const MIGRATABLE_SCHEMA_VERSIONS: [f64; 19] = [
     1.0,
     2.0,
     2.1,
@@ -67,6 +69,7 @@ const MIGRATABLE_SCHEMA_VERSIONS: [f64; 18] = [
     3.3,
     3.4,
     3.5,
+    3.6,
     SCHEMA_VERSION,
 ];
 const MAX_GEOMETRY: i64 = 1_000_000_000_000_000;

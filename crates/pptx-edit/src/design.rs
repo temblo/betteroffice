@@ -60,6 +60,7 @@ pub(crate) fn ensure_roots(doc: &Doc) {
     txn.get_or_insert_map(MEDIA);
     txn.get_or_insert_map(crate::ANIMATIONS);
     txn.get_or_insert_map(crate::CHARTS);
+    txn.get_or_insert_map(crate::THEMES);
 }
 
 /// A client id derived from `seed`, below the bootstrap client.

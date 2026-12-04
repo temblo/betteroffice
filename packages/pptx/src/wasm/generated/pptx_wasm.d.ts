@@ -32,15 +32,18 @@ export class PptxDocument {
      * Anchors a caret offset so that later edits, undo and remote updates move it.
      */
     anchorCaretJson(args: string): string;
+    applyBuiltinThemeJson(args: string): string;
     /**
      * Applies a batch all-or-nothing: `{"ok":true,"baseVersion","version","applied","source",
      * "changedSlides","changedStories","receipts"}`.
      */
     applyEditsJson(request: string): string;
+    applyThemeJson(args: string): string;
     applyUpdateJson(update: Uint8Array): string;
     arrangeShapesJson(args: string): string;
     bringShapeForwardJson(args: string): string;
     bringShapeToFrontJson(args: string): string;
+    builtinThemesJson(): string;
     canRedo(): boolean;
     canUndo(): boolean;
     chartDataJson(args: string): string;
@@ -180,6 +183,8 @@ export class PptxDocument {
     setTableCellFillJson(args: string): string;
     setTableStyleOptionsJson(args: string): string;
     setTextLinkJson(args: string): string;
+    setThemeColorJson(args: string): string;
+    setThemeFontJson(args: string): string;
     setUndoCaptureMode(mode: string): void;
     slideLayoutMappingJson(args: string): string;
     slideMotionJson(args: string): string;
@@ -188,6 +193,8 @@ export class PptxDocument {
     startUpdateObservation(): void;
     storyFormattingJson(args: string): string;
     storyJson(args: string): string;
+    themeFromFileJson(bytes: Uint8Array): string;
+    themeJson(): string;
     undoCaptureMode(): string;
     undoJson(): string;
     /**
@@ -311,11 +318,14 @@ export interface InitOutput {
     readonly pptxdocument_addUndoBoundary: (a: number) => void;
     readonly pptxdocument_adoptPeerIdentity: (a: number) => [number, number];
     readonly pptxdocument_anchorCaretJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_applyBuiltinThemeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_applyEditsJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_applyThemeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_applyUpdateJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_arrangeShapesJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_bringShapeForwardJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_bringShapeToFrontJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_builtinThemesJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_canRedo: (a: number) => number;
     readonly pptxdocument_canUndo: (a: number) => number;
     readonly pptxdocument_chartDataJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -421,6 +431,8 @@ export interface InitOutput {
     readonly pptxdocument_setTableCellFillJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTableStyleOptionsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTextLinkJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setThemeColorJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setThemeFontJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setUndoCaptureMode: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_slideLayoutMappingJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_slideMotionJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -429,6 +441,8 @@ export interface InitOutput {
     readonly pptxdocument_startUpdateObservation: (a: number) => [number, number];
     readonly pptxdocument_storyFormattingJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_storyJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_themeFromFileJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_themeJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_undoCaptureMode: (a: number) => [number, number];
     readonly pptxdocument_undoJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_undoProfiledJson: (a: number) => [number, number, number, number];

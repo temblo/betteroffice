@@ -54,6 +54,21 @@ pub struct DeckWrite {
     pub parents: Vec<ParentWrite>,
     /// Charts whose data an edit set.
     pub charts: Vec<ChartWrite>,
+    /// Theme parts whose colours, fonts or name an edit set.
+    pub themes: Vec<ThemeWrite>,
+}
+
+/// A theme part's name, colours and fonts an edit set; what is absent keeps the part's.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ThemeWrite {
+    pub part_path: String,
+    pub name: Option<String>,
+    /// `RRGGBB` by `a:clrScheme` slot.
+    pub colors: BTreeMap<String, String>,
+    /// The headings' latin typeface.
+    pub major: Option<String>,
+    /// The body's latin typeface.
+    pub minor: Option<String>,
 }
 
 /// A chart part's new data, written to its caches and its embedded workbook.
@@ -803,6 +818,21 @@ pub fn write_pptx_with_edits(
                     }
                 }
             }
+        }
+    }
+    if !deck.themes.is_empty() {
+        let mut sink = PartSink {
+            package,
+            replacements: &mut replacements,
+            new_parts: &mut new_parts,
+        };
+        for theme in &deck.themes {
+            let Some(bytes) = sink.current(&theme.part_path) else {
+                continue;
+            };
+            let mut root = parse_xml(&bytes, &theme.part_path, &mut budget)?;
+            crate::theme::patch_theme(&mut root, theme);
+            sink.store(&theme.part_path, serialize_xml(&root));
         }
     }
     if !deck.charts.is_empty() {

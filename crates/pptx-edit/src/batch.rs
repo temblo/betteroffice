@@ -594,6 +594,24 @@ pub enum EditStep {
         #[serde(default)]
         mode: SlideSizeMode,
     },
+    /// Gives every master the theme's colours, fonts and name: a built-in theme by `builtin`, or
+    /// `theme` in full. One theme step per batch.
+    ApplyTheme {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        builtin: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        theme: Option<crate::ThemeDefinition>,
+    },
+    /// Sets one colour of the deck's theme, `dk1` to `folHlink`, as `#RRGGBB`.
+    SetThemeColor {
+        slot: String,
+        color: String,
+    },
+    /// Sets the theme's heading (`major`) or body (`minor`) typeface.
+    SetThemeFont {
+        slot: crate::ThemeFontSlot,
+        typeface: String,
+    },
     /// Changes the slide's transition: each field given replaces that field.
     SetSlideTransition {
         target: SlideTarget,
@@ -973,6 +991,7 @@ enum Property {
     Orientation,
     AltText,
     ChartData,
+    Theme,
 }
 
 enum Effect {
@@ -1030,6 +1049,9 @@ enum Effect {
     ResetPicture(bool),
     AltText(AltTextDraft),
     ChartData(crate::ChartTable),
+    Theme(crate::ThemeDefinition),
+    ThemeColor(String, String),
+    ThemeFont(crate::ThemeFontSlot, String),
     Table(TableDraft),
     TableLine(
         TableEdit,
@@ -2631,6 +2653,9 @@ fn plan_step(
         | EditStep::ResetPicture { .. }
         | EditStep::SetAltText { .. } => plan_picture(deck, index, step),
         EditStep::SetChartData { target, table } => plan_chart(session, deck, index, target, table),
+        EditStep::ApplyTheme { .. }
+        | EditStep::SetThemeColor { .. }
+        | EditStep::SetThemeFont { .. } => plan_theme(session, index, step),
         EditStep::AddTable { .. }
         | EditStep::InsertTableRow { .. }
         | EditStep::DeleteTableRow { .. }
@@ -2877,7 +2902,10 @@ fn target_slide(step: &EditStep) -> Option<&str> {
         EditStep::RenameSection { .. }
         | EditStep::RemoveSection { .. }
         | EditStep::MoveSection { .. }
-        | EditStep::SetSlideSize { .. } => return None,
+        | EditStep::SetSlideSize { .. }
+        | EditStep::ApplyTheme { .. }
+        | EditStep::SetThemeColor { .. }
+        | EditStep::SetThemeFont { .. } => return None,
     })
 }
 
@@ -3628,6 +3656,66 @@ fn plan_picture(deck: &Deck<'_>, index: u32, step: &EditStep) -> Result<Planned,
     ))
 }
 
+fn plan_theme(session: &DeckSession, index: u32, step: &EditStep) -> Result<Planned, EditFailure> {
+    let requested = EditTarget::Deck;
+    let current = session
+        .theme()
+        .map_err(|error| unsupported(error.to_string(), &requested))?
+        .theme;
+    let effect = match step {
+        EditStep::ApplyTheme { builtin, theme } => {
+            let theme = match (builtin, theme) {
+                (Some(id), None) => crate::builtin_theme(id),
+                (None, Some(theme)) => theme.normalized(),
+                _ => {
+                    return Err(invalid(
+                        "applyTheme takes either builtin or theme",
+                        &requested,
+                    ));
+                }
+            }
+            .map_err(|error| invalid(error, &requested))?;
+            (theme != current).then_some(Effect::Theme(theme))
+        }
+        EditStep::SetThemeColor { slot, color } => {
+            let color = crate::themes::normalized_color(color)
+                .map_err(|error| invalid(error, &requested))?;
+            match current.colors.get(slot) {
+                None => {
+                    return Err(invalid(
+                        format!("{slot:?} is not a theme colour"),
+                        &requested,
+                    ));
+                }
+                Some(existing) => (existing.trim_start_matches('#') != color)
+                    .then(|| Effect::ThemeColor(slot.clone(), color)),
+            }
+        }
+        EditStep::SetThemeFont { slot, typeface } => {
+            if typeface.trim().is_empty()
+                || typeface.encode_utf16().count() > crate::MAX_THEME_NAME_UNITS
+            {
+                return Err(invalid("a theme font needs a name", &requested));
+            }
+            validate_xml_text(typeface).map_err(|error| invalid(error, &requested))?;
+            let existing = match slot {
+                crate::ThemeFontSlot::Major => &current.fonts.major,
+                crate::ThemeFontSlot::Minor => &current.fonts.minor,
+            };
+            (existing != typeface).then(|| Effect::ThemeFont(*slot, typeface.clone()))
+        }
+        _ => unreachable!("only theme steps"),
+    };
+    Ok(Planned::property(
+        index,
+        requested,
+        "",
+        None,
+        Property::Theme,
+        effect,
+    ))
+}
+
 fn plan_chart(
     session: &DeckSession,
     deck: &Deck<'_>,
@@ -3953,6 +4041,15 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
             }
             Some(Effect::ChartData(table)) => {
                 stage.set_chart_data(&context, slide, shape, table)?;
+            }
+            Some(Effect::Theme(theme)) => {
+                stage.apply_theme(&context, theme)?;
+            }
+            Some(Effect::ThemeColor(slot, color)) => {
+                stage.set_theme_color(&context, slot, color)?;
+            }
+            Some(Effect::ThemeFont(slot, typeface)) => {
+                stage.set_theme_font(&context, *slot, typeface)?;
             }
             Some(Effect::Table(draft)) => {
                 return Ok(made_shapes(vec![
@@ -4404,6 +4501,8 @@ impl DeckSession {
                 || stage.master_snapshots(&stage.render_package())? == plan.masters_before)
             && crate::chart::live_tables(&stage.doc.transact())
                 == crate::chart::live_tables(&self.doc.transact())
+            && crate::themes::live_overrides(&stage.doc.transact())
+                == crate::themes::live_overrides(&self.doc.transact())
         {
             return Ok(Ok(None));
         }
@@ -4605,10 +4704,17 @@ impl DeckSession {
             EditHistory::None => Adoption::Untracked,
         };
         self.adopt(&staged.stage, staged.update, adoption)?;
-        let resized = plan
-            .steps
-            .iter()
-            .any(|planned| matches!(planned.effect, Some(Effect::SlideSize(..))));
+        let resized = plan.steps.iter().any(|planned| {
+            matches!(
+                planned.effect,
+                Some(
+                    Effect::SlideSize(..)
+                        | Effect::Theme(_)
+                        | Effect::ThemeColor(..)
+                        | Effect::ThemeFont(..)
+                )
+            )
+        });
         let mut application = plan.application(true, self.version(), &staged.created);
         let mut changed: BTreeSet<String> = application.changed_slides.iter().cloned().collect();
         if resized {

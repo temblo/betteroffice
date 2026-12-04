@@ -53,6 +53,7 @@ pub(crate) struct RenderPackage {
 struct RenderKey {
     snapshots: Vec<SlideSnapshot>,
     charts: std::collections::BTreeMap<String, pptx_parse::ChartTable>,
+    themes: std::collections::BTreeMap<String, crate::themes::ThemeOverride>,
 }
 
 /// Whether `id` names a master or layout of the master view.
@@ -370,8 +371,14 @@ impl DeckSession {
         {
             return Arc::clone(&cached.package);
         }
-        let charts = crate::chart::live_tables(&self.doc.transact());
-        if !self.masters_materialized() && charts.is_empty() {
+        let (charts, themes) = {
+            let txn = self.doc.transact();
+            (
+                crate::chart::live_tables(&txn),
+                crate::themes::live_overrides(&txn),
+            )
+        };
+        if !self.masters_materialized() && charts.is_empty() && themes.is_empty() {
             return Arc::clone(&self.package);
         }
         let snapshots = if self.masters_materialized() {
@@ -382,7 +389,11 @@ impl DeckSession {
         } else {
             Vec::new()
         };
-        let key = RenderKey { snapshots, charts };
+        let key = RenderKey {
+            snapshots,
+            charts,
+            themes,
+        };
         if let Some(cached) = self.render_package.borrow_mut().as_mut()
             && cached.key == key
         {
@@ -395,14 +406,13 @@ impl DeckSession {
             .filter(|writes| !writes.is_empty())
             .and_then(|writes| pptx_parse::with_parent_edits(&self.package, &writes).ok());
         let package = match edited {
-            Some(mut package) => {
-                crate::chart::with_chart_tables(&self.doc.transact(), &mut package);
-                Arc::new(package)
-            }
-            None if key.charts.is_empty() => Arc::clone(&self.package),
-            None => {
-                let mut package = (*self.package).clone();
-                if crate::chart::with_chart_tables(&self.doc.transact(), &mut package) {
+            None if key.charts.is_empty() && key.themes.is_empty() => Arc::clone(&self.package),
+            edited => {
+                let was_edited = edited.is_some();
+                let mut package = edited.unwrap_or_else(|| (*self.package).clone());
+                let themed = crate::themes::apply_overrides(&mut package, &key.themes);
+                let charted = crate::chart::with_chart_tables(&self.doc.transact(), &mut package);
+                if was_edited || themed || charted {
                     Arc::new(package)
                 } else {
                     Arc::clone(&self.package)

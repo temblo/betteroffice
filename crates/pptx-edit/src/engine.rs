@@ -532,6 +532,32 @@ struct ResetPictureArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ThemeArgs {
+    theme: crate::ThemeDefinition,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BuiltinThemeArgs {
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ThemeColorArgs {
+    slot: String,
+    color: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ThemeFontArgs {
+    slot: crate::ThemeFontSlot,
+    typeface: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ChartDataArgs {
     slide_id: String,
     shape_id: String,
@@ -1718,6 +1744,55 @@ impl Document {
         json(
             self.session
                 .reset_picture(&local_context(), &args.slide_id, &args.shape_id, args.size)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn theme_json(&self) -> Result<String, EngineError> {
+        json(self.session.theme().map_err(message_error)?)
+    }
+
+    pub fn builtin_themes_json(&self) -> Result<String, EngineError> {
+        json(crate::builtin_themes())
+    }
+
+    /// The theme of the first master of a deck or template, from its bytes.
+    pub fn theme_from_file_json(&self, bytes: &[u8]) -> Result<String, EngineError> {
+        json(crate::theme_from_file(bytes).map_err(message_error)?)
+    }
+
+    pub fn apply_theme_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: ThemeArgs = parse_args(args)?;
+        json(
+            self.session
+                .apply_theme(&local_context(), &args.theme)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn apply_builtin_theme_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: BuiltinThemeArgs = parse_args(args)?;
+        json(
+            self.session
+                .apply_builtin_theme(&local_context(), &args.id)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_theme_color_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: ThemeColorArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_theme_color(&local_context(), &args.slot, &args.color)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_theme_font_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: ThemeFontArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_theme_font(&local_context(), args.slot, &args.typeface)
                 .map_err(message_error)?,
         )
     }

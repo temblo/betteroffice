@@ -444,6 +444,41 @@ impl PptxDocument {
         self.inner.reset_picture_json(args).map_err(to_js)
     }
 
+    #[wasm_bindgen(js_name = themeJson)]
+    pub fn theme_json(&self) -> Result<String, JsValue> {
+        self.inner.theme_json().map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = builtinThemesJson)]
+    pub fn builtin_themes_json(&self) -> Result<String, JsValue> {
+        self.inner.builtin_themes_json().map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = themeFromFileJson)]
+    pub fn theme_from_file_json(&self, bytes: &[u8]) -> Result<String, JsValue> {
+        self.inner.theme_from_file_json(bytes).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = applyThemeJson)]
+    pub fn apply_theme_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.apply_theme_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = applyBuiltinThemeJson)]
+    pub fn apply_builtin_theme_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.apply_builtin_theme_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setThemeColorJson)]
+    pub fn set_theme_color_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_theme_color_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setThemeFontJson)]
+    pub fn set_theme_font_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_theme_font_json(args).map_err(to_js)
+    }
+
     #[wasm_bindgen(js_name = chartDataJson)]
     pub fn chart_data_json(&self, args: &str) -> Result<String, JsValue> {
         self.inner.chart_data_json(args).map_err(to_js)

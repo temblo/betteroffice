@@ -31,11 +31,14 @@ export const pptxdocument_addTextBoxProfiledJson: (a: number, b: number, c: numb
 export const pptxdocument_addUndoBoundary: (a: number) => void;
 export const pptxdocument_adoptPeerIdentity: (a: number) => [number, number];
 export const pptxdocument_anchorCaretJson: (a: number, b: number, c: number) => [number, number, number, number];
+export const pptxdocument_applyBuiltinThemeJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_applyEditsJson: (a: number, b: number, c: number) => [number, number, number, number];
+export const pptxdocument_applyThemeJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_applyUpdateJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_arrangeShapesJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_bringShapeForwardJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_bringShapeToFrontJson: (a: number, b: number, c: number) => [number, number, number, number];
+export const pptxdocument_builtinThemesJson: (a: number) => [number, number, number, number];
 export const pptxdocument_canRedo: (a: number) => number;
 export const pptxdocument_canUndo: (a: number) => number;
 export const pptxdocument_chartDataJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -141,6 +144,8 @@ export const pptxdocument_setTableCellBordersJson: (a: number, b: number, c: num
 export const pptxdocument_setTableCellFillJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setTableStyleOptionsJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setTextLinkJson: (a: number, b: number, c: number) => [number, number, number, number];
+export const pptxdocument_setThemeColorJson: (a: number, b: number, c: number) => [number, number, number, number];
+export const pptxdocument_setThemeFontJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setUndoCaptureMode: (a: number, b: number, c: number) => [number, number];
 export const pptxdocument_slideLayoutMappingJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_slideMotionJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -149,6 +154,8 @@ export const pptxdocument_splitTableCellJson: (a: number, b: number, c: number) 
 export const pptxdocument_startUpdateObservation: (a: number) => [number, number];
 export const pptxdocument_storyFormattingJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_storyJson: (a: number, b: number, c: number) => [number, number, number, number];
+export const pptxdocument_themeFromFileJson: (a: number, b: number, c: number) => [number, number, number, number];
+export const pptxdocument_themeJson: (a: number) => [number, number, number, number];
 export const pptxdocument_undoCaptureMode: (a: number) => [number, number];
 export const pptxdocument_undoJson: (a: number) => [number, number, number, number];
 export const pptxdocument_undoProfiledJson: (a: number) => [number, number, number, number];

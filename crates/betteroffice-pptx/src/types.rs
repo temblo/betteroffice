@@ -31,6 +31,10 @@ pub use pptx_edit::{
     oversized_request,
 };
 pub use pptx_edit::{
+    BuiltinTheme, DeckTheme, THEME_COLOR_SLOTS, ThemeDefinition, ThemeFontSlot, ThemeFonts,
+    ThemeReceipt, builtin_themes, theme_from_file,
+};
+pub use pptx_edit::{
     CaretAnchor, ColorValue, CommandParagraphSource, CommandReadResponse, CommandStorySource,
     CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, EditCtx, EditError, EditOrigin,
     GradientFill, GradientStop as ModelGradientStop, HeaderFooterSettings, HistoryReceipt,

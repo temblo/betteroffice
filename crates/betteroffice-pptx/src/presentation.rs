@@ -33,6 +33,7 @@ use pptx_edit::{
     UndoCaptureMode, UpdateEvent, UpdateSubscription, ValidationOutcome,
 };
 use pptx_edit::{ChartDataReceipt, ChartDataSnapshot, ChartTable};
+use pptx_edit::{DeckTheme, ThemeDefinition, ThemeFontSlot, ThemeReceipt};
 use pptx_edit::{EditSource, ReplaceAllOutcome, TextQuery, TextQueryResult};
 use pptx_edit::{
     MasterSummary, SectionReceipt, SectionSnapshot, SlideBackgroundDraft, SlideSize, SlideSizeMode,
@@ -1394,6 +1395,41 @@ impl Presentation {
         Ok(self
             .session
             .set_shape_alt_text(context, slide_id, shape_id, draft)?)
+    }
+
+    /// The deck's theme as its first master uses it.
+    pub fn theme(&self) -> Result<DeckTheme> {
+        Ok(self.session.theme()?)
+    }
+
+    /// Gives every master `theme`'s colours, fonts and name as one change.
+    pub fn apply_theme(&self, context: &EditCtx, theme: &ThemeDefinition) -> Result<ThemeReceipt> {
+        Ok(self.session.apply_theme(context, theme)?)
+    }
+
+    /// Applies a built-in theme by id.
+    pub fn apply_builtin_theme(&self, context: &EditCtx, id: &str) -> Result<ThemeReceipt> {
+        Ok(self.session.apply_builtin_theme(context, id)?)
+    }
+
+    /// Sets one colour of the deck's theme.
+    pub fn set_theme_color(
+        &self,
+        context: &EditCtx,
+        slot: &str,
+        color: &str,
+    ) -> Result<ThemeReceipt> {
+        Ok(self.session.set_theme_color(context, slot, color)?)
+    }
+
+    /// Sets the theme's heading or body typeface.
+    pub fn set_theme_font(
+        &self,
+        context: &EditCtx,
+        slot: ThemeFontSlot,
+        typeface: &str,
+    ) -> Result<ThemeReceipt> {
+        Ok(self.session.set_theme_font(context, slot, typeface)?)
     }
 
     /// A chart's data, where its workbook lives and whether it can be edited.

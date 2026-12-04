@@ -1000,6 +1000,8 @@ pub enum EditError {
     InvalidAnimation(String),
     #[error("invalid chart data: {0}")]
     InvalidChart(String),
+    #[error("invalid theme: {0}")]
+    InvalidTheme(String),
 }
 
 pub type EditResult<T> = Result<T, EditError>;

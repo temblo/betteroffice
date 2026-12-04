@@ -48,7 +48,17 @@ impl DeckSession {
                     .to_owned(),
             ));
         }
-        let current = crate::deck::snapshot_doc(&self.doc, &self.package)?;
+        let themes = crate::themes::live_overrides(&self.doc.transact());
+        let themed;
+        let package = if themes.is_empty() {
+            self.package.as_ref()
+        } else {
+            let mut package = self.package.as_ref().clone();
+            crate::themes::apply_overrides(&mut package, &themes);
+            themed = package;
+            &themed
+        };
+        let current = crate::deck::snapshot_doc(&self.doc, package)?;
         if let Some(attribute) =
             crate::source_run_properties::unrecovered_attribute(&self.doc, &current)
         {
@@ -57,7 +67,7 @@ impl DeckSession {
                  restored text, and saving now would drop it"
             )));
         }
-        let baseline = baseline_snapshot(&self.package)?;
+        let baseline = baseline_snapshot(package)?;
         let east_asian_fonts = collect_east_asian_fonts(&self.doc, &current)?;
         let masters = if self.masters_materialized() {
             self.master_snapshots(&self.package)?
@@ -69,6 +79,7 @@ impl DeckSession {
         let charts = crate::chart::chart_writes(&self.doc.transact(), &self.package);
         if current == baseline
             && charts.is_empty()
+            && themes.is_empty()
             && east_asian_fonts.is_empty()
             && size.is_none()
             && sections.is_none()
@@ -91,7 +102,8 @@ impl DeckSession {
         deck.sections = sections;
         deck.parents = parent_writes(self, &masters, &autofit)?;
         deck.charts = charts;
-        pptx_parse::write_pptx_with_edits(&self.package, &deck)
+        deck.themes = crate::themes::theme_writes(&themes);
+        pptx_parse::write_pptx_with_edits(package, &deck)
             .map_err(|error| EditError::Write(error.to_string()))
     }
 }

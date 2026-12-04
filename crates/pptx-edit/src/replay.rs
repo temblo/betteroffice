@@ -120,6 +120,10 @@ enum Op {
     ResetPicture(String, String, bool),
     SetShapeAltText(String, String, crate::AltTextDraft),
     SetChartData(String, String, crate::ChartTable),
+    ApplyTheme(crate::ThemeDefinition),
+    ApplyBuiltinTheme(String),
+    SetThemeColor(String, String),
+    SetThemeFont(crate::ThemeFontSlot, String),
     AddTable(String, crate::TableDraft),
     SetTableCellFill(String, String, crate::TableCellRange, Option<String>),
     SetTableCellBorders(
@@ -671,6 +675,22 @@ impl WireOp {
                 let (slide, shape, table) = tuple(a, 3, 3)?;
                 Op::SetChartData(slide, shape, table)
             }
+            "applyTheme" => {
+                let (theme,) = tuple(a, 1, 1)?;
+                Op::ApplyTheme(theme)
+            }
+            "applyBuiltinTheme" => {
+                let (id,) = tuple(a, 1, 1)?;
+                Op::ApplyBuiltinTheme(id)
+            }
+            "setThemeColor" => {
+                let (slot, color) = tuple(a, 2, 2)?;
+                Op::SetThemeColor(slot, color)
+            }
+            "setThemeFont" => {
+                let (slot, typeface) = tuple(a, 2, 2)?;
+                Op::SetThemeFont(slot, typeface)
+            }
             "addTable" => {
                 let (slide, draft) = tuple(a, 2, 2)?;
                 Op::AddTable(slide, draft)
@@ -923,6 +943,12 @@ impl Op {
             Self::SetChartData(slide, shape, table) => {
                 value(session.set_chart_data(&ctx, slide, shape, table)?)
             }
+            Self::ApplyTheme(theme) => value(session.apply_theme(&ctx, theme)?),
+            Self::ApplyBuiltinTheme(id) => value(session.apply_builtin_theme(&ctx, id)?),
+            Self::SetThemeColor(slot, color) => value(session.set_theme_color(&ctx, slot, color)?),
+            Self::SetThemeFont(slot, typeface) => {
+                value(session.set_theme_font(&ctx, *slot, typeface)?)
+            }
             Self::AddTable(slide, draft) => value(session.add_table(&ctx, slide, draft)?),
             Self::SetTableCellFill(slide, shape, range, color) => {
                 value(session.set_table_cell_fill(&ctx, slide, shape, *range, color.as_deref())?)
@@ -1051,6 +1077,10 @@ impl Op {
             | Self::RemoveSection(_)
             | Self::MoveSection(..)
             | Self::SetSlideSize(..)
+            | Self::ApplyTheme(_)
+            | Self::ApplyBuiltinTheme(_)
+            | Self::SetThemeColor(..)
+            | Self::SetThemeFont(..)
             | Self::MaterializeMasters => {
                 targets.insert("deck".into());
             }

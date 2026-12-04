@@ -50,6 +50,7 @@ mod target;
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 pub mod test_counters;
+mod themes;
 mod undo;
 
 pub use arrange::MAX_ARRANGED_SHAPES;
@@ -105,6 +106,10 @@ pub use target::{
     ReadRequest, ReadResponse, ShapeTarget, StoryTarget, StoryText, TextField, TextRange,
     TextTarget,
 };
+pub use themes::{
+    BuiltinTheme, DeckTheme, MAX_THEME_NAME_UNITS, THEME_COLOR_SLOTS, ThemeDefinition,
+    ThemeFontSlot, ThemeFonts, ThemeReceipt, builtin_theme, builtin_themes, theme_from_file,
+};
 #[cfg(any(feature = "engine", test))]
 pub use undo::HistoryReceipt;
 pub use undo::{DeckUndoManager, UndoCaptureMode};
@@ -135,6 +140,8 @@ pub(crate) const MEDIA: &str = "pptx:media";
 pub(crate) const ANIMATIONS: &str = "pptx:animations";
 /// The chart tables edits set, as JSON, by chart part path.
 pub(crate) const CHARTS: &str = "pptx:charts";
+/// The colours, fonts and names edits set on the theme parts, by part path.
+pub(crate) const THEMES: &str = "pptx:themes";
 pub(crate) const REMOTE_ORIGIN: &str = "pptx:remote";
 pub(crate) const HYDRATE_ORIGIN: &str = "pptx:hydrate";
 pub(crate) const MIGRATE_ORIGIN: &str = "pptx:migrate";

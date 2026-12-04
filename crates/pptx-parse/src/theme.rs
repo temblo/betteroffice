@@ -7,7 +7,7 @@ use crate::drawing::{
 };
 use crate::model::PictureFill;
 use crate::relationships::Relationship;
-use crate::xml::XmlElement;
+use crate::xml::{XmlElement, XmlNode};
 
 pub(crate) fn parse_theme(root: &XmlElement) -> Theme {
     let elements = root.child("themeElements");
@@ -168,6 +168,97 @@ fn typeface(element: Option<&XmlElement>) -> String {
         .and_then(|value| value.attribute("typeface"))
         .unwrap_or_default()
         .to_owned()
+}
+
+/// The `a:clrScheme` slots in the order the schema lists them.
+const COLOR_SLOTS: [&str; 12] = [
+    "dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
+    "hlink", "folHlink",
+];
+
+fn qualified(prefix: &str, local: &str) -> String {
+    if prefix.is_empty() {
+        local.to_owned()
+    } else {
+        format!("{prefix}:{local}")
+    }
+}
+
+/// Writes `write`'s name, colours and latin typefaces into an `a:theme` root, keeping the rest.
+pub(crate) fn patch_theme(root: &mut XmlElement, write: &crate::ThemeWrite) {
+    if let Some(name) = &write.name {
+        root.set_attribute("name", name.clone());
+    }
+    let Some(elements) = root.child_mut("themeElements") else {
+        return;
+    };
+    if let Some(scheme) = elements.child_mut("clrScheme") {
+        if let Some(name) = &write.name {
+            scheme.set_attribute("name", name.clone());
+        }
+        let prefix = scheme
+            .name
+            .rsplit_once(':')
+            .map_or("", |(prefix, _)| prefix)
+            .to_owned();
+        for (slot, color) in &write.colors {
+            let value =
+                XmlElement::new(qualified(&prefix, "srgbClr")).with_attribute("val", color.clone());
+            match scheme.child_mut(slot) {
+                Some(element) => element.children = vec![XmlNode::Element(value)],
+                None => {
+                    let rank = COLOR_SLOTS.iter().position(|known| known == slot);
+                    let at = scheme
+                        .children
+                        .iter()
+                        .position(|child| match (child, rank) {
+                            (XmlNode::Element(child), Some(rank)) => COLOR_SLOTS
+                                .iter()
+                                .position(|known| *known == child.local_name())
+                                .is_some_and(|other| other > rank),
+                            _ => false,
+                        })
+                        .unwrap_or(scheme.children.len());
+                    scheme.children.insert(
+                        at,
+                        XmlNode::Element(
+                            XmlElement::new(qualified(&prefix, slot)).with_child(value),
+                        ),
+                    );
+                }
+            }
+        }
+    }
+    if let Some(fonts) = elements.child_mut("fontScheme") {
+        if let Some(name) = &write.name {
+            fonts.set_attribute("name", name.clone());
+        }
+        let prefix = fonts
+            .name
+            .rsplit_once(':')
+            .map_or("", |(prefix, _)| prefix)
+            .to_owned();
+        for (which, typeface) in [("majorFont", &write.major), ("minorFont", &write.minor)] {
+            let (Some(typeface), Some(font)) = (typeface, fonts.child_mut(which)) else {
+                continue;
+            };
+            match font.child_mut("latin") {
+                Some(latin) => {
+                    latin.set_attribute("typeface", typeface.clone());
+                    for stale in ["panose", "pitchFamily", "charset"] {
+                        latin.attributes.remove(stale);
+                    }
+                }
+                None => font.children.insert(
+                    0,
+                    XmlNode::Element(
+                        XmlElement::new(qualified(&prefix, "latin"))
+                            .with_attribute("typeface", typeface.clone()),
+                    ),
+                ),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
