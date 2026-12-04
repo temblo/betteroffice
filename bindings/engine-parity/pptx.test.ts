@@ -461,6 +461,19 @@ const rows: Row<Pptx>[] = [
     call: ({ doc }) => doc.setSlideBackgroundJson(json({ slideId: slideId(doc, 1), background: { kind: 'picture', picture: { contentType: 'image/png', mediaBase64: PNG_BASE64 } } })),
   },
   { method: 'PptxDocument.addSectionJson', mutates: true, call: ({ doc }) => doc.addSectionJson(json({ beforeSlideId: slideId(doc, 1), name: 'Second' })) },
+  {
+    method: 'PptxDocument.addSectionJson',
+    name: 'PptxDocument.addSectionJson (first section name)',
+    mutates: true,
+    call: ({ doc }) => doc.addSectionJson(json({ beforeSlideId: slideId(doc, 1), name: 'Second', firstName: 'Primera' })),
+  },
+  defineRow({
+    method: 'PptxDocument.moveSlideJson',
+    name: 'PptxDocument.moveSlideJson (into a section)',
+    mutates: true,
+    setup: ({ doc }: Pptx) => doc.addSectionJson(json({ beforeSlideId: slideId(doc, 1), name: 'Second' })),
+    call: ({ doc }) => doc.moveSlideJson(json({ slideId: slideId(doc, 0), toIndex: 0, sectionId: snapshot(doc).sections![1]!.id })),
+  }),
   defineRow({
     method: 'PptxDocument.renameSectionJson',
     mutates: true,
