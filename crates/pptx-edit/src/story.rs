@@ -423,13 +423,25 @@ impl DeckSession {
         story_id: &str,
         paragraphs: &[crate::TextParagraphDraft],
     ) -> EditResult<StorySnapshot> {
+        self.write_story_paragraphs(context, story_id, paragraphs, true)
+    }
+
+    /// Replaces a story's paragraphs; without `limited`, any number of paragraphs, runs and
+    /// characters, for text the deck already holds.
+    pub(crate) fn write_story_paragraphs(
+        &self,
+        context: &crate::EditCtx,
+        story_id: &str,
+        paragraphs: &[crate::TextParagraphDraft],
+        limited: bool,
+    ) -> EditResult<StorySnapshot> {
         self.ensure_cell_story(context, story_id)?;
-        if paragraphs.is_empty() || paragraphs.len() > 100 {
+        if paragraphs.is_empty() || limited && paragraphs.len() > 100 {
             return Err(EditError::InvalidText("supply 1 to 100 paragraphs".into()));
         }
         let mut length = 0;
         for paragraph in paragraphs {
-            if paragraph.runs.len() > 64 {
+            if limited && paragraph.runs.len() > 64 {
                 return Err(EditError::InvalidText(
                     "supply up to 64 runs per paragraph".into(),
                 ));
@@ -465,7 +477,7 @@ impl DeckSession {
                 length += run.text.encode_utf16().count();
             }
         }
-        if length > 16_000 {
+        if limited && length > 16_000 {
             return Err(EditError::InvalidText(
                 "text exceeds the 16000-character limit".into(),
             ));

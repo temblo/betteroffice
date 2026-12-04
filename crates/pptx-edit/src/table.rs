@@ -41,6 +41,8 @@ const STYLE_KEYS: [&str; 6] = [
     "tableBandCol",
 ];
 const BORDER_KEYS: [&str; 4] = ["lnL", "lnT", "lnR", "lnB"];
+/// A border entry that removes the side's border the cell copies from its template.
+const CLEARED_BORDER: &str = "none";
 const MAX_TABLE_CELLS: usize = 100_000;
 const MAX_NEW_TABLE_SIDE: u32 = 75;
 const DEFAULT_ROW_HEIGHT: i64 = 370_840;
@@ -195,8 +197,13 @@ pub(crate) struct LiveCell {
     pub(crate) story: Option<String>,
     pub(crate) fill: Option<ShapeFill>,
     pub(crate) borders: TableCellBorders,
+    /// Sides, as `BORDER_KEYS` orders them, whose border is removed.
+    pub(crate) cleared: [bool; 4],
     pub(crate) merge_rows: Vec<String>,
     pub(crate) merge_columns: Vec<String>,
+    /// The merge copied its cells' text into this cell: the cells it covers draw and save
+    /// empty while it holds, and keep their own text when it does not.
+    pub(crate) moved: bool,
 }
 
 /// A table's rows and columns by stable id, and its cells keyed by row and column id, as the
@@ -217,6 +224,8 @@ pub(crate) struct TableView {
     pub(crate) table: Table,
     pub(crate) story_ids: Vec<String>,
     pub(crate) storage_keys: Vec<String>,
+    /// Cells a merge that copied their text covers, row by row: they read as empty.
+    pub(crate) hidden: Vec<bool>,
     pub(crate) structure: TableStructure,
     /// The cell whose merge covers each position, the position itself when nothing does.
     pub(crate) origins: Grid,
@@ -428,6 +437,7 @@ impl LiveTable {
         let mut write_rows = Vec::with_capacity(self.rows.len());
         let mut story_ids = Vec::new();
         let mut storage_keys = Vec::new();
+        let mut hidden = Vec::new();
         for (r, row) in self.rows.iter().enumerate() {
             let mut cells = Vec::with_capacity(self.columns.len());
             let mut writes = Vec::with_capacity(self.columns.len());
@@ -457,16 +467,20 @@ impl LiveTable {
                     cell.grid_span = grid_span;
                     cell.merged = false;
                 } else {
-                    if !template_merged {
-                        write.h_merge = Some(c > origin.1);
-                        write.v_merge = Some(r > origin.0);
-                        write.grid_span = Some(1);
-                        write.row_span = Some(1);
-                        cell.grid_span = 1;
-                        cell.row_span = 1;
-                    }
+                    write.h_merge = Some(c > origin.1);
+                    write.v_merge = Some(r > origin.0);
+                    write.grid_span = Some(1);
+                    write.row_span = Some(1);
+                    cell.grid_span = 1;
+                    cell.row_span = 1;
                     cell.merged = true;
                 }
+                hidden.push(
+                    origin != (r, c)
+                        && self
+                            .cell(origin.0, origin.1)
+                            .is_some_and(|cell| cell.moved),
+                );
                 if let Some(live) = live {
                     if let Some(fill) = &live.fill {
                         cell.fill = Some(fill.clone());
@@ -494,8 +508,11 @@ impl LiveTable {
                             &mut write.borders.bottom,
                         ),
                     ];
-                    for (value, drawn, written) in sides {
-                        if let Some(value) = value {
+                    for (side, (value, drawn, written)) in sides.into_iter().enumerate() {
+                        if live.cleared[side] {
+                            *drawn = None;
+                            write.clear_borders[side] = true;
+                        } else if let Some(value) = value {
                             *drawn = Some(value.clone());
                             *written = Some(value.clone());
                         }
@@ -542,6 +559,7 @@ impl LiveTable {
             },
             story_ids,
             storage_keys,
+            hidden,
             origins,
         }
     }
@@ -632,9 +650,9 @@ fn read_lines<T: ReadTxn>(shape: &MapRef, txn: &T) -> Option<(Vec<LiveRow>, Vec<
     Some((rows, columns))
 }
 
-fn merge_lines(value: &Out) -> (Vec<String>, Vec<String>) {
+fn merge_lines(value: &Out) -> (Vec<String>, Vec<String>, bool) {
     let Out::Any(Any::Map(map)) = value else {
-        return (Vec::new(), Vec::new());
+        return (Vec::new(), Vec::new(), false);
     };
     let strings = |key: &str| match map.get(key) {
         Some(Any::Array(values)) => values
@@ -646,7 +664,11 @@ fn merge_lines(value: &Out) -> (Vec<String>, Vec<String>) {
             .collect(),
         _ => Vec::new(),
     };
-    (strings("rows"), strings("columns"))
+    (
+        strings("rows"),
+        strings("columns"),
+        matches!(map.get("moved"), Some(Any::Bool(true))),
+    )
 }
 
 pub(crate) fn read_live_table<T: ReadTxn>(shape: &MapRef, txn: &T) -> Option<LiveTable> {
@@ -670,11 +692,16 @@ pub(crate) fn read_live_table<T: ReadTxn>(shape: &MapRef, txn: &T) -> Option<Liv
             match property {
                 STORY => cell.story = json(),
                 FILL => cell.fill = json().and_then(|json| serde_json::from_str(&json).ok()),
-                "lnL" => cell.borders.left = outline(),
-                "lnT" => cell.borders.top = outline(),
-                "lnR" => cell.borders.right = outline(),
-                "lnB" => cell.borders.bottom = outline(),
-                MERGE => (cell.merge_rows, cell.merge_columns) = merge_lines(&value),
+                "lnL" | "lnT" | "lnR" | "lnB" => {
+                    let side = BORDER_KEYS.iter().position(|key| *key == property);
+                    let side = side.unwrap_or_default();
+                    let cleared = json().as_deref() == Some(CLEARED_BORDER);
+                    cell.cleared[side] = cleared;
+                    *border_side(&mut cell.borders, side) = if cleared { None } else { outline() };
+                }
+                MERGE => {
+                    (cell.merge_rows, cell.merge_columns, cell.moved) = merge_lines(&value);
+                }
                 _ => {}
             }
         }
@@ -765,6 +792,17 @@ fn set_cell(
     cells.insert(txn, cell_key(row, column, property), value.into());
 }
 
+/// A cell's border on `side`, as `BORDER_KEYS` orders the sides.
+fn border_side(borders: &mut TableCellBorders, side: usize) -> &mut Option<ShapeOutline> {
+    match side {
+        0 => &mut borders.left,
+        1 => &mut borders.top,
+        2 => &mut borders.right,
+        _ => &mut borders.bottom,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn write_merge(
     cells: &MapRef,
     txn: &mut TransactionMut<'_>,
@@ -772,6 +810,7 @@ fn write_merge(
     column: &str,
     rows: &[String],
     columns: &[String],
+    moved: bool,
 ) {
     let key = cell_key(row, column, MERGE);
     if rows.len() <= 1 && columns.len() <= 1 {
@@ -781,10 +820,14 @@ fn write_merge(
         return;
     }
     let lines = |ids: &[String]| Any::Array(ids.iter().map(|id| Any::from(id.as_str())).collect());
-    let value = Any::Map(std::sync::Arc::new(HashMap::from([
+    let mut entries = HashMap::from([
         ("rows".to_owned(), lines(rows)),
         ("columns".to_owned(), lines(columns)),
-    ])));
+    ]);
+    if moved {
+        entries.insert("moved".to_owned(), Any::Bool(true));
+    }
+    let value = Any::Map(std::sync::Arc::new(entries));
     cells.insert(txn, key, value);
 }
 
@@ -861,18 +904,7 @@ pub(crate) fn write_live_table(shape: &MapRef, txn: &mut TransactionMut<'_>, liv
         {
             set_cell(&cells, txn, row, column, FILL, json);
         }
-        for (key, border) in BORDER_KEYS.iter().zip([
-            &cell.borders.left,
-            &cell.borders.top,
-            &cell.borders.right,
-            &cell.borders.bottom,
-        ]) {
-            if let Some(border) = border
-                && let Ok(json) = serde_json::to_string(border)
-            {
-                set_cell(&cells, txn, row, column, key, json);
-            }
-        }
+        write_borders(&cells, txn, cell, row, column);
         write_merge(
             &cells,
             txn,
@@ -880,6 +912,7 @@ pub(crate) fn write_live_table(shape: &MapRef, txn: &mut TransactionMut<'_>, liv
             column,
             &cell.merge_rows,
             &cell.merge_columns,
+            cell.moved,
         );
     }
     for (key, value) in STYLE_KEYS.iter().zip(live.style) {
@@ -1329,17 +1362,50 @@ fn copy_cell_format(
     {
         set_cell(cells, txn, row, column, FILL, json);
     }
-    for (key, border) in BORDER_KEYS.iter().zip([
-        &donor.borders.left,
-        &donor.borders.top,
-        &donor.borders.right,
-        &donor.borders.bottom,
-    ]) {
-        if let Some(border) = border
+    write_borders(cells, txn, donor, row, column);
+}
+
+/// Writes the borders `cell` sets or removes onto the cell at `row`, `column`.
+fn write_borders(
+    cells: &MapRef,
+    txn: &mut TransactionMut<'_>,
+    cell: &LiveCell,
+    row: &str,
+    column: &str,
+) {
+    for (side, (key, border)) in BORDER_KEYS
+        .iter()
+        .zip([
+            &cell.borders.left,
+            &cell.borders.top,
+            &cell.borders.right,
+            &cell.borders.bottom,
+        ])
+        .enumerate()
+    {
+        if cell.cleared[side] {
+            set_cell(cells, txn, row, column, key, CLEARED_BORDER);
+        } else if let Some(border) = border
             && let Ok(json) = serde_json::to_string(border)
         {
             set_cell(cells, txn, row, column, key, json);
         }
+    }
+}
+
+/// Gives a new cell's side the border an inside edge of its donor has, or none when the donor
+/// has no inside edge across that axis, so an outside border is not copied inside the table.
+fn write_inside_border(
+    cells: &MapRef,
+    txn: &mut TransactionMut<'_>,
+    border: Option<&ShapeOutline>,
+    row: &str,
+    column: &str,
+    side: usize,
+) {
+    match border.and_then(|border| serde_json::to_string(border).ok()) {
+        Some(json) => set_cell(cells, txn, row, column, BORDER_KEYS[side], json),
+        None => set_cell(cells, txn, row, column, BORDER_KEYS[side], CLEARED_BORDER),
     }
 }
 
@@ -1687,8 +1753,22 @@ impl DeckSession {
                         &column.id,
                         std::slice::from_ref(&id),
                         &cell.merge_columns,
+                        false,
                     );
                 }
+            }
+            let drawn = &located.view.table.rows[index].cells[c].borders;
+            let rows = live.rows.len();
+            match position {
+                TableInsertPosition::After if index == 0 => {
+                    let inside = (rows > 1).then_some(drawn.bottom.as_ref()).flatten();
+                    write_inside_border(&cell_maps, txn, inside, &id, &column.id, 1);
+                }
+                TableInsertPosition::Before if index + 1 == rows => {
+                    let inside = (rows > 1).then_some(drawn.top.as_ref()).flatten();
+                    write_inside_border(&cell_maps, txn, inside, &id, &column.id, 3);
+                }
+                _ => {}
             }
         }
         Ok(TableReceipt {
@@ -1777,8 +1857,22 @@ impl DeckSession {
                         &id,
                         &cell.merge_rows,
                         std::slice::from_ref(&id),
+                        false,
                     );
                 }
+            }
+            let drawn = &located.view.table.rows[r].cells[index].borders;
+            let columns = live.columns.len();
+            match position {
+                TableInsertPosition::After if index == 0 => {
+                    let inside = (columns > 1).then_some(drawn.right.as_ref()).flatten();
+                    write_inside_border(&cell_maps, txn, inside, &row.id, &id, 0);
+                }
+                TableInsertPosition::Before if index + 1 == columns => {
+                    let inside = (columns > 1).then_some(drawn.left.as_ref()).flatten();
+                    write_inside_border(&cell_maps, txn, inside, &row.id, &id, 2);
+                }
+                _ => {}
             }
         }
         if width_mode == TableColumnWidth::Copy {
@@ -1958,26 +2052,26 @@ impl DeckSession {
         range: TableCellRange,
         color: Option<&str>,
     ) -> EditResult<TableReceipt> {
-        let fill = crate::deck::shape_fill(color)?;
-        let json =
-            serde_json::to_string(&fill).map_err(|error| EditError::Json(error.to_string()))?;
-        let mut txn = self.transact_for(context);
-        let located = locate(&txn, slide_id, shape_id)?;
-        let (r0, c0, r1, c1) = located.expand(range)?;
-        let cells = located.cells_map(&mut txn);
-        for r in r0..=r1 {
-            for c in c0..=c1 {
-                set_cell(
-                    &cells,
-                    &mut txn,
-                    &located.live.rows[r].id,
-                    &located.live.columns[c].id,
-                    FILL,
-                    json.as_str(),
-                );
+        let json = fill_json(color)?;
+        self.with_undo_capture(|| {
+            let mut txn = self.transact_for(context);
+            let located = locate(&txn, slide_id, shape_id)?;
+            let (r0, c0, r1, c1) = located.expand(range)?;
+            let cells = located.cells_map(&mut txn);
+            for r in r0..=r1 {
+                for c in c0..=c1 {
+                    set_cell(
+                        &cells,
+                        &mut txn,
+                        &located.live.rows[r].id,
+                        &located.live.columns[c].id,
+                        FILL,
+                        json.as_str(),
+                    );
+                }
             }
-        }
-        Ok(located.receipt(slide_id, shape_id))
+            Ok(located.receipt(slide_id, shape_id))
+        })
     }
 
     pub fn set_table_cell_borders(
@@ -1988,107 +2082,32 @@ impl DeckSession {
         range: TableCellRange,
         draft: &TableBorderDraft,
     ) -> EditResult<TableReceipt> {
-        let outline = if draft.edges == TableBorderEdges::None {
-            ShapeOutline::default()
-        } else {
-            if let Some(width) = draft.width_pt
-                && (!width.is_finite() || !(0.0..=1_000.0).contains(&width))
-            {
-                return Err(invalid(format!(
-                    "border width {width}pt is outside the safe range"
-                )));
+        let json = serde_json::to_string(&border_outline(draft)?)
+            .map_err(|error| EditError::Json(error.to_string()))?;
+        self.with_undo_capture(|| {
+            let mut txn = self.transact_for(context);
+            let located = locate(&txn, slide_id, shape_id)?;
+            let (r0, c0, r1, c1) = located.expand(range)?;
+            let sides = border_sides(&located, (r0, c0, r1, c1), draft.edges);
+            let cells = located.cells_map(&mut txn);
+            for (r, c, side) in sides {
+                let (or, oc) = located.view.origins[r][c];
+                set_cell(
+                    &cells,
+                    &mut txn,
+                    &located.live.rows[or].id,
+                    &located.live.columns[oc].id,
+                    BORDER_KEYS[side],
+                    json.as_str(),
+                );
             }
-            ShapeOutline {
-                width: Some(draft.width_pt.unwrap_or(1.0) * EMU_PER_POINT),
-                color: Some(crate::deck::color_value(
-                    draft.color.as_deref().unwrap_or("#000000"),
-                )?),
-                ..ShapeOutline::default()
-            }
-        };
-        let json =
-            serde_json::to_string(&outline).map_err(|error| EditError::Json(error.to_string()))?;
-        let mut txn = self.transact_for(context);
-        let located = locate(&txn, slide_id, shape_id)?;
-        let (r0, c0, r1, c1) = located.expand(range)?;
-        let rows = located.view.rows();
-        let columns = located.view.columns();
-        let mut sides: Vec<(usize, usize, usize)> = Vec::new();
-        let edges = draft.edges;
-        let wants = |outer: bool, horizontal: bool, side: usize| -> bool {
-            match edges {
-                TableBorderEdges::All | TableBorderEdges::None => true,
-                TableBorderEdges::Outside => outer,
-                TableBorderEdges::Inside => !outer,
-                TableBorderEdges::InsideHorizontal => !outer && horizontal,
-                TableBorderEdges::InsideVertical => !outer && !horizontal,
-                TableBorderEdges::Left => outer && side == 0,
-                TableBorderEdges::Top => outer && side == 1,
-                TableBorderEdges::Right => outer && side == 2,
-                TableBorderEdges::Bottom => outer && side == 3,
-            }
-        };
-        for r in r0..=r1 {
-            for c in c0..=c1 {
-                if located.view.origins[r][c] != (r, c) {
-                    continue;
-                }
-                let (row_span, column_span) = located.view.spans(r, c);
-                let last_row = r + row_span - 1;
-                let last_column = c + column_span - 1;
-                for (side, outer, horizontal) in [
-                    (0, c == c0, false),
-                    (1, r == r0, true),
-                    (2, last_column == c1, false),
-                    (3, last_row == r1, true),
-                ] {
-                    if !wants(outer, horizontal, side) {
-                        continue;
-                    }
-                    sides.push((r, c, side));
-                    if outer {
-                        match side {
-                            0 if c > 0 => {
-                                for rr in r..=last_row {
-                                    sides.push((rr, c - 1, 2));
-                                }
-                            }
-                            1 if r > 0 => {
-                                for cc in c..=last_column {
-                                    sides.push((r - 1, cc, 3));
-                                }
-                            }
-                            2 if last_column + 1 < columns => {
-                                for rr in r..=last_row {
-                                    sides.push((rr, last_column + 1, 0));
-                                }
-                            }
-                            3 if last_row + 1 < rows => {
-                                for cc in c..=last_column {
-                                    sides.push((last_row + 1, cc, 1));
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-            }
-        }
-        let cells = located.cells_map(&mut txn);
-        for (r, c, side) in sides {
-            let (or, oc) = located.view.origins[r][c];
-            set_cell(
-                &cells,
-                &mut txn,
-                &located.live.rows[or].id,
-                &located.live.columns[oc].id,
-                BORDER_KEYS[side],
-                json.as_str(),
-            );
-        }
-        Ok(located.receipt(slide_id, shape_id))
+            Ok(located.receipt(slide_id, shape_id))
+        })
     }
 
+    /// Merges `range`, grown to whole merges, copying the text of the cells it covers after the
+    /// first cell's. Covered cells keep their own text, hidden while the merge holds, so a merge
+    /// that a concurrent edit undoes leaves every cell's text where it was.
     pub fn merge_table_cells(
         &self,
         context: &EditCtx,
@@ -2100,10 +2119,7 @@ impl DeckSession {
             let txn = self.doc.transact();
             locate(&txn, slide_id, shape_id)?
         };
-        let (r0, c0, r1, c1) = located.expand(range)?;
-        if (r0, c0) == (r1, c1) {
-            return Err(invalid("select more than one cell to merge"));
-        }
+        let (r0, c0, r1, c1) = merge_bounds(&located, range)?;
         let live = &located.live;
         let columns = located.view.columns();
         let origin_id = located.view.story_ids[r0 * columns + c0].clone();
@@ -2111,26 +2127,16 @@ impl DeckSession {
             let mut moved = Vec::new();
             for r in r0..=r1 {
                 for c in c0..=c1 {
-                    if (r, c) == (r0, c0) {
+                    let index = r * columns + c;
+                    if (r, c) == (r0, c0) || located.view.hidden[index] {
                         continue;
                     }
-                    let id = &located.view.story_ids[r * columns + c];
-                    let Ok(story) = self.story(id) else {
+                    let Ok(story) = self.story(&located.view.story_ids[index]) else {
                         continue;
                     };
-                    if story.plain_text().is_empty() {
-                        continue;
+                    if !story.plain_text().is_empty() {
+                        moved.extend(story.paragraphs.iter().map(paragraph_draft));
                     }
-                    moved.extend(story.paragraphs.iter().map(paragraph_draft));
-                    self.set_story_paragraphs(
-                        context,
-                        id,
-                        &[crate::TextParagraphDraft {
-                            alignment: None,
-                            bullet: None,
-                            runs: Vec::new(),
-                        }],
-                    )?;
                 }
             }
             if !moved.is_empty() {
@@ -2142,8 +2148,7 @@ impl DeckSession {
                     origin.paragraphs.iter().map(paragraph_draft).collect()
                 };
                 paragraphs.extend(moved);
-                paragraphs.truncate(100);
-                self.set_story_paragraphs(context, &origin_id, &paragraphs)?;
+                self.write_story_paragraphs(context, &origin_id, &paragraphs, false)?;
             }
             let mut txn = self.transact_for(context);
             let cells = located.cells_map(&mut txn);
@@ -2157,6 +2162,7 @@ impl DeckSession {
                             &live.columns[c].id,
                             &[],
                             &[],
+                            false,
                         );
                     }
                 }
@@ -2176,12 +2182,15 @@ impl DeckSession {
                 &live.columns[c0].id,
                 &rows,
                 &merged,
+                true,
             );
             Ok(())
         })?;
         Ok(located.receipt(slide_id, shape_id))
     }
 
+    /// Splits the merge covering `row`, `column`; the cells it covered come back empty, their
+    /// text staying in the first cell.
     pub fn split_table_cell(
         &self,
         context: &EditCtx,
@@ -2190,26 +2199,51 @@ impl DeckSession {
         row: u32,
         column: u32,
     ) -> EditResult<TableReceipt> {
-        let mut txn = self.transact_for(context);
-        let located = locate(&txn, slide_id, shape_id)?;
-        let (row, column) = (row as usize, column as usize);
-        if row >= located.view.rows() || column >= located.view.columns() {
-            return Err(invalid("cell is outside the table"));
-        }
-        let (or, oc) = located.view.origins[row][column];
-        if located.view.spans(or, oc) == (1, 1) {
-            return Err(invalid("the cell is not merged"));
-        }
-        let cells = located.cells_map(&mut txn);
-        write_merge(
-            &cells,
-            &mut txn,
-            &located.live.rows[or].id,
-            &located.live.columns[oc].id,
-            &[],
-            &[],
-        );
-        Ok(located.receipt(slide_id, shape_id))
+        let located = {
+            let txn = self.doc.transact();
+            locate(&txn, slide_id, shape_id)?
+        };
+        let (or, oc) = split_origin(&located, row, column)?;
+        let (row_span, column_span) = located.view.spans(or, oc);
+        let columns = located.view.columns();
+        self.with_undo_capture(|| {
+            for r in or..or + row_span {
+                for c in oc..oc + column_span {
+                    let index = r * columns + c;
+                    if !located.view.hidden[index] {
+                        continue;
+                    }
+                    let id = &located.view.story_ids[index];
+                    if self
+                        .story(id)
+                        .is_ok_and(|story| !story.plain_text().is_empty())
+                    {
+                        self.write_story_paragraphs(
+                            context,
+                            id,
+                            &[crate::TextParagraphDraft {
+                                alignment: None,
+                                bullet: None,
+                                runs: Vec::new(),
+                            }],
+                            false,
+                        )?;
+                    }
+                }
+            }
+            let mut txn = self.transact_for(context);
+            let cells = located.cells_map(&mut txn);
+            write_merge(
+                &cells,
+                &mut txn,
+                &located.live.rows[or].id,
+                &located.live.columns[oc].id,
+                &[],
+                &[],
+                false,
+            );
+            Ok(located.receipt(slide_id, shape_id))
+        })
     }
 
     pub fn distribute_table(
@@ -2220,56 +2254,52 @@ impl DeckSession {
         axis: TableAxis,
         range: Option<TableCellRange>,
     ) -> EditResult<TableReceipt> {
-        let mut txn = self.transact_for(context);
-        let located = locate(&txn, slide_id, shape_id)?;
-        let (r0, c0, r1, c1) = match range {
-            Some(range) => located.expand(range)?,
-            None => (0, 0, located.view.rows() - 1, located.view.columns() - 1),
-        };
-        let (key, list, ids, values): (&str, &str, Vec<&str>, Vec<i64>) = match axis {
-            TableAxis::Rows => (
-                "height",
-                ROWS,
-                located.live.rows[r0..=r1]
-                    .iter()
-                    .map(|row| row.id.as_str())
-                    .collect(),
-                located.live.rows[r0..=r1]
-                    .iter()
-                    .map(|row| row.height)
-                    .collect(),
-            ),
-            TableAxis::Columns => (
-                "width",
-                COLUMNS,
-                located.live.columns[c0..=c1]
-                    .iter()
-                    .map(|column| column.id.as_str())
-                    .collect(),
-                located.live.columns[c0..=c1]
-                    .iter()
-                    .map(|column| column.width)
-                    .collect(),
-            ),
-        };
-        if ids.len() < 2 {
-            return Err(invalid("select at least two rows or columns to distribute"));
-        }
-        let total = checked_sum(values.into_iter())?;
-        let share = total / ids.len() as i64;
-        let maps = child_map(&located.shape, &txn, list)
-            .ok_or_else(|| invalid("table lines are missing"))?;
-        for (index, id) in ids.iter().enumerate() {
-            let value = if index + 1 == ids.len() {
-                total - share * (ids.len() as i64 - 1)
-            } else {
-                share
+        self.with_undo_capture(|| {
+            let mut txn = self.transact_for(context);
+            let located = locate(&txn, slide_id, shape_id)?;
+            let (first, last) = distributed_lines(&located, axis, range)?;
+            let (key, list, ids, values): (&str, &str, Vec<&str>, Vec<i64>) = match axis {
+                TableAxis::Rows => (
+                    "height",
+                    ROWS,
+                    located.live.rows[first..=last]
+                        .iter()
+                        .map(|row| row.id.as_str())
+                        .collect(),
+                    located.live.rows[first..=last]
+                        .iter()
+                        .map(|row| row.height)
+                        .collect(),
+                ),
+                TableAxis::Columns => (
+                    "width",
+                    COLUMNS,
+                    located.live.columns[first..=last]
+                        .iter()
+                        .map(|column| column.id.as_str())
+                        .collect(),
+                    located.live.columns[first..=last]
+                        .iter()
+                        .map(|column| column.width)
+                        .collect(),
+                ),
             };
-            if let Some(map) = child_map(&maps, &txn, id) {
-                map.insert(&mut txn, key, value as f64);
+            let total = checked_sum(values.into_iter())?;
+            let share = total / ids.len() as i64;
+            let maps = child_map(&located.shape, &txn, list)
+                .ok_or_else(|| invalid("table lines are missing"))?;
+            for (index, id) in ids.iter().enumerate() {
+                let value = if index + 1 == ids.len() {
+                    total - share * (ids.len() as i64 - 1)
+                } else {
+                    share
+                };
+                if let Some(map) = child_map(&maps, &txn, id) {
+                    map.insert(&mut txn, key, value as f64);
+                }
             }
-        }
-        Ok(located.receipt(slide_id, shape_id))
+            Ok(located.receipt(slide_id, shape_id))
+        })
     }
 
     pub fn set_table_style_options(
@@ -2279,17 +2309,50 @@ impl DeckSession {
         shape_id: &str,
         options: &TableStyleOptions,
     ) -> EditResult<TableReceipt> {
-        if options.values().iter().all(Option::is_none) {
-            return Err(invalid("name at least one table style option"));
-        }
-        let mut txn = self.transact_for(context);
-        let located = locate(&txn, slide_id, shape_id)?;
-        for (key, value) in STYLE_KEYS.iter().zip(options.values()) {
-            if let Some(value) = value {
-                located.shape.insert(&mut txn, *key, value);
+        check_style_options(options)?;
+        self.with_undo_capture(|| {
+            let mut txn = self.transact_for(context);
+            let located = locate(&txn, slide_id, shape_id)?;
+            for (key, value) in STYLE_KEYS.iter().zip(options.values()) {
+                if let Some(value) = value {
+                    located.shape.insert(&mut txn, *key, value);
+                }
             }
+            Ok(located.receipt(slide_id, shape_id))
+        })
+    }
+
+    /// Checks a cell step against the table as it stands, as the operation will, without
+    /// writing anything.
+    pub(crate) fn check_table_cells(
+        &self,
+        slide_id: &str,
+        shape_id: &str,
+        check: TableCheck<'_>,
+    ) -> EditResult<()> {
+        let txn = self.doc.transact();
+        let located = locate(&txn, slide_id, shape_id)?;
+        match check {
+            TableCheck::Fill(range, color) => {
+                fill_json(color)?;
+                located.expand(range)?;
+            }
+            TableCheck::Borders(range, draft) => {
+                border_outline(draft)?;
+                located.expand(range)?;
+            }
+            TableCheck::Merge(range) => {
+                merge_bounds(&located, range)?;
+            }
+            TableCheck::Split(row, column) => {
+                split_origin(&located, row, column)?;
+            }
+            TableCheck::Distribute(axis, range) => {
+                distributed_lines(&located, axis, range)?;
+            }
+            TableCheck::Style(options) => check_style_options(options)?,
         }
-        Ok(located.receipt(slide_id, shape_id))
+        Ok(())
     }
 
     /// Writes the empty story of a live cell no edit has written yet, so text can go in it.
@@ -2318,6 +2381,164 @@ impl DeckSession {
         );
         Ok(())
     }
+}
+
+/// A cell step [`DeckSession::check_table_cells`] checks.
+pub(crate) enum TableCheck<'a> {
+    Fill(TableCellRange, Option<&'a str>),
+    Borders(TableCellRange, &'a TableBorderDraft),
+    Merge(TableCellRange),
+    Split(u32, u32),
+    Distribute(TableAxis, Option<TableCellRange>),
+    Style(&'a TableStyleOptions),
+}
+
+fn fill_json(color: Option<&str>) -> EditResult<String> {
+    let fill = crate::deck::shape_fill(color)?;
+    serde_json::to_string(&fill).map_err(|error| EditError::Json(error.to_string()))
+}
+
+fn border_outline(draft: &TableBorderDraft) -> EditResult<ShapeOutline> {
+    if draft.edges == TableBorderEdges::None {
+        return Ok(ShapeOutline::default());
+    }
+    if let Some(width) = draft.width_pt
+        && (!width.is_finite() || !(0.0..=1_000.0).contains(&width))
+    {
+        return Err(invalid(format!(
+            "border width {width}pt is outside the safe range"
+        )));
+    }
+    Ok(ShapeOutline {
+        width: Some(draft.width_pt.unwrap_or(1.0) * EMU_PER_POINT),
+        color: Some(crate::deck::color_value(
+            draft.color.as_deref().unwrap_or("#000000"),
+        )?),
+        ..ShapeOutline::default()
+    })
+}
+
+/// The cell sides a border edit on `bounds` writes: each cell's own side, and the facing side
+/// of the cell beyond an outer edge.
+fn border_sides(
+    located: &Located,
+    (r0, c0, r1, c1): (usize, usize, usize, usize),
+    edges: TableBorderEdges,
+) -> Vec<(usize, usize, usize)> {
+    let rows = located.view.rows();
+    let columns = located.view.columns();
+    let mut sides: Vec<(usize, usize, usize)> = Vec::new();
+    let wants = |outer: bool, horizontal: bool, side: usize| -> bool {
+        match edges {
+            TableBorderEdges::All | TableBorderEdges::None => true,
+            TableBorderEdges::Outside => outer,
+            TableBorderEdges::Inside => !outer,
+            TableBorderEdges::InsideHorizontal => !outer && horizontal,
+            TableBorderEdges::InsideVertical => !outer && !horizontal,
+            TableBorderEdges::Left => outer && side == 0,
+            TableBorderEdges::Top => outer && side == 1,
+            TableBorderEdges::Right => outer && side == 2,
+            TableBorderEdges::Bottom => outer && side == 3,
+        }
+    };
+    for r in r0..=r1 {
+        for c in c0..=c1 {
+            if located.view.origins[r][c] != (r, c) {
+                continue;
+            }
+            let (row_span, column_span) = located.view.spans(r, c);
+            let last_row = r + row_span - 1;
+            let last_column = c + column_span - 1;
+            for (side, outer, horizontal) in [
+                (0, c == c0, false),
+                (1, r == r0, true),
+                (2, last_column == c1, false),
+                (3, last_row == r1, true),
+            ] {
+                if !wants(outer, horizontal, side) {
+                    continue;
+                }
+                sides.push((r, c, side));
+                if outer {
+                    match side {
+                        0 if c > 0 => {
+                            for rr in r..=last_row {
+                                sides.push((rr, c - 1, 2));
+                            }
+                        }
+                        1 if r > 0 => {
+                            for cc in c..=last_column {
+                                sides.push((r - 1, cc, 3));
+                            }
+                        }
+                        2 if last_column + 1 < columns => {
+                            for rr in r..=last_row {
+                                sides.push((rr, last_column + 1, 0));
+                            }
+                        }
+                        3 if last_row + 1 < rows => {
+                            for cc in c..=last_column {
+                                sides.push((last_row + 1, cc, 1));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    sides
+}
+
+fn merge_bounds(
+    located: &Located,
+    range: TableCellRange,
+) -> EditResult<(usize, usize, usize, usize)> {
+    let bounds = located.expand(range)?;
+    if (bounds.0, bounds.1) == (bounds.2, bounds.3) {
+        return Err(invalid("select more than one cell to merge"));
+    }
+    Ok(bounds)
+}
+
+/// The first cell of the merge that covers `row`, `column`.
+fn split_origin(located: &Located, row: u32, column: u32) -> EditResult<(usize, usize)> {
+    let (row, column) = (row as usize, column as usize);
+    if row >= located.view.rows() || column >= located.view.columns() {
+        return Err(invalid("cell is outside the table"));
+    }
+    let (or, oc) = located.view.origins[row][column];
+    if located.view.spans(or, oc) == (1, 1) {
+        return Err(invalid("the cell is not merged"));
+    }
+    Ok((or, oc))
+}
+
+/// The first and last row or column a distribution evens out.
+fn distributed_lines(
+    located: &Located,
+    axis: TableAxis,
+    range: Option<TableCellRange>,
+) -> EditResult<(usize, usize)> {
+    let (r0, c0, r1, c1) = match range {
+        Some(range) => located.expand(range)?,
+        None => (0, 0, located.view.rows() - 1, located.view.columns() - 1),
+    };
+    let lines = match axis {
+        TableAxis::Rows => (r0, r1),
+        TableAxis::Columns => (c0, c1),
+    };
+    if lines.0 == lines.1 {
+        return Err(invalid("select at least two rows or columns to distribute"));
+    }
+    Ok(lines)
+}
+
+fn check_style_options(options: &TableStyleOptions) -> EditResult<()> {
+    if options.values().iter().all(Option::is_none) {
+        return Err(invalid("name at least one table style option"));
+    }
+    Ok(())
 }
 
 fn paragraph_draft(paragraph: &crate::ParagraphSnapshot) -> crate::TextParagraphDraft {
@@ -2378,20 +2599,31 @@ fn delete_line(
     } else {
         live.rows.len()
     };
+    let width = live.columns.len();
     for other in 0..others {
         let (r, c) = if row_axis {
             (index, other)
         } else {
             (other, index)
         };
-        let key = located.view.storage_keys[r * live.columns.len() + c].clone();
-        if stories.get(txn, &key).is_some() {
+        let key = located.view.storage_keys[r * width + c].clone();
+        let origin = located.view.origins[r][c] == (r, c);
+        let (row_span, column_span) = if origin {
+            located.view.spans(r, c)
+        } else {
+            (1, 1)
+        };
+        let continues = if row_axis {
+            row_span > 1
+        } else {
+            column_span > 1
+        };
+        if !continues && stories.get(txn, &key).is_some() {
             stories.remove(txn, &key);
         }
-        if located.view.origins[r][c] != (r, c) {
+        if !origin {
             continue;
         }
-        let (row_span, column_span) = located.view.spans(r, c);
         let rows: Vec<String> = live.rows[r..r + row_span]
             .iter()
             .map(|row| row.id.clone())
@@ -2402,11 +2634,19 @@ fn delete_line(
             .map(|column| column.id.clone())
             .filter(|column| row_axis || *column != id)
             .collect();
-        if (rows.len() > 1 || columns.len() > 1)
-            && let (Some(next_row), Some(next_column)) = (rows.first(), columns.first())
-        {
-            write_merge(&cells, txn, next_row, next_column, &rows, &columns);
+        let (Some(next_row), Some(next_column)) = (rows.first(), columns.first()) else {
+            continue;
+        };
+        if continues {
+            let (next_r, next_c) = if row_axis { (r + 1, c) } else { (r, c + 1) };
+            let replaced = &located.view.storage_keys[next_r * width + next_c];
+            if *replaced != key && stories.get(txn, replaced).is_some() {
+                stories.remove(txn, replaced);
+            }
+            set_cell(&cells, txn, next_row, next_column, STORY, key.as_str());
         }
+        let moved = live.cell(r, c).is_some_and(|cell| cell.moved);
+        write_merge(&cells, txn, next_row, next_column, &rows, &columns, moved);
     }
     Ok(TableReceipt {
         row_count: live.rows.len() - usize::from(row_axis),

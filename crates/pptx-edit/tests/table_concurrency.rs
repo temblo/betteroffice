@@ -248,3 +248,116 @@ fn a_row_inserted_while_its_template_column_is_deleted_ends_the_same_everywhere(
     assert_eq!(cells[1], ["B", "C"]);
     assert_converged(&left, &right, &bytes, 9_453);
 }
+
+/// The text of every cell a merge does not cover, row by row.
+fn shown_texts(deck: &DeckSession) -> Vec<Vec<String>> {
+    let drawn = table(deck);
+    texts(deck)
+        .into_iter()
+        .zip(&drawn.rows)
+        .map(|(cells, row)| {
+            cells
+                .into_iter()
+                .zip(&row.cells)
+                .filter(|(_, cell)| !cell.merged)
+                .map(|(text, _)| text)
+                .collect()
+        })
+        .collect()
+}
+
+fn shown(deck: &DeckSession) -> String {
+    shown_texts(deck)
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn merging_while_a_peer_deletes_the_first_row_keeps_the_other_rows_text() {
+    for row_axis in [true, false] {
+        let (left, right, bytes) = pair(9_470);
+        let (slide, shape) = target(&left);
+        let context = EditCtx::local("test");
+        left.merge_table_cells(&context, &slide, &shape, range(0, 0, 1, 1))
+            .unwrap();
+        if row_axis {
+            right.delete_table_row(&context, &slide, &shape, 0).unwrap();
+        } else {
+            right
+                .delete_table_column(&context, &slide, &shape, 0)
+                .unwrap();
+        }
+        sync(&left, &right);
+        assert_converged(&left, &right, &bytes, 9_472);
+        let text = shown(&left);
+        let kept: &[&str] = if row_axis {
+            &["R1C0", "R1C1", "R1C2", "R2C0"]
+        } else {
+            &["R0C1", "R1C1", "R0C2", "R2C1"]
+        };
+        for cell in kept {
+            assert!(text.contains(cell), "{cell} is shown: {text:?}");
+        }
+    }
+}
+
+#[test]
+fn overlapping_merges_at_once_leave_every_text_in_a_shown_cell() {
+    let (left, right, bytes) = pair(9_474);
+    let (slide, shape) = target(&left);
+    let context = EditCtx::local("test");
+    left.merge_table_cells(&context, &slide, &shape, range(0, 0, 0, 1))
+        .unwrap();
+    right
+        .merge_table_cells(&context, &slide, &shape, range(0, 1, 0, 2))
+        .unwrap();
+    sync(&left, &right);
+    assert_converged(&left, &right, &bytes, 9_476);
+    let text = shown(&left);
+    for cell in ["R0C0", "R0C1", "R0C2", "R1C1", "R2C2"] {
+        assert!(text.contains(cell), "{cell} is shown: {text:?}");
+    }
+    let covered: Vec<String> = texts(&left)
+        .into_iter()
+        .flatten()
+        .zip(table(&left).rows.iter().flat_map(|row| row.cells.clone()))
+        .filter(|(_, cell)| cell.merged)
+        .map(|(text, _)| text)
+        .collect();
+    assert!(
+        covered.iter().all(String::is_empty),
+        "covered cells read empty: {covered:?}"
+    );
+}
+
+#[test]
+fn deleting_a_merges_first_row_keeps_its_text_in_the_rest_of_it() {
+    let (deck, _, _) = pair(9_478);
+    let (slide, shape) = target(&deck);
+    let context = EditCtx::local("test");
+    deck.merge_table_cells(&context, &slide, &shape, range(0, 0, 1, 1))
+        .unwrap();
+    deck.insert_text(
+        &context,
+        &cell_story(&deck, 0, 0),
+        0,
+        "Typed ",
+        &TextStyle::default(),
+    )
+    .unwrap();
+    deck.delete_table_row(&context, &slide, &shape, 0).unwrap();
+    let cells = shown_texts(&deck);
+    assert_eq!(cells[0][0], "Typed R0C0\nR0C1\nR1C0\nR1C1");
+    assert_eq!(cells[0][1], "R1C2");
+    let saved = deck.save().unwrap();
+    let reopened = DeckSession::open(&saved, 9_479).unwrap();
+    assert_eq!(shown_texts(&reopened), cells);
+    deck.split_table_cell(&context, &slide, &shape, 0, 0)
+        .unwrap();
+    assert_eq!(
+        texts(&deck)[0][..2],
+        ["Typed R0C0\nR0C1\nR1C0\nR1C1".to_owned(), String::new()]
+    );
+}

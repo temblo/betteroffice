@@ -218,6 +218,13 @@ pub struct TableCellWrite {
     pub fill: Option<ShapeFill>,
     #[serde(default, skip_serializing_if = "crate::TableCellBorders::is_empty")]
     pub borders: crate::TableCellBorders,
+    /// Sides whose border element is removed: left, top, right and bottom.
+    #[serde(default, skip_serializing_if = "no_cleared_borders")]
+    pub clear_borders: [bool; 4],
+}
+
+fn no_cleared_borders(sides: &[bool; 4]) -> bool {
+    !sides.contains(&true)
 }
 
 /// A new `a:tbl`: its structure, `a:tblPr`, and each cell's paragraphs in row-major order.
@@ -3631,6 +3638,15 @@ fn apply_cell_write(
         ("lnT", &write.borders.top),
         ("lnB", &write.borders.bottom),
     ];
+    if let Some(properties) = cell.child_mut("tcPr") {
+        for (name, cleared) in ["lnL", "lnT", "lnR", "lnB"].iter().zip(write.clear_borders) {
+            if cleared {
+                properties.children.retain(
+                    |child| !matches!(child, XmlNode::Element(child) if child.local_name() == *name),
+                );
+            }
+        }
+    }
     if write.fill.is_none() && borders.iter().all(|(_, border)| border.is_none()) {
         return Ok(());
     }

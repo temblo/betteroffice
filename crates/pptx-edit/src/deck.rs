@@ -3161,6 +3161,12 @@ pub(crate) fn snapshot_shape<T: ReadTxn>(
     let shape = shape_ref(txn, shape_id)?;
     let view = crate::table::live_view(&shape, txn, shape_id)?;
     for (index, story_id) in story_ids.into_iter().enumerate() {
+        if view.as_ref().is_some_and(|view| view.hidden[index]) {
+            snapshot
+                .text_stories
+                .push(crate::table::empty_story(&story_id));
+            continue;
+        }
         let key = match &view {
             Some(view) => view.storage_keys[index].clone(),
             None => crate::table::storage_key(txn, &story_id)?,

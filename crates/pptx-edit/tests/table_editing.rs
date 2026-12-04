@@ -495,3 +495,256 @@ fn table_steps_apply_as_one_batch_with_an_undo_each() {
         assert_eq!(outcome["ok"], false, "{steps}");
     }
 }
+
+/// The opening `a:tc` tag of every cell, row by row.
+fn cell_tags(xml: &str) -> Vec<Vec<String>> {
+    xml.split("<a:tr ")
+        .skip(1)
+        .map(|row| {
+            row.split("<a:tc")
+                .skip(1)
+                .filter(|cell| cell.starts_with('>') || cell.starts_with(' '))
+                .map(|cell| format!("<a:tc{}", &cell[..=cell.find('>').unwrap()]))
+                .collect()
+        })
+        .collect()
+}
+
+/// The test deck with its second row's first two cells merged by the file.
+fn merged_row_deck() -> Vec<u8> {
+    let bytes = deck();
+    let mut parts = ooxml_opc::unzip_parts(&bytes).unwrap();
+    let (_, slide) = parts
+        .iter_mut()
+        .find(|(name, _)| name == table_deck::SLIDE)
+        .unwrap();
+    let mut xml = String::from_utf8(slide.clone()).unwrap();
+    for (cell, tag) in [("R1C0", r#"<a:tc gridSpan="2">"#), ("R1C1", r#"<a:tc hMerge="1">"#)] {
+        let at = xml.find(&format!("<a:t>{cell}</a:t>")).unwrap();
+        let open = xml[..at].rfind("<a:tc>").unwrap();
+        xml.replace_range(open..open + "<a:tc>".len(), tag);
+    }
+    *slide = xml.into_bytes();
+    ooxml_opc::rezip_parts(&parts).unwrap()
+}
+
+#[test]
+fn merging_over_a_merge_from_the_file_saves_both_flags_on_every_covered_cell() {
+    let session = DeckSession::open(&merged_row_deck(), 9_390).unwrap();
+    let (slide, shape_id) = target(&session);
+    session
+        .merge_table_cells(&EditCtx::local("test"), &slide, &shape_id, range(0, 0, 1, 1))
+        .unwrap();
+    let saved = session.save().unwrap();
+    let tags = cell_tags(&slide_xml(&saved));
+    assert!(
+        tags[0][0].contains(r#"gridSpan="2""#) && tags[0][0].contains(r#"rowSpan="2""#),
+        "{tags:?}"
+    );
+    assert!(tags[0][1].contains(r#"hMerge="1""#), "{tags:?}");
+    assert!(tags[1][0].contains(r#"vMerge="1""#), "{tags:?}");
+    assert!(!tags[1][0].contains("gridSpan"), "{tags:?}");
+    assert!(
+        tags[1][1].contains(r#"hMerge="1""#) && tags[1][1].contains(r#"vMerge="1""#),
+        "{tags:?}"
+    );
+    let read = table(&DeckSession::open(&saved, 9_391).unwrap());
+    let first = &read.rows[0].cells[0];
+    assert_eq!((first.row_span, first.grid_span), (2, 2));
+    assert!(read.rows[1].cells[1].merged && !read.rows[1].cells[2].merged);
+}
+
+#[test]
+fn each_table_command_is_one_undo_step() {
+    let session = DeckSession::open(&deck(), 9_392).unwrap();
+    let (slide, shape_id) = target(&session);
+    let context = EditCtx::local("test");
+    session
+        .merge_table_cells(&context, &slide, &shape_id, range(0, 0, 0, 1))
+        .unwrap();
+    let commands: Vec<Box<dyn Fn()>> = vec![
+        Box::new(|| {
+            session
+                .set_table_cell_fill(&context, &slide, &shape_id, range(1, 1, 1, 1), Some("#FF0000"))
+                .unwrap();
+        }),
+        Box::new(|| {
+            session
+                .set_table_cell_borders(
+                    &context,
+                    &slide,
+                    &shape_id,
+                    range(1, 1, 2, 2),
+                    &TableBorderDraft {
+                        edges: TableBorderEdges::All,
+                        color: Some("#00FF00".into()),
+                        width_pt: Some(2.0),
+                    },
+                )
+                .unwrap();
+        }),
+        Box::new(|| {
+            session
+                .distribute_table(&context, &slide, &shape_id, TableAxis::Columns, None)
+                .unwrap();
+        }),
+        Box::new(|| {
+            session
+                .set_table_style_options(
+                    &context,
+                    &slide,
+                    &shape_id,
+                    &TableStyleOptions {
+                        band_col: Some(true),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+        }),
+        Box::new(|| {
+            session
+                .set_shape_alt_text(
+                    &context,
+                    &slide,
+                    &shape_id,
+                    &pptx_edit::AltTextDraft {
+                        title: Some("Totals".into()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+        }),
+        Box::new(|| {
+            session
+                .split_table_cell(&context, &slide, &shape_id, 0, 0)
+                .unwrap();
+        }),
+    ];
+    let mut states = vec![session.snapshot().unwrap()];
+    for command in &commands {
+        command();
+        states.push(session.snapshot().unwrap());
+    }
+    for (index, expected) in states.iter().rev().skip(1).enumerate() {
+        assert!(session.undo(), "undo {index}");
+        assert_eq!(&session.snapshot().unwrap(), expected, "undo {index}");
+    }
+}
+
+#[test]
+fn merging_keeps_every_paragraph_of_every_cell() {
+    let session = DeckSession::open(&deck(), 9_393).unwrap();
+    let (slide, shape_id) = target(&session);
+    let context = EditCtx::local("test");
+    let paragraphs = |prefix: &str| -> Vec<pptx_edit::TextParagraphDraft> {
+        (0..60)
+            .map(|index| pptx_edit::TextParagraphDraft {
+                alignment: None,
+                bullet: None,
+                runs: vec![pptx_edit::TextRunDraft {
+                    text: format!("{prefix}{index}"),
+                    style: Default::default(),
+                }],
+            })
+            .collect()
+    };
+    for (column, prefix) in [(0, "a"), (1, "b")] {
+        session
+            .set_story_paragraphs(
+                &context,
+                &table_deck::cell_story(&session, 0, column),
+                &paragraphs(prefix),
+            )
+            .unwrap();
+    }
+    session
+        .merge_table_cells(&context, &slide, &shape_id, range(0, 0, 0, 1))
+        .unwrap();
+    let merged = texts(&session)[0][0].clone();
+    assert_eq!(merged.split('\n').count(), 120);
+    assert!(merged.ends_with("b59"), "{merged}");
+}
+
+#[test]
+fn table_steps_are_checked_before_anything_runs() {
+    let session = DeckSession::open(&deck(), 9_394).unwrap();
+    let (slide, shape_id) = target(&session);
+    let table_target = json!({"slideId": slide, "shapeId": shape_id});
+    let one_cell = json!({"firstRow": 1, "firstColumn": 1, "lastRow": 1, "lastColumn": 1});
+    for step in [
+        json!({"op": "splitTableCell", "target": table_target, "row": 0, "column": 0}),
+        json!({"op": "mergeTableCells", "target": table_target, "range": one_cell}),
+        json!({"op": "distributeTable", "target": table_target, "axis": "rows", "range": one_cell}),
+        json!({"op": "setTableStyleOptions", "target": table_target, "options": {}}),
+        json!({"op": "insertTableRow", "target": table_target, "index": 7, "position": "after"}),
+        json!({"op": "deleteTableColumn", "target": table_target, "index": 3}),
+    ] {
+        let outcome = batch(&session, json!([step.clone()]));
+        assert_eq!(outcome["ok"], false, "{step}");
+        assert_eq!(outcome["failure"]["code"], "invalid-step", "{step}: {outcome}");
+        assert_eq!(outcome["failure"]["stepIndex"], 0, "{step}");
+    }
+}
+
+#[test]
+fn an_inserted_column_or_row_keeps_outside_borders_outside() {
+    let session = DeckSession::open(&deck(), 9_395).unwrap();
+    let (slide, shape_id) = target(&session);
+    let context = EditCtx::local("test");
+    let whole = range(0, 0, 2, 2);
+    for (edges, color, width_pt) in [
+        (TableBorderEdges::All, "#000000", 1.0),
+        (TableBorderEdges::Outside, "#FF0000", 6.0),
+    ] {
+        session
+            .set_table_cell_borders(
+                &context,
+                &slide,
+                &shape_id,
+                whole,
+                &TableBorderDraft {
+                    edges,
+                    color: Some(color.into()),
+                    width_pt: Some(width_pt),
+                },
+            )
+            .unwrap();
+    }
+    session
+        .insert_table_column(&context, &slide, &shape_id, 0, pptx_edit::TableInsertPosition::After, &[])
+        .unwrap();
+    session
+        .insert_table_column(&context, &slide, &shape_id, 3, pptx_edit::TableInsertPosition::Before, &[])
+        .unwrap();
+    session
+        .insert_table_row(&context, &slide, &shape_id, 0, pptx_edit::TableInsertPosition::After, &[])
+        .unwrap();
+    session
+        .insert_table_row(&context, &slide, &shape_id, 3, pptx_edit::TableInsertPosition::Before, &[])
+        .unwrap();
+    let check = |table: &pptx_parse::Table| {
+        let rows = table.rows.len();
+        let columns = table.grid.len();
+        assert_eq!((rows, columns), (5, 5));
+        for (r, row) in table.rows.iter().enumerate() {
+            for (c, cell) in row.cells.iter().enumerate() {
+                let edges = [
+                    (&cell.borders.left, c == 0),
+                    (&cell.borders.top, r == 0),
+                    (&cell.borders.right, c + 1 == columns),
+                    (&cell.borders.bottom, r + 1 == rows),
+                ];
+                for (side, (border, outside)) in edges.into_iter().enumerate() {
+                    let expected = if outside { "FF0000" } else { "000000" };
+                    assert_eq!(
+                        color(border).as_deref(),
+                        Some(expected),
+                        "cell {r},{c} side {side}"
+                    );
+                }
+            }
+        }
+    };
+    check(&table(&session));
+    check(&table(&DeckSession::open(&session.save().unwrap(), 9_396).unwrap()));
+}

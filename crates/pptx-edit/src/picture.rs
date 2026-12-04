@@ -461,6 +461,16 @@ impl DeckSession {
                 )));
             }
         }
+        self.with_undo_capture(|| self.write_alt_text(context, slide_id, shape_id, draft))
+    }
+
+    fn write_alt_text(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_id: &str,
+        draft: &AltTextDraft,
+    ) -> EditResult<AltTextReceipt> {
         let mut txn = self.transact_for(context);
         slide_ref(&txn, slide_id)?;
         require_slide_shape(&txn, slide_id, shape_id)?;

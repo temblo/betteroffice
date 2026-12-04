@@ -25,6 +25,7 @@ use crate::story::{validate_alignment, validate_style_values};
 use crate::target::{
     Deck, ParagraphView, Selection, ShapeTarget, StoryTarget, TextRange, TextTarget, keeps_fields,
 };
+use crate::table::TableCheck;
 use crate::{
     AltTextDraft, PictureCropFractions, PictureMedia, TableAxis, TableBorderDraft, TableCellRange,
     TableColumnWidth, TableDraft, TableEdit, TableInsertPosition, TableStyleOptions,
@@ -2349,20 +2350,20 @@ fn plan_table(
     };
     let requested = EditTarget::Shape(target.clone());
     let shape = slide_shape(deck, target, &requested)?;
-    let Some(pptx_parse::GraphicFrameData::Table(table)) = shape
-        .graphic
-        .as_ref()
-        .filter(|_| shape.table_structure.is_some())
-    else {
+    if !matches!(
+        shape.graphic,
+        Some(pptx_parse::GraphicFrameData::Table(_))
+    ) || shape.table_structure.is_none()
+    {
         return Err(unsupported(
             format!("shape {} is not an editable table", quoted(&shape.id)),
             &requested,
         ));
-    };
-    let (rows, columns) = (table.rows.len() as u32, table.grid.len() as u32);
-    let in_range = |range: &TableCellRange| {
-        range.first_row.max(range.last_row) < rows
-            && range.first_column.max(range.last_column) < columns
+    }
+    let check = |check: TableCheck<'_>| {
+        session
+            .check_table_cells(&target.slide_id, &target.shape_id, check)
+            .map_err(|error| invalid(error, &requested))
     };
     match &effect {
         Effect::TableLine(edit, line, position, cells, width) => session
@@ -2376,35 +2377,12 @@ fn plan_table(
                 *width,
             )
             .map_err(|error| invalid(error, &requested))?,
-        Effect::CellFill(range, color) => {
-            if !in_range(range) {
-                return Err(invalid("the cell range is outside the table", &requested));
-            }
-            shape_fill(color.as_deref()).map_err(|error| invalid(error, &requested))?;
-        }
-        Effect::CellBorders(range, border) => {
-            if !in_range(range) {
-                return Err(invalid("the cell range is outside the table", &requested));
-            }
-            if let Some(color) = &border.color {
-                crate::deck::color_value(color).map_err(|error| invalid(error, &requested))?;
-            }
-            if border
-                .width_pt
-                .is_some_and(|width| !width.is_finite() || !(0.0..=1_000.0).contains(&width))
-            {
-                return Err(invalid(
-                    "the border width is outside 0 to 1000 points",
-                    &requested,
-                ));
-            }
-        }
-        Effect::Merge(range) | Effect::Distribute(_, Some(range)) if !in_range(range) => {
-            return Err(invalid("the cell range is outside the table", &requested));
-        }
-        Effect::Split(row, column) if *row >= rows || *column >= columns => {
-            return Err(invalid("the cell is outside the table", &requested));
-        }
+        Effect::CellFill(range, color) => check(TableCheck::Fill(*range, color.as_deref()))?,
+        Effect::CellBorders(range, border) => check(TableCheck::Borders(*range, border))?,
+        Effect::Merge(range) => check(TableCheck::Merge(*range))?,
+        Effect::Split(row, column) => check(TableCheck::Split(*row, *column))?,
+        Effect::Distribute(axis, range) => check(TableCheck::Distribute(*axis, *range))?,
+        Effect::TableStyle(options) => check(TableCheck::Style(options))?,
         _ => {}
     }
     Ok(match effect {

@@ -469,6 +469,7 @@ impl FloatBitsWalk for pptx_parse::TableCellWrite {
             v_merge,
             fill,
             borders,
+            clear_borders: _,
         } = self;
         grid_span.float_bits(out);
         row_span.float_bits(out);
