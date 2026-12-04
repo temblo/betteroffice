@@ -24,6 +24,7 @@ mod inherit;
 mod masters;
 mod metafile;
 mod model;
+mod motion;
 mod outline_gradients;
 #[cfg(test)]
 mod owner_lookup_tests;
@@ -51,10 +52,10 @@ mod undo;
 
 pub use arrange::MAX_ARRANGED_SHAPES;
 pub use batch::{
-    BackgroundGuard, DocumentVersion, EditApplication, EditFailure, EditFailureCode, EditHistory,
-    EditOutcome, EditPreview, EditReceipt, EditRefusal, EditRequest, EditSource, EditStep,
-    EditTarget, EditValidation, FillGuard, MAX_REQUEST_BYTES, OutlineGuard, RectGuard,
-    SectionTarget, SlideTarget, TargetEdge, TextGuard, ValidationOutcome, outcome_json,
+    AnimationTarget, BackgroundGuard, DocumentVersion, EditApplication, EditFailure,
+    EditFailureCode, EditHistory, EditOutcome, EditPreview, EditReceipt, EditRefusal, EditRequest,
+    EditSource, EditStep, EditTarget, EditValidation, FillGuard, MAX_REQUEST_BYTES, OutlineGuard,
+    RectGuard, SectionTarget, SlideTarget, TargetEdge, TextGuard, ValidationOutcome, outcome_json,
     oversized_request,
 };
 #[doc(hidden)]
@@ -63,6 +64,10 @@ pub use masters::{MasterKind, MasterSummary};
 #[doc(hidden)]
 pub use metafile::MetafileSvgCache;
 pub use model::*;
+pub use motion::{
+    AnimationDraft, AnimationPatch, AnimationReceipt, AnimationSnapshot, MAX_ANIMATIONS,
+    SlideMotion, TransitionPatch, default_effect_duration, default_transition_duration,
+};
 pub use ooxml_drawingml::{ColorValue, GradientFill, GradientStop, ShapeFill};
 pub use paragraph_properties::AUTONUMBER_SCHEMES;
 #[doc(hidden)]
@@ -70,6 +75,11 @@ pub use peer::{PeerError, PeerFont};
 pub use picture::{
     AltTextDraft, AltTextReceipt, MAX_PICTURE_BYTES, PictureCropFractions, PictureMedia,
     PictureReceipt,
+};
+pub use pptx_parse::{
+    AnimationClass, AnimationTrigger, EMPHASIS_EFFECTS, ENTRANCE_EFFECTS, SlideTransition,
+    TRANSITION_KINDS, animation_default_amount, animation_directions, animation_effects,
+    transition_directions, transition_takes_black,
 };
 pub use proposal_diff::*;
 pub use proposals::*;
@@ -113,6 +123,8 @@ pub(crate) const MASTERS: &str = "pptx:masters";
 pub(crate) const MASTER_ORDER: &str = "pptx:master-order";
 /// Images edits added outside a picture, by content hash.
 pub(crate) const MEDIA: &str = "pptx:media";
+/// Animation effects by id, each naming its slide; a slide's `animations` array orders them.
+pub(crate) const ANIMATIONS: &str = "pptx:animations";
 pub(crate) const REMOTE_ORIGIN: &str = "pptx:remote";
 pub(crate) const HYDRATE_ORIGIN: &str = "pptx:hydrate";
 pub(crate) const MIGRATE_ORIGIN: &str = "pptx:migrate";
@@ -349,6 +361,7 @@ impl DeckSession {
         }
         story::import_source_numbering_restarts(&self.doc, import.source)?;
         design::import_source_sections(&self.doc, import.source)?;
+        motion::import_source_animations(&self.doc, import.source)?;
         outline_gradients::import_source(&self, &mut import)?;
         import.sync_package_json(&self.doc, self.package())?;
         effects::preserve_theme_styles(&mut package, self.package());

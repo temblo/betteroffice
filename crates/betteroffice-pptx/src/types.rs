@@ -13,6 +13,10 @@ pub use pptx_edit::{
     TableBorderDraft, TableBorderEdges, TableCellRange, TableDraft, TableStyleOptions,
 };
 pub use pptx_edit::{
+    AnimationClass, AnimationDraft, AnimationPatch, AnimationReceipt, AnimationSnapshot,
+    AnimationTarget, AnimationTrigger, SlideMotion, SlideTransition, TransitionPatch,
+};
+pub use pptx_edit::{
     ArrangeMode, ArrangeRelative, LineDraft, LinePoint, MAX_ARRANGED_SHAPES, ShapeGeometry,
     ShapeGeometryChange, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt,
 };

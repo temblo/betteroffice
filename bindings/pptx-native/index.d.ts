@@ -89,6 +89,12 @@ export declare class PptxDocument {
   setSlideLayoutJson(args: string): string
   slideLayoutMappingJson(args: string): string
   setSlideHiddenJson(args: string): string
+  slideMotionJson(args: string): string
+  setSlideTransitionJson(args: string): string
+  addAnimationJson(args: string): string
+  setAnimationJson(args: string): string
+  removeAnimationJson(args: string): string
+  moveAnimationJson(args: string): string
   setSlideBackgroundJson(args: string): string
   addSectionJson(args: string): string
   renameSectionJson(args: string): string

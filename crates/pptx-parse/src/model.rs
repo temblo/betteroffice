@@ -238,6 +238,12 @@ pub struct Slide {
     /// `p:sld/@show` negated; `None` in packages stored before slide visibility was read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden: Option<bool>,
+    /// `p:transition`; `None` without one, and in packages stored before transitions were read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<crate::SlideTransition>,
+    /// The main sequence of `p:timing`, in the order it plays.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub animations: Vec<crate::AnimationEffect>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

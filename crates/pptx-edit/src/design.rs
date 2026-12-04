@@ -58,6 +58,7 @@ pub(crate) fn ensure_roots(doc: &Doc) {
     txn.get_or_insert_map(crate::MASTERS);
     txn.get_or_insert_array(crate::MASTER_ORDER);
     txn.get_or_insert_map(MEDIA);
+    txn.get_or_insert_map(crate::ANIMATIONS);
 }
 
 /// Writes what `write` does from a client derived from `seed`, so replicas that write the same

@@ -27,8 +27,10 @@ use crate::target::{
     Deck, ParagraphView, Selection, ShapeTarget, StoryTarget, TextRange, TextTarget, keeps_fields,
 };
 use crate::{
-    AltTextDraft, PictureCropFractions, PictureMedia, TableAxis, TableBorderDraft, TableCellRange,
+    AltTextDraft, AnimationClass, AnimationDraft, AnimationPatch, AnimationTrigger,
+    PictureCropFractions, PictureMedia, TableAxis, TableBorderDraft, TableCellRange,
     TableColumnWidth, TableDraft, TableEdit, TableInsertPosition, TableStyleOptions,
+    TransitionPatch,
 };
 use crate::{
     ArrangeMode, ArrangeRelative, DeckSession, DeckSnapshot, EditCtx, EditError, EditResult,
@@ -585,6 +587,53 @@ pub enum EditStep {
         #[serde(default)]
         mode: SlideSizeMode,
     },
+    /// Changes the slide's transition: each field given replaces that field.
+    SetSlideTransition {
+        target: SlideTarget,
+        transition: TransitionPatch,
+    },
+    /// Adds an effect on a shape at the top of its slide, last in the sequence or at `index`;
+    /// the receipt names it.
+    AddAnimation {
+        target: ShapeTarget,
+        class: AnimationClass,
+        effect: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direction: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        amount: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trigger: Option<AnimationTrigger>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        delay_ms: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by_paragraph: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<u32>,
+    },
+    /// Changes an effect's settings: each field given replaces that setting.
+    SetAnimation {
+        target: AnimationTarget,
+        patch: AnimationPatch,
+    },
+    RemoveAnimation {
+        target: AnimationTarget,
+    },
+    /// Moves an effect to `index` of its slide's sequence.
+    MoveAnimation {
+        target: AnimationTarget,
+        index: u32,
+    },
+}
+
+/// One effect of a slide's sequence.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnimationTarget {
+    pub slide_id: String,
+    pub animation_id: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -662,6 +711,7 @@ pub enum EditTarget {
     Section(SectionTarget),
     /// The whole deck, as its slide size.
     Deck,
+    Animation(AnimationTarget),
 }
 
 impl From<TextTarget> for EditTarget {
@@ -773,6 +823,9 @@ pub struct EditReceipt {
     /// The section `addSection` made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub section_ids: Vec<String>,
+    /// The effect `addAnimation` made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub animation_ids: Vec<String>,
 }
 
 /// What one step would do at its resolved pre-batch target. It reserves nothing.
@@ -852,6 +905,8 @@ enum Property {
     Hidden,
     Section,
     Size,
+    Transition,
+    Animation,
     Rect,
     Fill,
     Stroke,
@@ -947,6 +1002,11 @@ enum Effect {
     RemoveSection,
     MoveSection(u32),
     SlideSize(SlideSize, SlideSizeMode),
+    Transition(TransitionPatch),
+    AddAnimation(Box<AnimationDraft>),
+    SetAnimation(String, AnimationPatch),
+    RemoveAnimation(String),
+    MoveAnimation(String, u32),
 }
 
 /// What a step made: slides, shapes and sections its receipt names.
@@ -955,6 +1015,7 @@ struct Made {
     slides: Vec<String>,
     shapes: Vec<String>,
     sections: Vec<String>,
+    animations: Vec<String>,
 }
 
 impl Effect {
@@ -1129,7 +1190,8 @@ impl Planned {
             | Property::Order
             | Property::Hidden
             | Property::Section
-            | Property::Size => self.slide_id.as_str(),
+            | Property::Size
+            | Property::Transition => self.slide_id.as_str(),
             _ => self.shape_id.as_deref()?,
         };
         Some((owner, property))
@@ -2387,6 +2449,11 @@ fn plan_step(
         | EditStep::RemoveSection { .. }
         | EditStep::MoveSection { .. }
         | EditStep::SetSlideSize { .. } => plan_design(session, deck, index, step, order),
+        EditStep::SetSlideTransition { .. }
+        | EditStep::AddAnimation { .. }
+        | EditStep::SetAnimation { .. }
+        | EditStep::RemoveAnimation { .. }
+        | EditStep::MoveAnimation { .. } => plan_motion(deck, index, step, order),
     }
 }
 
@@ -2424,7 +2491,12 @@ fn target_slide(step: &EditStep) -> Option<&str> {
         | EditStep::AddShape { target, .. }
         | EditStep::AddPicture { target, .. }
         | EditStep::SetSlideHidden { target, .. }
-        | EditStep::SetSlideBackgroundPicture { target, .. } => target.slide_id.as_str(),
+        | EditStep::SetSlideBackgroundPicture { target, .. }
+        | EditStep::SetSlideTransition { target, .. } => target.slide_id.as_str(),
+        EditStep::AddAnimation { target, .. } => target.slide_id.as_str(),
+        EditStep::SetAnimation { target, .. }
+        | EditStep::RemoveAnimation { target }
+        | EditStep::MoveAnimation { target, .. } => target.slide_id.as_str(),
         EditStep::SetShapeRect { target, .. }
         | EditStep::SetShapeFill { target, .. }
         | EditStep::SetShapeStroke { target, .. }
@@ -2715,6 +2787,179 @@ fn plan_design(
             ))
         }
         _ => unreachable!("only design steps"),
+    }
+}
+
+/// Plans a transition or animation step.
+fn plan_motion(
+    deck: &Deck<'_>,
+    index: u32,
+    step: &EditStep,
+    order: &[String],
+) -> Result<Planned, EditFailure> {
+    let listed = |slide_id: &str, requested: &EditTarget| {
+        deck.deck_slide(slide_id, requested)?;
+        if order.iter().any(|id| id == slide_id) {
+            Ok(())
+        } else {
+            Err(failure(
+                EditFailureCode::MissingTarget,
+                format!("slide {} is not in the deck", quoted(slide_id)),
+                Some(requested),
+            ))
+        }
+    };
+    let effect_of = |target: &AnimationTarget, requested: &EditTarget| {
+        listed(&target.slide_id, requested)?;
+        let slide = deck.slide(&target.slide_id, requested)?;
+        slide
+            .animations
+            .iter()
+            .position(|effect| effect.id == target.animation_id)
+            .map(|position| (slide, position))
+            .ok_or_else(|| {
+                failure(
+                    EditFailureCode::MissingTarget,
+                    format!(
+                        "effect {} is not on slide {}",
+                        quoted(&target.animation_id),
+                        quoted(&target.slide_id)
+                    ),
+                    Some(requested),
+                )
+            })
+    };
+    let owned = |target: &AnimationTarget, effect: Option<Effect>| Planned {
+        shape_id: Some(target.animation_id.clone()),
+        ..Planned::property(
+            index,
+            EditTarget::Animation(target.clone()),
+            &target.slide_id,
+            None,
+            Property::Animation,
+            effect,
+        )
+    };
+    match step {
+        EditStep::SetSlideTransition { target, transition } => {
+            let requested = EditTarget::Slide(target.clone());
+            listed(&target.slide_id, &requested)?;
+            let slide = deck.slide(&target.slide_id, &requested)?;
+            let changed =
+                crate::motion::check_transition_patch(slide.transition.as_ref(), transition)
+                    .map_err(|error| invalid(error, &requested))?;
+            Ok(Planned::property(
+                index,
+                requested,
+                &target.slide_id,
+                None,
+                Property::Transition,
+                changed.then(|| Effect::Transition(transition.clone())),
+            ))
+        }
+        EditStep::AddAnimation {
+            target,
+            class,
+            effect,
+            direction,
+            amount,
+            trigger,
+            delay_ms,
+            duration_ms,
+            by_paragraph,
+            index: at,
+        } => {
+            let requested = EditTarget::Shape(target.clone());
+            listed(&target.slide_id, &requested)?;
+            let (slide, shape, top) = deck.shape(target, &requested)?;
+            let draft = AnimationDraft {
+                shape_id: target.shape_id.clone(),
+                class: *class,
+                effect: effect.clone(),
+                direction: direction.clone(),
+                amount: *amount,
+                trigger: *trigger,
+                delay_ms: *delay_ms,
+                duration_ms: *duration_ms,
+                by_paragraph: *by_paragraph,
+                index: *at,
+            };
+            crate::motion::drafted_effect(String::new(), &draft, shape, top)
+                .map_err(|error| invalid(error, &requested))?;
+            if slide.animations.len() >= crate::MAX_ANIMATIONS {
+                return Err(failure(
+                    EditFailureCode::LimitExceeded,
+                    format!("a slide holds at most {} effects", crate::MAX_ANIMATIONS),
+                    Some(&requested),
+                ));
+            }
+            if at.is_some_and(|at| at as usize > slide.animations.len()) {
+                return Err(invalid(
+                    format!(
+                        "index {} is past the slide's {} effects",
+                        at.unwrap_or_default(),
+                        slide.animations.len()
+                    ),
+                    &requested,
+                ));
+            }
+            Ok(Planned {
+                target: requested,
+                shape_id: Some(target.shape_id.clone()),
+                ..Planned::structural(
+                    index,
+                    &SlideTarget {
+                        slide_id: target.slide_id.clone(),
+                    },
+                    Vec::new(),
+                    Some(Effect::AddAnimation(Box::new(draft))),
+                )
+            })
+        }
+        EditStep::SetAnimation { target, patch } => {
+            let requested = EditTarget::Animation(target.clone());
+            let (slide, position) = effect_of(target, &requested)?;
+            let current = &slide.animations[position];
+            let shape = current
+                .shape_id
+                .as_deref()
+                .and_then(|id| crate::motion::find_shape(&slide.shapes, id))
+                .map(|(shape, _)| shape);
+            let (_, writes) = crate::motion::patched_effect(current, patch, shape)
+                .map_err(|error| invalid(error, &requested))?;
+            Ok(owned(
+                target,
+                (!writes.is_empty())
+                    .then(|| Effect::SetAnimation(target.animation_id.clone(), patch.clone())),
+            ))
+        }
+        EditStep::RemoveAnimation { target } => {
+            let requested = EditTarget::Animation(target.clone());
+            effect_of(target, &requested)?;
+            Ok(owned(
+                target,
+                Some(Effect::RemoveAnimation(target.animation_id.clone())),
+            ))
+        }
+        EditStep::MoveAnimation { target, index: to } => {
+            let requested = EditTarget::Animation(target.clone());
+            let (slide, position) = effect_of(target, &requested)?;
+            if *to as usize >= slide.animations.len() {
+                return Err(invalid(
+                    format!(
+                        "index {to} is past the slide's {} effects",
+                        slide.animations.len()
+                    ),
+                    &requested,
+                ));
+            }
+            Ok(owned(
+                target,
+                (position != *to as usize)
+                    .then(|| Effect::MoveAnimation(target.animation_id.clone(), *to)),
+            ))
+        }
+        _ => unreachable!("only transition and animation steps"),
     }
 }
 
@@ -3365,7 +3610,7 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
                 return Ok(Made {
                     shapes: stage.slide_shape_ids(&receipt.slide_id)?,
                     slides: vec![receipt.slide_id],
-                    sections: Vec::new(),
+                    ..Made::default()
                 });
             }
             Some(Effect::DuplicateSlide(index)) => {
@@ -3377,7 +3622,7 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
                 return Ok(Made {
                     shapes: stage.slide_shape_ids(&receipt.slide_id)?,
                     slides: vec![receipt.slide_id],
-                    sections: Vec::new(),
+                    ..Made::default()
                 });
             }
             Some(Effect::DeleteSlide) => {
@@ -3440,6 +3685,31 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
             Some(Effect::SlideSize(size, mode)) => {
                 stage.set_slide_size(&context, size, *mode)?;
             }
+            Some(Effect::Transition(patch)) => {
+                stage.set_slide_transition(&context, slide, patch)?;
+            }
+            Some(Effect::AddAnimation(draft)) => {
+                let count = stage.slide_animations(slide)?.len() as u32;
+                let draft = AnimationDraft {
+                    index: draft.index.map(|index| index.min(count)),
+                    ..(**draft).clone()
+                };
+                let receipt = stage.add_animation(&context, slide, &draft)?;
+                return Ok(Made {
+                    animations: vec![receipt.animation_id],
+                    ..Made::default()
+                });
+            }
+            Some(Effect::SetAnimation(id, patch)) => {
+                stage.set_animation(&context, slide, id, patch)?;
+            }
+            Some(Effect::RemoveAnimation(id)) => {
+                stage.remove_animation(&context, slide, id)?;
+            }
+            Some(Effect::MoveAnimation(id, to)) => {
+                let count = stage.slide_animations(slide)?.len() as u32;
+                stage.move_animation(&context, slide, id, (*to).min(count.saturating_sub(1)))?;
+            }
         }
         Ok(Made::default())
     };
@@ -3453,7 +3723,11 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
         let made = run(planned).map_err(|error| {
             EditError::InvalidState(format!("staged step {} failed: {error}", planned.index))
         })?;
-        if !made.slides.is_empty() || !made.shapes.is_empty() || !made.sections.is_empty() {
+        if !made.slides.is_empty()
+            || !made.shapes.is_empty()
+            || !made.sections.is_empty()
+            || !made.animations.is_empty()
+        {
             created.insert(planned.index, made);
         }
     }
@@ -3509,6 +3783,7 @@ fn receipts(steps: &[Planned], applied: bool, created: &BTreeMap<u32, Made>) -> 
                 shape_ids: made.map(|made| made.shapes.clone()).unwrap_or_default(),
                 slide_ids: made.map(|made| made.slides.clone()).unwrap_or_default(),
                 section_ids: made.map(|made| made.sections.clone()).unwrap_or_default(),
+                animation_ids: made.map(|made| made.animations.clone()).unwrap_or_default(),
             }
         })
         .collect()

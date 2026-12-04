@@ -99,6 +99,8 @@ impl FloatBitsWalk for pptx_edit::SlideSnapshot {
             background_edited,
             background_picture,
             shapes,
+            transition,
+            animations,
         } = self;
         header_footer.float_bits(out);
         title.float_bits(out);
@@ -113,6 +115,18 @@ impl FloatBitsWalk for pptx_edit::SlideSnapshot {
         background_edited.float_bits(out);
         background_picture.float_bits(out);
         shapes.float_bits(out);
+        transition.float_bits(out);
+        animations.float_bits(out);
+    }
+}
+
+impl FloatBitsWalk for pptx_edit::SlideTransition {
+    fn float_bits(&self, _out: &mut Vec<u64>) {}
+}
+
+impl FloatBitsWalk for pptx_edit::AnimationSnapshot {
+    fn float_bits(&self, out: &mut Vec<u64>) {
+        self.amount.float_bits(out);
     }
 }
 

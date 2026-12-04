@@ -4299,6 +4299,8 @@ fn set_slide_layout_writer_requires_exactly_one_layout_relationship() {
                     background: None,
                     layout_part_path: Some("ppt/slideLayouts/slideLayout2.xml".into()),
                     hidden: None,
+                    transition: None,
+                    timing: None,
                 },
                 pptx_parse::SlideWrite::Keep {
                     part_path: "ppt/slides/slide2.xml".into(),

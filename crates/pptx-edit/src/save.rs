@@ -7,10 +7,11 @@ use base64::Engine as _;
 use ooxml_drawingml::{ColorValue, ShapeFill};
 use pptx_parse::{
     AltTextWrite, BackgroundWrite, Bullet, CommentAuthorWrite, CommentFlavor, CommentSlide,
-    CommentWrite, CommentsWrite, DeckWrite, GroupAdd, InheritedTransform, LinkWrite, NotesWrite,
-    ParagraphWrite, ParentWrite, PictureAdd, PictureCrop, PptxPackage, RunProperties, RunWrite,
-    SectionWrite, ShapeAdd, ShapeNode, ShapePatch, ShapeWrite, SlideSizeWrite, SlideWrite,
-    TableAdd, TextAutofit, TextTarget, TextWrite,
+    CommentWrite, CommentsWrite, DeckWrite, EffectTarget, EffectWrite, GroupAdd,
+    InheritedTransform, LinkWrite, NotesWrite, ParagraphWrite, ParentWrite, PictureAdd,
+    PictureCrop, PptxPackage, RunProperties, RunWrite, SectionWrite, ShapeAdd, ShapeNode,
+    ShapePatch, ShapeWrite, SlideSizeWrite, SlideWrite, TableAdd, TextAutofit, TextTarget,
+    TextWrite, TimingWrite, TransitionWrite,
 };
 use yrs::Transact;
 
@@ -188,6 +189,8 @@ fn deck_write(
                 background: background_write(session, slide, base)?,
                 layout_part_path: changed_layout(slide, base),
                 hidden: (slide.hidden != base.hidden).then(|| slide.hidden.unwrap_or(false)),
+                transition: transition_write(slide, base),
+                timing: (slide.animations != base.animations).then(|| timing_write(slide)),
             },
             None if slide.source_part_path.is_some() => {
                 let mut base = baseline
@@ -200,6 +203,11 @@ fn deck_write(
                 for shape in &mut base.shapes {
                     rename_duplicate_shape(shape, &old_id, &slide.id);
                 }
+                crate::motion::rename_duplicate_animations(
+                    &mut base.animations,
+                    &old_id,
+                    &slide.id,
+                );
                 SlideWrite::Clone {
                     part_path: source_part_path(slide)?,
                     shapes: Writes::new(
@@ -213,6 +221,8 @@ fn deck_write(
                     background: background_write(session, slide, &base)?,
                     layout_part_path: changed_layout(slide, &base),
                     hidden: (slide.hidden != base.hidden).then(|| slide.hidden.unwrap_or(false)),
+                    transition: transition_write(slide, &base),
+                    timing: (slide.animations != base.animations).then(|| timing_write(slide)),
                 }
             }
             None => SlideWrite::Add {
@@ -228,6 +238,8 @@ fn deck_write(
                         .map(|fill| BackgroundWrite::Set(Box::new(fill))),
                 },
                 hidden: slide.hidden == Some(true),
+                transition: slide.transition.clone().map(TransitionWrite::Set),
+                timing: (!slide.animations.is_empty()).then(|| timing_write(slide)),
             },
         };
         slides.push(write);
@@ -238,6 +250,70 @@ fn deck_write(
         notes: notes_write(current, baseline),
         ..DeckWrite::default()
     })
+}
+
+/// The transition to write when an edit changed it.
+fn transition_write(current: &SlideSnapshot, baseline: &SlideSnapshot) -> Option<TransitionWrite> {
+    (current.transition != baseline.transition).then(|| match &current.transition {
+        Some(transition) => TransitionWrite::Set(transition.clone()),
+        None => TransitionWrite::Clear,
+    })
+}
+
+/// The slide's main sequence, each effect finding its shape by its place in the written tree.
+fn timing_write(slide: &SlideSnapshot) -> TimingWrite {
+    fn index(
+        shapes: &[ShapeSnapshot],
+        path: &mut Vec<usize>,
+        paths: &mut HashMap<String, Vec<usize>>,
+    ) {
+        for (position, shape) in shapes.iter().enumerate() {
+            path.push(position);
+            paths.insert(shape.id.clone(), path.clone());
+            index(&shape.children, path, paths);
+            path.pop();
+        }
+    }
+    let mut paths = HashMap::new();
+    index(&slide.shapes, &mut Vec::new(), &mut paths);
+    let effects = slide
+        .animations
+        .iter()
+        .filter_map(|effect| {
+            let shape = effect
+                .shape_id
+                .as_deref()
+                .and_then(|id| crate::motion::find_shape(&slide.shapes, id))
+                .map(|(shape, _)| shape);
+            let target = match (&effect.shape_id, effect.source_shape) {
+                (Some(id), _) => EffectTarget::Path(paths.get(id)?.clone()),
+                (None, Some(spid)) => EffectTarget::Source(spid),
+                (None, None) => EffectTarget::None,
+            };
+            Some(EffectWrite {
+                source_nodes: effect.source_nodes.clone(),
+                target,
+                class: effect.class,
+                effect: effect.effect.clone(),
+                direction: effect.direction.clone(),
+                amount: effect.amount,
+                trigger: effect.trigger,
+                delay_ms: effect.delay_ms,
+                duration_ms: effect.duration_ms,
+                paragraphs: if effect.by_paragraph {
+                    shape
+                        .map(crate::motion::paragraph_groups)
+                        .unwrap_or_default()
+                } else {
+                    effect.paragraphs.into_iter().collect()
+                },
+                by_paragraph: effect.by_paragraph,
+                group_id: effect.group_id,
+                text: shape.is_some_and(crate::motion::holds_text),
+            })
+        })
+        .collect();
+    TimingWrite { effects }
 }
 
 /// `p:sldSz` when an edit changed the slide size or its type.

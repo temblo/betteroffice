@@ -17,6 +17,7 @@ export class PptxDocument {
     free(): void;
     [Symbol.dispose](): void;
     acceptProposalJson(args: string): string;
+    addAnimationJson(args: string): string;
     addCommentJson(args: string): string;
     addLineJson(args: string): string;
     addPictureJson(args: string): string;
@@ -91,6 +92,7 @@ export class PptxDocument {
     mediaBytes(part_path: string): Uint8Array;
     mergeTableCellsJson(args: string): string;
     metafileSvg(part_path: string): Uint8Array | undefined;
+    moveAnimationJson(args: string): string;
     moveSectionJson(args: string): string;
     moveShapeJson(args: string): string;
     moveShapeProfiledJson(args: string): string;
@@ -123,6 +125,7 @@ export class PptxDocument {
     redoReceiptJson(): string;
     registerPeerFontsJson(fonts_json: string): void;
     rejectProposalJson(args: string): string;
+    removeAnimationJson(args: string): string;
     removeCommentJson(args: string): string;
     removeSectionJson(args: string): string;
     removeShapeJson(args: string): string;
@@ -145,6 +148,7 @@ export class PptxDocument {
     sendShapeBackwardJson(args: string): string;
     sendShapeToBackJson(args: string): string;
     sessionMetadataJson(): string;
+    setAnimationJson(args: string): string;
     setCollaborative(): void;
     setCommentFlavorJson(args: string): string;
     setCommentPositionJson(args: string): string;
@@ -164,6 +168,7 @@ export class PptxDocument {
     setSlideLayoutJson(args: string): string;
     setSlideNotesJson(args: string): string;
     setSlideSizeJson(args: string): string;
+    setSlideTransitionJson(args: string): string;
     setStoryParagraphsJson(args: string): string;
     setTableCellBordersJson(args: string): string;
     setTableCellFillJson(args: string): string;
@@ -171,6 +176,7 @@ export class PptxDocument {
     setTextLinkJson(args: string): string;
     setUndoCaptureMode(mode: string): void;
     slideLayoutMappingJson(args: string): string;
+    slideMotionJson(args: string): string;
     snapshotJson(): string;
     splitTableCellJson(args: string): string;
     startUpdateObservation(): void;
@@ -287,6 +293,7 @@ export interface InitOutput {
     readonly parsePptxJson: (a: number, b: number) => [number, number, number, number];
     readonly parsePptxJsonWithoutMedia: (a: number, b: number) => [number, number, number, number];
     readonly pptxdocument_acceptProposalJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_addAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addCommentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addLineJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addPictureJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -340,6 +347,7 @@ export interface InitOutput {
     readonly pptxdocument_mediaBytes: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_mergeTableCellsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_metafileSvg: (a: number, b: number, c: number) => [number, number];
+    readonly pptxdocument_moveAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_moveSectionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_moveShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_moveShapeProfiledJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -358,6 +366,7 @@ export interface InitOutput {
     readonly pptxdocument_redoReceiptJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_registerPeerFontsJson: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_rejectProposalJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_removeAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_removeCommentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_removeSectionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_removeShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -374,6 +383,7 @@ export interface InitOutput {
     readonly pptxdocument_sendShapeBackwardJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_sendShapeToBackJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_sessionMetadataJson: (a: number) => [number, number, number, number];
+    readonly pptxdocument_setAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCollaborative: (a: number) => [number, number];
     readonly pptxdocument_setCommentFlavorJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentPositionJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -393,6 +403,7 @@ export interface InitOutput {
     readonly pptxdocument_setSlideLayoutJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setSlideNotesJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setSlideSizeJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setSlideTransitionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setStoryParagraphsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTableCellBordersJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTableCellFillJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -400,6 +411,7 @@ export interface InitOutput {
     readonly pptxdocument_setTextLinkJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setUndoCaptureMode: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_slideLayoutMappingJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_slideMotionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_snapshotJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_splitTableCellJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_startUpdateObservation: (a: number) => [number, number];

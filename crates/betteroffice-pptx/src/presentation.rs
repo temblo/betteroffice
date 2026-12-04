@@ -14,6 +14,10 @@ use pptx_edit::{
     TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions,
 };
 use pptx_edit::{
+    AnimationDraft, AnimationPatch, AnimationReceipt, AnimationSnapshot, SlideMotion,
+    SlideTransition, TransitionPatch,
+};
+use pptx_edit::{
     ArrangeMode, ArrangeRelative, LineDraft, ShapeTransformEntry, ShapeTransformReceipt,
     ShapesReceipt,
 };
@@ -649,6 +653,81 @@ impl Presentation {
         hidden: bool,
     ) -> Result<bool> {
         Ok(self.session.set_slide_hidden(context, slide_id, hidden)?)
+    }
+
+    /// The slide's transition; `None` when it has none.
+    pub fn slide_transition(&self, slide_id: &str) -> Result<Option<SlideTransition>> {
+        Ok(self.session.slide_transition(slide_id)?)
+    }
+
+    /// Changes the fields of the slide's transition `patch` names; `false` when it already was so.
+    pub fn set_slide_transition(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        patch: &TransitionPatch,
+    ) -> Result<bool> {
+        Ok(self
+            .session
+            .set_slide_transition(context, slide_id, patch)?)
+    }
+
+    /// The slide's effects in the order they play.
+    pub fn slide_animations(&self, slide_id: &str) -> Result<Vec<AnimationSnapshot>> {
+        Ok(self.session.slide_animations(slide_id)?)
+    }
+
+    /// The slide's transition, its effects and the shapes inside each animated group.
+    pub fn slide_motion(&self, slide_id: &str) -> Result<SlideMotion> {
+        Ok(self.session.slide_motion(slide_id)?)
+    }
+
+    /// Adds an effect on a shape at the top of the slide.
+    pub fn add_animation(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        draft: &AnimationDraft,
+    ) -> Result<AnimationReceipt> {
+        Ok(self.session.add_animation(context, slide_id, draft)?)
+    }
+
+    /// Changes the settings of one effect; `false` when it already was so.
+    pub fn set_animation(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        animation_id: &str,
+        patch: &AnimationPatch,
+    ) -> Result<bool> {
+        Ok(self
+            .session
+            .set_animation(context, slide_id, animation_id, patch)?)
+    }
+
+    /// Removes one effect from the slide's sequence.
+    pub fn remove_animation(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        animation_id: &str,
+    ) -> Result<bool> {
+        Ok(self
+            .session
+            .remove_animation(context, slide_id, animation_id)?)
+    }
+
+    /// Moves one effect to `to_index` of the slide's sequence; `false` when it is already there.
+    pub fn move_animation(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        animation_id: &str,
+        to_index: u32,
+    ) -> Result<bool> {
+        Ok(self
+            .session
+            .move_animation(context, slide_id, animation_id, to_index)?)
     }
 
     /// The deck's sections in order.

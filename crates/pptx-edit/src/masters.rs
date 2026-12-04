@@ -176,6 +176,8 @@ pub(crate) fn baseline_parent(
         background_edited: false,
         background_picture: None,
         shapes,
+        transition: None,
+        animations: Vec::new(),
     })
 }
 

@@ -534,6 +534,36 @@ impl PptxDocument {
         self.inner.set_slide_hidden_json(args).map_err(to_js)
     }
 
+    #[wasm_bindgen(js_name = slideMotionJson)]
+    pub fn slide_motion_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.slide_motion_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setSlideTransitionJson)]
+    pub fn set_slide_transition_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_slide_transition_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = addAnimationJson)]
+    pub fn add_animation_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.add_animation_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setAnimationJson)]
+    pub fn set_animation_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_animation_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = removeAnimationJson)]
+    pub fn remove_animation_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.remove_animation_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = moveAnimationJson)]
+    pub fn move_animation_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.move_animation_json(args).map_err(to_js)
+    }
+
     #[wasm_bindgen(js_name = setSlideBackgroundJson)]
     pub fn set_slide_background_json(&self, args: &str) -> Result<String, JsValue> {
         self.inner.set_slide_background_json(args).map_err(to_js)

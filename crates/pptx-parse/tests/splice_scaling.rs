@@ -104,6 +104,8 @@ fn slide_edit(shapes: Vec<ShapeWrite>) -> DeckWrite {
             background: None,
             layout_part_path: None,
             hidden: None,
+            transition: None,
+            timing: None,
         }],
         comments: None,
         notes: None,

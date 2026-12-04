@@ -149,6 +149,8 @@ fn save(bytes: &[u8], shapes: Vec<ShapeWrite>, background: Option<BackgroundWrit
                 background,
                 layout_part_path: None,
                 hidden: None,
+                transition: None,
+                timing: None,
             }],
             comments: None,
             notes: None,

@@ -41,9 +41,10 @@ use crate::{
 /// 3.0 follows 2.9: hidden slides, sections, slide size types, picture backgrounds and masters
 /// and layouts in the live model. A 2.10 would read as 2.1. 3.1 orders sections apart from the
 /// slide order and stores the slide size as one value, which a 3.0 engine would not read.
-const SCHEMA_VERSION: f64 = 3.1;
+/// 3.2 adds slide transitions and animation effects; a 3.1 engine would drop edits to them.
+const SCHEMA_VERSION: f64 = 3.2;
 /// Versions [`migrate_doc`] can carry forward. Anything else is unreadable.
-const MIGRATABLE_SCHEMA_VERSIONS: [f64; 13] = [
+const MIGRATABLE_SCHEMA_VERSIONS: [f64; 14] = [
     1.0,
     2.0,
     2.1,
@@ -56,6 +57,7 @@ const MIGRATABLE_SCHEMA_VERSIONS: [f64; 13] = [
     2.8,
     2.9,
     3.0,
+    3.1,
     SCHEMA_VERSION,
 ];
 const MAX_GEOMETRY: i64 = 1_000_000_000_000_000;
@@ -79,6 +81,17 @@ pub(crate) struct SlideMetadata {
     /// The slide's own background; absent when it shows its layout's or master's.
     #[serde(skip_serializing_if = "Option::is_none")]
     background: Option<crate::design::BackgroundSummary>,
+    /// The kind of the slide's transition; absent without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transition: Option<String>,
+    /// How many effects the slide plays.
+    #[serde(skip_serializing_if = "is_zero")]
+    animations: usize,
+}
+
+#[cfg(any(feature = "engine", test))]
+fn is_zero(value: &usize) -> bool {
+    *value == 0
 }
 
 #[cfg(any(feature = "engine", test))]
@@ -161,6 +174,7 @@ pub(crate) fn seed_doc(doc: &Doc, package: &PptxPackage, fingerprint: &str) -> E
         if !slide.notes.is_empty() {
             slide_map.insert(&mut txn, "notes", slide.notes.as_str());
         }
+        crate::motion::seed_animations(&mut txn, &slide_map, &slide_id, slide);
         let shape_order = slide_map.insert(&mut txn, "shapes", ArrayPrelim::default());
         for (shape_index, shape) in slide.shapes.iter().enumerate() {
             let shape_id = seed_shape(
@@ -415,6 +429,8 @@ impl DeckSession {
                             .0
                             .map(|fill| crate::design::fill_summary(&fill)),
                     },
+                    transition: None,
+                    animations: 0,
                 });
             }
         }
@@ -433,6 +449,15 @@ impl DeckSession {
                 hidden: crate::design::slide_hidden(&slide, &txn, &self.package).unwrap_or(false),
                 section_id: section_of.get(slide_id.as_str()).map(|id| (*id).to_owned()),
                 background: crate::design::background_summary(&slide, &txn, &self.package),
+                transition: crate::motion::slide_transition(&slide, &txn, &self.package)
+                    .map(|transition| transition.kind),
+                animations: crate::motion::slide_animations(
+                    &txn,
+                    &slide,
+                    &slide_id,
+                    &slide_shape_tree(&txn, &slide_id)?,
+                )
+                .len(),
                 id: slide_id,
             });
         }
@@ -814,7 +839,7 @@ impl DeckSession {
         slide_id: &str,
         index: u32,
     ) -> EditResult<SlideReceipt> {
-        let (new_id, order, position, slides, shapes, stories, mut slide, copies) = {
+        let (new_id, order, position, slides, shapes, stories, mut slide, copies, effects) = {
             let txn = self.doc.transact();
             let order = required_order(&txn)?;
             let (position, _) = crate::design::slide_place(&txn, index, None)?;
@@ -882,8 +907,27 @@ impl DeckSession {
                 "shapes".into(),
                 ArrayPrelim::from(roots.iter().map(|id| rename(id)).collect::<Vec<_>>()).into(),
             );
+            let effects: Vec<crate::AnimationSnapshot> =
+                crate::motion::slide_animations(&txn, &source, slide_id, &tree)
+                    .into_iter()
+                    .map(|mut effect| {
+                        effect.id = rename(&effect.id);
+                        effect.shape_id = effect.shape_id.as_deref().map(rename);
+                        effect
+                    })
+                    .collect();
+            slide.insert(
+                "animations".into(),
+                ArrayPrelim::from(
+                    effects
+                        .iter()
+                        .map(|effect| effect.id.clone())
+                        .collect::<Vec<_>>(),
+                )
+                .into(),
+            );
             (
-                new_id, order, position, slides, shapes, stories, slide, copies,
+                new_id, order, position, slides, shapes, stories, slide, copies, effects,
             )
         };
         let (comments, comment_copies) = {
@@ -923,6 +967,7 @@ impl DeckSession {
         for (id, comment) in comment_copies {
             comments.insert(&mut txn, id, comment);
         }
+        crate::motion::write_animation_copies(&mut txn, &effects, &new_id);
         slides.insert(&mut txn, new_id.as_str(), slide);
         order.insert(&mut txn, position, new_id.as_str());
         drop(txn);
@@ -2522,6 +2567,9 @@ fn migrate_doc_schema(doc: &Doc, version: f64) -> EditResult<()> {
         if version < 3.0 {
             meta.insert(&mut txn, "sectionsPendingSource", true);
         }
+        if version < 3.2 {
+            meta.insert(&mut txn, "animationsPendingSource", true);
+        }
         meta.insert(&mut txn, "schemaVersion", SCHEMA_VERSION);
         return Ok(());
     } else {
@@ -2538,6 +2586,7 @@ fn migrate_doc_to_v2_3(doc: &Doc) -> EditResult<()> {
     meta.insert(&mut txn, "strikePendingSource", true);
     meta.insert(&mut txn, "highlightsPendingSource", true);
     meta.insert(&mut txn, "sectionsPendingSource", true);
+    meta.insert(&mut txn, "animationsPendingSource", true);
     meta.insert(&mut txn, "schemaVersion", SCHEMA_VERSION);
     Ok(())
 }
@@ -2560,6 +2609,7 @@ fn migrate_doc_to_v2_2(doc: &Doc) -> EditResult<PptxPackage> {
     meta.insert(&mut txn, "highlightsPendingSource", true);
     defer_legacy_runs(&mut txn, &meta);
     meta.insert(&mut txn, "sectionsPendingSource", true);
+    meta.insert(&mut txn, "animationsPendingSource", true);
     meta.insert(&mut txn, "schemaVersion", SCHEMA_VERSION);
     Ok(package)
 }
@@ -2750,6 +2800,7 @@ fn migrate_doc_to_v2_1(doc: &Doc) -> EditResult<PptxPackage> {
     }
     defer_legacy_runs(&mut txn, &meta);
     meta.insert(&mut txn, "sectionsPendingSource", true);
+    meta.insert(&mut txn, "animationsPendingSource", true);
     meta.insert(&mut txn, "schemaVersion", SCHEMA_VERSION);
     Ok(package)
 }
@@ -3110,6 +3161,8 @@ pub(crate) fn snapshot_slide<T: ReadTxn>(
         snapshot.background_edited = true;
     }
     snapshot.hidden = crate::design::slide_hidden(&slide, txn, package);
+    snapshot.transition = crate::motion::slide_transition(&slide, txn, package);
+    snapshot.animations = crate::motion::slide_animations(txn, &slide, slide_id, &tree);
     let context = SlideContext::new(
         package,
         snapshot.source_part_path.as_deref(),
@@ -3170,6 +3223,8 @@ pub(crate) fn slide_parts<T: ReadTxn>(
             background_edited: false,
             background_picture: None,
             shapes: Vec::new(),
+            transition: None,
+            animations: Vec::new(),
         },
         theme,
     })
@@ -3780,6 +3835,7 @@ fn baseline_slide(
         )?);
     }
     record_inherited(&mut shapes, &context);
+    let animations = crate::motion::baseline_animations(&slide_id, slide);
     Ok(SlideSnapshot {
         header_footer: None,
         title: None,
@@ -3793,6 +3849,8 @@ fn baseline_slide(
         background: slide.background.clone(),
         background_edited: false,
         background_picture: None,
+        animations,
+        transition: slide.transition.clone(),
         shapes,
     })
 }

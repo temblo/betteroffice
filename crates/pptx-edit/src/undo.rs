@@ -288,6 +288,34 @@ impl DeckSession {
                 }
             }));
         }
+        if let Some(animations) = txn.get_map(crate::ANIMATIONS) {
+            let effect_state = state.clone();
+            subscriptions.push(animations.observe_deep(move |txn, events| {
+                let mut state = effect_state.lock().unwrap();
+                let Some(receipt) = &mut state.receipt else {
+                    return;
+                };
+                for event in events.iter() {
+                    let mut keys = BTreeSet::new();
+                    if let Some(PathSegment::Key(key)) = event.path().front() {
+                        keys.insert(key.to_string());
+                    } else if let Event::Map(event) = event {
+                        keys.extend(event.keys(txn).keys().map(|key| key.to_string()));
+                    }
+                    for key in keys {
+                        if let Some(slide_id) = txn
+                            .get_map(crate::ANIMATIONS)
+                            .and_then(|map| map.get(txn, &key))
+                            .and_then(|value| value.cast::<MapRef>().ok())
+                            .and_then(|map| crate::deck::map_string(&map, txn, "slideId"))
+                            .filter(|id| crate::deck::slide_ref(txn, id).is_ok())
+                        {
+                            receipt.changed_slide_ids.insert(slide_id);
+                        }
+                    }
+                }
+            }));
+        }
         if let Some(sections) = txn.get_map(crate::SECTIONS) {
             let order_state = state.clone();
             subscriptions.push(sections.observe_deep(move |_, _| {
@@ -499,6 +527,7 @@ fn build_inner(
     let section_order = txn.get_array(crate::SECTION_ORDER);
     let masters = txn.get_map(crate::MASTERS);
     let master_order = txn.get_array(crate::MASTER_ORDER);
+    let animations = txn.get_map(crate::ANIMATIONS);
     drop(txn);
     let options = yrs::undo::Options {
         capture_timeout_millis: CAPTURE_TIMEOUT_MS,
@@ -517,6 +546,9 @@ fn build_inner(
     inner.expand_scope(doc, &meta);
     if let Some(sections) = &sections {
         inner.expand_scope(doc, sections);
+    }
+    if let Some(animations) = &animations {
+        inner.expand_scope(doc, animations);
     }
     if let Some(section_order) = &section_order {
         inner.expand_scope(doc, section_order);

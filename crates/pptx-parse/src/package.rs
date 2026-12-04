@@ -199,6 +199,8 @@ fn parse_package(
             color_map_override: parse_color_map_override(&root),
             notes,
             hidden: Some(!bool_attribute(&root, "show", true)),
+            transition: crate::timing::parse_transition(&root),
+            animations: crate::timing::parse_animations(&root),
         });
     }
 
@@ -1806,6 +1808,8 @@ mod tests {
                 color_map_override: None,
                 notes: String::new(),
                 hidden: Some(false),
+                transition: None,
+                animations: Vec::new(),
             }
         }
 

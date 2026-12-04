@@ -471,6 +471,12 @@ pub struct SlideSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background_picture: Option<Box<pptx_parse::PictureFill>>,
     pub shapes: Vec<ShapeSnapshot>,
+    /// How the slideshow brings the slide in and moves past it; absent without a transition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<pptx_parse::SlideTransition>,
+    /// The effects of the slide's main sequence, in the order they play.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub animations: Vec<crate::AnimationSnapshot>,
 }
 
 /// One slide's snapshot plus deck geometry — the slide-scoped render input.
@@ -969,6 +975,8 @@ pub enum EditError {
     Json(String),
     #[error("could not write PPTX: {0}")]
     Write(String),
+    #[error("invalid animation: {0}")]
+    InvalidAnimation(String),
 }
 
 pub type EditResult<T> = Result<T, EditError>;

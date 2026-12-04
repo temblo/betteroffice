@@ -2,7 +2,7 @@
 //! through byte for byte; edited slides are patched at the XML level so
 //! unmodeled markup survives.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use ooxml_drawingml::{
@@ -16,6 +16,7 @@ use crate::model::{
     Bullet, BulletFont, LineSpacing, PptxPackage, RunProperties, ShapeElements, SlideReference,
     TextAutofit,
 };
+use crate::timing::{TimingWrite, TransitionWrite};
 use crate::xml::{
     DRAWINGML_NS, PRESENTATIONML_NS, ParseBudget, ParseLimits, XmlElement, XmlNode,
     alternate_content_branch_index, parse_xml, serialize_xml, serialize_xml_fragment,
@@ -97,6 +98,10 @@ pub enum SlideWrite {
         layout_part_path: Option<String>,
         /// A new `@show`: `Some(true)` hides the slide.
         hidden: Option<bool>,
+        /// A new `p:transition`.
+        transition: Option<TransitionWrite>,
+        /// A new main sequence in `p:timing`.
+        timing: Option<TimingWrite>,
     },
     Clone {
         part_path: String,
@@ -104,6 +109,8 @@ pub enum SlideWrite {
         background: Option<BackgroundWrite>,
         layout_part_path: Option<String>,
         hidden: Option<bool>,
+        transition: Option<TransitionWrite>,
+        timing: Option<TimingWrite>,
     },
     /// Mint a new slide part. `shapes` holds only new shapes and groups.
     Add {
@@ -112,6 +119,8 @@ pub enum SlideWrite {
         shapes: Vec<ShapeWrite>,
         background: Option<BackgroundWrite>,
         hidden: bool,
+        transition: Option<TransitionWrite>,
+        timing: Option<TimingWrite>,
     },
 }
 
@@ -419,6 +428,8 @@ pub fn write_pptx_with_edits(
                 background,
                 layout_part_path,
                 hidden,
+                transition,
+                timing,
             } = slide
             {
                 let bytes = package
@@ -448,8 +459,16 @@ pub fn write_pptx_with_edits(
                 if let Some(hidden) = hidden {
                     set_slide_hidden(&mut root, *hidden);
                 }
+                patch_motion(
+                    &mut root,
+                    transition.as_ref(),
+                    timing.as_ref(),
+                    package.shape_elements,
+                );
                 if root != original_root {
                     let attributes_only = hidden.is_some()
+                        && transition.is_none()
+                        && timing.is_none()
                         && background.is_none()
                         && shapes
                             .iter()
@@ -512,6 +531,8 @@ pub fn write_pptx_with_edits(
                             background,
                             layout_part_path,
                             hidden,
+                            transition,
+                            timing,
                         } => {
                             let bytes = package
                                 .part_bytes(source)
@@ -582,6 +603,12 @@ pub fn write_pptx_with_edits(
                             if let Some(hidden) = hidden {
                                 set_slide_hidden(&mut root, *hidden);
                             }
+                            patch_motion(
+                                &mut root,
+                                transition.as_ref(),
+                                timing.as_ref(),
+                                package.shape_elements,
+                            );
                             sink.store(&part_path, serialize_xml(&root));
                         }
                         SlideWrite::Add {
@@ -590,6 +617,8 @@ pub fn write_pptx_with_edits(
                             shapes,
                             background,
                             hidden,
+                            transition,
+                            timing,
                         } => {
                             let layout = layout_part_path
                                 .clone()
@@ -611,7 +640,7 @@ pub fn write_pptx_with_edits(
                                     slide_relationships_xml(&part_path, layout),
                                 );
                             }
-                            let xml = slide_xml(
+                            let mut xml = slide_xml(
                                 name.as_deref(),
                                 shapes,
                                 background.as_ref(),
@@ -621,6 +650,16 @@ pub fn write_pptx_with_edits(
                                 &mut sink,
                                 &mut budget,
                             )?;
+                            if transition.is_some() || timing.is_some() {
+                                let mut root = parse_xml(&xml, &part_path, &mut budget)?;
+                                patch_motion(
+                                    &mut root,
+                                    transition.as_ref(),
+                                    timing.as_ref(),
+                                    ShapeElements::WithConnectors,
+                                );
+                                xml = serialize_xml(&root);
+                            }
                             sink.store(&part_path, xml);
                         }
                         _ => unreachable!(),
@@ -2338,6 +2377,77 @@ fn background_write_element(
         }
         BackgroundWrite::Clear => None,
     })
+}
+
+/// Writes a slide's transition and main sequence, effects finding their shapes in the tree as
+/// it was written.
+fn patch_motion(
+    root: &mut XmlElement,
+    transition: Option<&TransitionWrite>,
+    timing: Option<&TimingWrite>,
+    elements: ShapeElements,
+) {
+    if transition.is_none() && timing.is_none() {
+        return;
+    }
+    let prefix = resolve_prefix(root, PRESENTATIONML_NS, "p");
+    if let Some(transition) = transition {
+        crate::timing::patch_transition(root, transition, &prefix);
+    }
+    let Some(timing) = timing else {
+        return;
+    };
+    let tree = root
+        .child("cSld")
+        .and_then(|common| common.child("spTree"))
+        .cloned();
+    let live: BTreeSet<u32> = tree
+        .as_ref()
+        .map(|tree| {
+            tree.descendants_named("cNvPr")
+                .into_iter()
+                .filter_map(|properties| properties.attribute("id")?.parse().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let resolve = |path: &[usize]| {
+        tree.as_ref()
+            .and_then(|tree| written_shape_id(tree, path, elements))
+    };
+    crate::timing::patch_timing(root, timing, &prefix, &resolve, &live);
+}
+
+/// The shape elements directly under `parent` as the model counts them, `mc:AlternateContent`
+/// giving the shapes of the branch it reads.
+fn written_shapes(parent: &XmlElement, elements: ShapeElements) -> Vec<&XmlElement> {
+    let mut shapes = Vec::new();
+    for child in parent.child_elements() {
+        if elements.contains(child.local_name()) {
+            shapes.push(child);
+        } else if child.local_name() == "AlternateContent"
+            && let Some(branch) = crate::xml::alternate_content_branch(child)
+        {
+            shapes.extend(written_shapes(branch, elements));
+        }
+    }
+    shapes
+}
+
+/// `p:cNvPr/@id` of the shape at `path` in a written shape tree.
+fn written_shape_id(parent: &XmlElement, path: &[usize], elements: ShapeElements) -> Option<u32> {
+    let (first, rest) = path.split_first()?;
+    let shape = *written_shapes(parent, elements).get(*first)?;
+    if rest.is_empty() {
+        return shape
+            .descendants_named("cNvPr")
+            .first()?
+            .attribute("id")?
+            .parse()
+            .ok();
+    }
+    (shape.local_name() == "grpSp")
+        .then(|| written_shape_id(shape, rest, elements))
+        .flatten()
 }
 
 /// `p:sld/@show`: absent for a shown slide, `0` for a hidden one.

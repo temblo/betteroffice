@@ -93,6 +93,11 @@ enum Op {
     MoveSection(String, u32),
     SetSlideSize(crate::SlideSize, crate::SlideSizeMode),
     MaterializeMasters,
+    SetSlideTransition(String, crate::TransitionPatch),
+    AddAnimation(String, crate::AnimationDraft),
+    SetAnimation(String, String, crate::AnimationPatch),
+    RemoveAnimation(String, String),
+    MoveAnimation(String, String, u32),
     AddTextBox(String, ShapeDraft),
     AddShape(String, PresetShapeDraft),
     AddPicture(String, PictureDraft),
@@ -533,6 +538,26 @@ impl WireOp {
                     tuple(a, 1, 2)?;
                 Op::SetSlideSize(size, mode.unwrap_or_default())
             }
+            "setSlideTransition" => {
+                let (id, patch) = tuple(a, 2, 2)?;
+                Op::SetSlideTransition(id, patch)
+            }
+            "addAnimation" => {
+                let (id, draft) = tuple(a, 2, 2)?;
+                Op::AddAnimation(id, draft)
+            }
+            "setAnimation" => {
+                let (slide, id, patch) = tuple(a, 3, 3)?;
+                Op::SetAnimation(slide, id, patch)
+            }
+            "removeAnimation" => {
+                let (slide, id) = tuple(a, 2, 2)?;
+                Op::RemoveAnimation(slide, id)
+            }
+            "moveAnimation" => {
+                let (slide, id, index) = tuple(a, 3, 3)?;
+                Op::MoveAnimation(slide, id, index)
+            }
             "materializeMasters" => {
                 if !a.is_empty() {
                     return Err(PeerError::new("arguments", "wrong argument tuple length"));
@@ -818,6 +843,17 @@ impl Op {
             Self::MoveSection(id, index) => value(session.move_section(&ctx, id, *index)?),
             Self::SetSlideSize(size, mode) => value(session.set_slide_size(&ctx, size, *mode)?),
             Self::MaterializeMasters => value(session.materialize_masters()?),
+            Self::SetSlideTransition(id, patch) => {
+                value(session.set_slide_transition(&ctx, id, patch)?)
+            }
+            Self::AddAnimation(id, draft) => value(session.add_animation(&ctx, id, draft)?),
+            Self::SetAnimation(slide, id, patch) => {
+                value(session.set_animation(&ctx, slide, id, patch)?)
+            }
+            Self::RemoveAnimation(slide, id) => value(session.remove_animation(&ctx, slide, id)?),
+            Self::MoveAnimation(slide, id, index) => {
+                value(session.move_animation(&ctx, slide, id, *index)?)
+            }
             Self::AddTextBox(id, draft) => value(session.add_text_box(&ctx, id, draft)?),
             Self::AddShape(id, draft) => value(session.add_shape(&ctx, id, draft)?),
             Self::AddPicture(id, draft) => value(session.add_picture(&ctx, id, draft)?),
@@ -969,6 +1005,11 @@ impl Op {
             | Self::SetSlideLayout(id, _, _)
             | Self::SetSlideHidden(id, _)
             | Self::SetSlideBackground(id, _)
+            | Self::SetSlideTransition(id, _)
+            | Self::AddAnimation(id, _)
+            | Self::SetAnimation(id, _, _)
+            | Self::RemoveAnimation(id, _)
+            | Self::MoveAnimation(id, _, _)
             | Self::SetStoryParagraphs(id, _) => {
                 targets.insert(id.clone());
             }

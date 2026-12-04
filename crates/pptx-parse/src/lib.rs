@@ -20,6 +20,7 @@ mod table_style;
 #[doc(hidden)]
 pub mod test_counters;
 mod theme;
+mod timing;
 mod write;
 mod xml;
 
@@ -39,6 +40,12 @@ pub use package::{
     parse_pptx_without_connectors, slide_theme, with_parent_edits, write_pptx,
 };
 pub use relationships::{Relationship, TargetMode, relationship_types};
+pub use timing::{
+    AnimationClass, AnimationEffect, AnimationTrigger, EMPHASIS_EFFECTS, ENTRANCE_EFFECTS,
+    EffectTarget, EffectWrite, SlideTransition, TRANSITION_KINDS, TimingWrite, TransitionWrite,
+    animation_default_amount, animation_directions, animation_effects, transition_directions,
+    transition_takes_black,
+};
 pub use write::{
     AltTextWrite, BackgroundWrite, DeckWrite, GroupAdd, InheritedTransform, LinkWrite, NotesWrite,
     ParagraphWrite, ParentWrite, PictureAdd, RunWrite, SectionWrite, ShapeAdd, ShapePatch,

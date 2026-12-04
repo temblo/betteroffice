@@ -370,6 +370,43 @@ struct SlideLayoutMappingArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SlideTransitionArgs {
+    slide_id: String,
+    transition: crate::TransitionPatch,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AddAnimationArgs {
+    slide_id: String,
+    animation: crate::AnimationDraft,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetAnimationArgs {
+    slide_id: String,
+    animation_id: String,
+    patch: crate::AnimationPatch,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AnimationArgs {
+    slide_id: String,
+    animation_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MoveAnimationArgs {
+    slide_id: String,
+    animation_id: String,
+    to_index: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SlideHiddenArgs {
     slide_id: String,
     hidden: bool,
@@ -1404,6 +1441,70 @@ impl Document {
         json(
             self.session
                 .set_slide_hidden(&local_context(), &args.slide_id, args.hidden)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn slide_motion_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: SlideArgs = parse_args(args)?;
+        json(
+            self.session
+                .slide_motion(&args.slide_id)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_slide_transition_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: SlideTransitionArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_slide_transition(&local_context(), &args.slide_id, &args.transition)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn add_animation_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: AddAnimationArgs = parse_args(args)?;
+        json(
+            self.session
+                .add_animation(&local_context(), &args.slide_id, &args.animation)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_animation_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: SetAnimationArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_animation(
+                    &local_context(),
+                    &args.slide_id,
+                    &args.animation_id,
+                    &args.patch,
+                )
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn remove_animation_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: AnimationArgs = parse_args(args)?;
+        json(
+            self.session
+                .remove_animation(&local_context(), &args.slide_id, &args.animation_id)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn move_animation_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: MoveAnimationArgs = parse_args(args)?;
+        json(
+            self.session
+                .move_animation(
+                    &local_context(),
+                    &args.slide_id,
+                    &args.animation_id,
+                    args.to_index,
+                )
                 .map_err(message_error)?,
         )
     }
