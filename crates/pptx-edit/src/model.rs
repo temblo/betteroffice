@@ -653,6 +653,7 @@ pub(crate) mod picture_media_base64 {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
         let encoded = String::deserialize(deserializer)?;
+        crate::picture::check_encoded_picture(&encoded).map_err(serde::de::Error::custom)?;
         base64::engine::general_purpose::STANDARD
             .decode(encoded)
             .map_err(serde::de::Error::custom)

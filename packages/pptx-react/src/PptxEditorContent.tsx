@@ -337,7 +337,7 @@ function loadImageSize(dataUrl: string): Promise<{ width: number; height: number
 const MAX_INSERT_IMAGE_BYTES = 8 * 1024 * 1024;
 const INSERT_IMAGE_TYPES: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
-  bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', webp: 'image/webp', svg: 'image/svg+xml',
+  bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', webp: 'image/webp',
 };
 
 /** Windows/Office caret phase. */

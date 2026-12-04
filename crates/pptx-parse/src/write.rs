@@ -682,6 +682,13 @@ pub fn write_pptx_with_edits(
             }
         }
     }
+    prune_unused_media(
+        package,
+        &mut replacements,
+        &mut new_parts,
+        &mut removed_paths,
+        &mut budget,
+    )?;
     let mut parts = Vec::with_capacity(package.parts.len() + new_parts.len());
     for part in &package.parts {
         if removed_paths.contains(&part.path) {
@@ -695,6 +702,133 @@ pub fn write_pptx_with_edits(
     parts.extend(new_parts);
     ooxml_opc::rezip_parts_preserving(&parts, package.source_container.as_bytes())
         .map_err(PptxError::Container)
+}
+
+/// The part a relationship part belongs to: `dir/_rels/name.rels` to `dir/name`.
+fn relationships_source(path: &str) -> Option<String> {
+    let (directory, name) = path.rsplit_once("_rels/")?;
+    Some(format!("{directory}{}", name.strip_suffix(".rels")?))
+}
+
+fn attribute_values(element: &XmlElement, values: &mut HashSet<String>) {
+    values.extend(element.attributes.values().cloned());
+    for child in &element.children {
+        if let XmlNode::Element(child) = child {
+            attribute_values(child, values);
+        }
+    }
+}
+
+/// Drops the image relationships of slides this save rewrote that their XML no longer names,
+/// and the media parts no relationship left in the package reaches.
+fn prune_unused_media(
+    package: &PptxPackage,
+    replacements: &mut HashMap<String, Vec<u8>>,
+    new_parts: &mut Vec<(String, Vec<u8>)>,
+    removed_paths: &mut HashSet<String>,
+    budget: &mut ParseBudget<'_>,
+) -> Result<(), PptxError> {
+    let is_slide = |path: &str| {
+        path.strip_prefix("ppt/slides/")
+            .is_some_and(|name| !name.contains('/') && name.ends_with(".xml"))
+    };
+    let mut slides: Vec<String> = replacements
+        .keys()
+        .chain(new_parts.iter().map(|(path, _)| path))
+        .filter(|path| is_slide(path) && !removed_paths.contains(*path))
+        .cloned()
+        .collect();
+    slides.sort();
+    let mut sink = PartSink {
+        package,
+        replacements,
+        new_parts,
+    };
+    let mut candidates = HashSet::new();
+    for slide in slides {
+        let relationships_path = slide_relationships_path(&slide);
+        let (Some(xml), Some(relationships)) = (
+            sink.current(&slide),
+            sink.current(&relationships_path),
+        ) else {
+            continue;
+        };
+        let mut used = HashSet::new();
+        attribute_values(&parse_xml(&xml, &slide, budget)?, &mut used);
+        let mut root = parse_xml(&relationships, &relationships_path, budget)?;
+        let before = root.children.len();
+        root.children.retain(|child| {
+            let XmlNode::Element(element) = child else {
+                return true;
+            };
+            let unused = element.local_name() == "Relationship"
+                && element.attribute("Type") == Some(IMAGE_RELATIONSHIP_TYPE)
+                && element.attribute("TargetMode") != Some("External")
+                && element.attribute("Id").is_some_and(|id| !used.contains(id));
+            if unused
+                && let Some(target) = element.attribute("Target")
+                && let Ok(resolved) = crate::relationships::resolve_target(&slide, target)
+            {
+                candidates.insert(resolved);
+            }
+            !unused
+        });
+        if root.children.len() != before {
+            sink.store(&relationships_path, serialize_xml(&root));
+        }
+    }
+    if candidates.is_empty() {
+        return Ok(());
+    }
+    let mut relationship_parts: Vec<String> = package
+        .parts
+        .iter()
+        .map(|part| part.path.clone())
+        .chain(sink.new_parts.iter().map(|(path, _)| path.clone()))
+        .filter(|path| path.ends_with(".rels") && !removed_paths.contains(path))
+        .collect();
+    relationship_parts.sort();
+    relationship_parts.dedup();
+    for path in relationship_parts {
+        let (Some(source), Some(bytes)) = (relationships_source(&path), sink.current(&path))
+        else {
+            continue;
+        };
+        let root = parse_xml(&bytes, &path, budget)?;
+        for element in root.children_named("Relationship") {
+            if element.attribute("TargetMode") == Some("External") {
+                continue;
+            }
+            if let Some(target) = element.attribute("Target")
+                && let Ok(resolved) = crate::relationships::resolve_target(&source, target)
+            {
+                candidates.remove(&resolved);
+            }
+        }
+        if candidates.is_empty() {
+            return Ok(());
+        }
+    }
+    let content_types_path = "[Content_Types].xml";
+    if let Some(bytes) = sink.current(content_types_path) {
+        let mut root = parse_xml(&bytes, content_types_path, budget)?;
+        let before = root.children.len();
+        root.children.retain(|child| match child {
+            XmlNode::Element(element) if element.local_name() == "Override" => element
+                .attribute("PartName")
+                .and_then(|name| name.strip_prefix('/'))
+                .is_none_or(|name| !candidates.contains(name)),
+            _ => true,
+        });
+        if root.children.len() != before {
+            sink.store(content_types_path, serialize_xml(&root));
+        }
+    }
+    for media in candidates {
+        sink.forget(&media);
+        removed_paths.insert(media);
+    }
+    Ok(())
 }
 
 struct MintedSlide {

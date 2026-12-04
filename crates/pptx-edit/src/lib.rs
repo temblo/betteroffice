@@ -64,7 +64,8 @@ pub use paragraph_properties::AUTONUMBER_SCHEMES;
 #[doc(hidden)]
 pub use peer::{PeerError, PeerFont};
 pub use picture::{
-    AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt,
+    AltTextDraft, AltTextReceipt, MAX_PICTURE_BYTES, PictureCropFractions, PictureMedia,
+    PictureReceipt,
 };
 pub use proposal_diff::*;
 pub use proposals::*;

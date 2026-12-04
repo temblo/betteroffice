@@ -8,9 +8,16 @@ use crate::deck::{
 };
 use crate::{DeckSession, EditCtx, EditError, EditResult, ShapeRect};
 
-const MAX_PICTURE_BYTES: usize = 8 * 1024 * 1024;
+/// Largest image a picture takes.
+pub const MAX_PICTURE_BYTES: usize = 8 * 1024 * 1024;
+/// Base64 characters of the largest image.
+pub(crate) const MAX_PICTURE_BASE64: usize = MAX_PICTURE_BYTES.div_ceil(3) * 4;
+const MAX_PICTURE_SIDE: u32 = 16_384;
+const MAX_PICTURE_PIXELS: u64 = 40_000_000;
 const MAX_ALT_TEXT_UNITS: usize = 16_000;
 const CROP_UNITS: f64 = 100_000.0;
+/// The most a centred crop cuts from each edge, leaving the 1% of the image a crop keeps.
+const MAX_CENTERED_CUT: f64 = 0.495;
 const EMU_PER_PIXEL: f64 = 9_525.0;
 
 /// Fractions of the image cut away at each edge.
@@ -99,7 +106,81 @@ pub struct AltTextReceipt {
     pub decorative: bool,
 }
 
-/// Pixel width and height of a PNG, JPEG, GIF, BMP or WebP image.
+/// Refuses image data longer than a picture takes, before it is decoded.
+pub(crate) fn check_encoded_picture(encoded: &str) -> EditResult<()> {
+    if encoded.len() > MAX_PICTURE_BASE64 {
+        return Err(EditError::InvalidState(format!(
+            "image data exceeds the {MAX_PICTURE_BYTES}-byte limit"
+        )));
+    }
+    Ok(())
+}
+
+/// The MIME type a picture's bytes are, read from their first bytes.
+fn sniffed_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.starts_with(b"BM") {
+        Some("image/bmp")
+    } else if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") {
+        Some("image/tiff")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// Checks an image a picture is given and returns its MIME type as the file stores it: PNG,
+/// JPEG, GIF, BMP, TIFF or WebP whose bytes are that type, at most 8 MiB, 16,384 pixels a side
+/// and 40 megapixels. SVG is refused: PowerPoint needs a PNG beside it, which the engine cannot
+/// draw, and its markup would go into the file unchecked.
+pub(crate) fn validate_picture(content_type: &str, bytes: &[u8]) -> EditResult<&'static str> {
+    let refuse = |message: String| Err(EditError::InvalidState(message));
+    if bytes.is_empty() {
+        return refuse("a picture needs image data".into());
+    }
+    if bytes.len() > MAX_PICTURE_BYTES {
+        return refuse(format!(
+            "image is {} bytes, exceeds the {MAX_PICTURE_BYTES}-byte limit",
+            bytes.len()
+        ));
+    }
+    let declared = match content_type.to_ascii_lowercase().as_str() {
+        "image/svg+xml" => {
+            return refuse("SVG images are not supported; give a PNG or JPEG instead".into());
+        }
+        "image/jpg" | "image/jpeg" => "image/jpeg",
+        "image/png" => "image/png",
+        "image/gif" => "image/gif",
+        "image/bmp" => "image/bmp",
+        "image/tiff" => "image/tiff",
+        "image/webp" => "image/webp",
+        other => return refuse(format!("unsupported image type {other:?}")),
+    };
+    if sniffed_type(bytes) != Some(declared) {
+        return refuse(format!("the image data is not {declared}"));
+    }
+    let Some((width, height)) = image_size(bytes) else {
+        return refuse("the image's size cannot be read".into());
+    };
+    if width > MAX_PICTURE_SIDE
+        || height > MAX_PICTURE_SIDE
+        || u64::from(width) * u64::from(height) > MAX_PICTURE_PIXELS
+    {
+        return refuse(format!(
+            "the image is {width} by {height} pixels; pictures take at most {MAX_PICTURE_SIDE} \
+             a side and {MAX_PICTURE_PIXELS} pixels"
+        ));
+    }
+    Ok(declared)
+}
+
+/// Pixel width and height of a PNG, JPEG, GIF, BMP, TIFF or WebP image.
 pub(crate) fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
     let be32 = |at: usize| -> Option<u32> {
         Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
@@ -121,6 +202,8 @@ pub(crate) fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
         jpeg_size(bytes)?
     } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         webp_size(bytes)?
+    } else if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") {
+        tiff_size(bytes)?
     } else {
         return None;
     };
@@ -148,6 +231,44 @@ fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
         at += 2 + length;
     }
     None
+}
+
+/// The first image's width and length tags of a TIFF.
+fn tiff_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let little = bytes.starts_with(b"II");
+    let u16_at = |at: usize| -> Option<u32> {
+        let pair: [u8; 2] = bytes.get(at..at + 2)?.try_into().ok()?;
+        Some(u32::from(if little {
+            u16::from_le_bytes(pair)
+        } else {
+            u16::from_be_bytes(pair)
+        }))
+    };
+    let u32_at = |at: usize| -> Option<u32> {
+        let quad: [u8; 4] = bytes.get(at..at + 4)?.try_into().ok()?;
+        Some(if little {
+            u32::from_le_bytes(quad)
+        } else {
+            u32::from_be_bytes(quad)
+        })
+    };
+    let directory = usize::try_from(u32_at(4)?).ok()?;
+    let entries = usize::try_from(u16_at(directory)?).ok()?;
+    let (mut width, mut height) = (None, None);
+    for index in 0..entries.min(512) {
+        let entry = directory + 2 + index * 12;
+        let value = match u16_at(entry + 2)? {
+            3 => u16_at(entry + 8)?,
+            4 => u32_at(entry + 8)?,
+            _ => continue,
+        };
+        match u16_at(entry)? {
+            256 => width = Some(value),
+            257 => height = Some(value),
+            _ => {}
+        }
+    }
+    Some((width?, height?))
 }
 
 fn webp_size(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -400,23 +521,7 @@ impl DeckSession {
         shape_id: &str,
         media: &PictureMedia,
     ) -> EditResult<PictureReceipt> {
-        if media.media_bytes.is_empty() {
-            return Err(EditError::InvalidState(
-                "a picture needs image data".to_owned(),
-            ));
-        }
-        if media.media_bytes.len() > MAX_PICTURE_BYTES {
-            return Err(EditError::InvalidState(format!(
-                "image is {} bytes, exceeds the {MAX_PICTURE_BYTES}-byte limit",
-                media.media_bytes.len()
-            )));
-        }
-        if !pptx_parse::is_supported_image_content_type(&media.content_type) {
-            return Err(EditError::InvalidState(format!(
-                "unsupported image type {:?}",
-                media.content_type
-            )));
-        }
+        let content_type = validate_picture(&media.content_type, &media.media_bytes)?;
         let (shape, frame) = {
             let txn = self.doc.transact();
             self.picture_frame(&txn, slide_id, shape_id)?
@@ -424,20 +529,23 @@ impl DeckSession {
         let mut crop = PictureCropFractions::default();
         if let Some((width, height)) = image_size(&media.media_bytes) {
             let image = f64::from(width) / f64::from(height);
-            let box_ratio = frame.rect.width as f64 / frame.rect.height.max(1) as f64;
+            let box_ratio = frame.rect.width.max(1) as f64 / frame.rect.height.max(1) as f64;
+            let cut = |ratio: f64| ((1.0 - ratio) / 2.0).clamp(0.0, MAX_CENTERED_CUT);
             if image > box_ratio {
-                let cut = (1.0 - box_ratio / image) / 2.0;
-                crop.left = cut;
-                crop.right = cut;
+                crop.left = cut(box_ratio / image);
+                crop.right = crop.left;
             } else if image < box_ratio {
-                let cut = (1.0 - image / box_ratio) / 2.0;
-                crop.top = cut;
-                crop.bottom = cut;
+                crop.top = cut(image / box_ratio);
+                crop.bottom = crop.top;
             }
         }
         let crop = PictureCropFractions::of(&crop.units());
         crop.validate()?;
-        self.write_frame(context, &shape, frame.rect, crop, Some(media))?;
+        let media = PictureMedia {
+            content_type: content_type.to_owned(),
+            media_bytes: media.media_bytes.clone(),
+        };
+        self.write_frame(context, &shape, frame.rect, crop, Some(&media))?;
         Ok(PictureReceipt {
             slide_id: slide_id.into(),
             shape_id: shape_id.into(),

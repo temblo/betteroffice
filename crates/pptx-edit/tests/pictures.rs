@@ -411,3 +411,183 @@ fn concurrent_crop_and_replace_converge_on_every_replica() {
     assert_eq!(merged.width, 2_000_000);
     assert_eq!(first.save().unwrap(), second.save().unwrap());
 }
+
+/// A JPEG header with a baseline frame of `width` by `height`, enough to read its size.
+fn jpeg(width: u16, height: u16) -> Vec<u8> {
+    let mut bytes = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x11, 0x08];
+    bytes.extend(height.to_be_bytes());
+    bytes.extend(width.to_be_bytes());
+    bytes.extend([0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xD9]);
+    bytes
+}
+
+/// A PNG whose header claims `width` by `height` pixels.
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = png(1, 1, |_, _| [0, 0, 0]);
+    bytes[16..20].copy_from_slice(&width.to_be_bytes());
+    bytes[20..24].copy_from_slice(&height.to_be_bytes());
+    bytes
+}
+
+fn media_parts(bytes: &[u8]) -> Vec<String> {
+    ooxml_opc::unzip_parts(bytes)
+        .unwrap()
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| name.starts_with("ppt/media/"))
+        .collect()
+}
+
+fn image_relationships(bytes: &[u8], slide: &str) -> Vec<String> {
+    let rels = String::from_utf8(part(bytes, &slide.replace("slides/", "slides/_rels/").replace(".xml", ".xml.rels"))).unwrap();
+    rels.split("<Relationship ")
+        .skip(1)
+        .filter(|relationship| relationship.contains("relationships/image\""))
+        .map(|relationship| relationship.to_owned())
+        .collect()
+}
+
+#[test]
+fn svg_images_are_refused_with_a_reason() {
+    let session = DeckSession::open(&deck(), 9_260).unwrap();
+    let (slide, shape) = ids(&session);
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#.to_vec();
+    let media = PictureMedia {
+        content_type: "image/svg+xml".into(),
+        media_bytes: svg.clone(),
+    };
+    let error = session
+        .replace_picture(&EditCtx::local("test"), &slide, &shape, &media)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("SVG"), "{error}");
+    let draft = pptx_edit::PictureDraft {
+        name: "Vector".into(),
+        rect: PICTURE_RECT,
+        content_type: "image/svg+xml".into(),
+        media_bytes: svg.clone(),
+    };
+    assert!(session.add_picture(&EditCtx::local("test"), &slide, &draft).is_err());
+    let outcome = batch(
+        &session,
+        json!([{"op": "replacePicture", "target": {"slideId": slide, "shapeId": shape},
+            "picture": {"contentType": "image/svg+xml",
+                "mediaBase64": base64::engine::general_purpose::STANDARD.encode(&svg)}}]),
+    );
+    assert_eq!(outcome["failure"]["code"], "invalid-step", "{outcome}");
+    assert!(
+        outcome["failure"]["message"].as_str().unwrap().contains("SVG"),
+        "{outcome}"
+    );
+}
+
+#[test]
+fn image_data_is_measured_before_decoding_and_checked_against_its_type_and_size() {
+    let too_long = "A".repeat((pptx_edit::MAX_PICTURE_BYTES / 3 + 2) * 4);
+    let error = serde_json::from_value::<PictureMedia>(
+        json!({"contentType": "image/png", "mediaBase64": too_long}),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("limit"), "{error}");
+
+    let session = DeckSession::open(&deck(), 9_261).unwrap();
+    let (slide, shape) = ids(&session);
+    let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    for (content_type, bytes, reason) in [
+        ("image/jpeg", quadrants(4, 4), "is not image/jpeg"),
+        ("image/png", png_header(20_000, 10), "pixels"),
+        ("image/png", png_header(8_000, 8_000), "pixels"),
+        ("image/png", b"\x89PNG\r\n\x1a\n".to_vec(), "size"),
+        ("text/html", quadrants(4, 4), "unsupported"),
+    ] {
+        let outcome = batch(
+            &session,
+            json!([{"op": "replacePicture", "target": {"slideId": slide, "shapeId": shape},
+                "picture": {"contentType": content_type, "mediaBase64": encode(&bytes)}}]),
+        );
+        assert_eq!(outcome["failure"]["code"], "invalid-step", "{content_type}: {outcome}");
+        assert!(
+            outcome["failure"]["message"].as_str().unwrap().contains(reason),
+            "{content_type}: {outcome}"
+        );
+    }
+
+    let draft = pptx_edit::PictureDraft {
+        name: "Shot".into(),
+        rect: PICTURE_RECT,
+        content_type: "image/jpg".into(),
+        media_bytes: jpeg(64, 32),
+    };
+    session
+        .add_picture(&EditCtx::local("test"), &slide, &draft)
+        .unwrap();
+    let saved = session.save().unwrap();
+    let types = String::from_utf8(part(&saved, "[Content_Types].xml")).unwrap();
+    assert!(!types.contains("image/jpg\""), "{types}");
+    assert!(types.contains("image/jpeg"), "{types}");
+}
+
+#[test]
+fn an_image_of_any_shape_fits_a_frame_it_replaces_into() {
+    let session = DeckSession::open(&deck(), 9_262).unwrap();
+    let (slide, shape) = ids(&session);
+    for (width, height) in [(1_000, 1), (1, 1_000)] {
+        let receipt = session
+            .replace_picture(
+                &EditCtx::local("test"),
+                &slide,
+                &shape,
+                &PictureMedia {
+                    content_type: "image/png".into(),
+                    media_bytes: png(width, height, |_, _| [10, 20, 30]),
+                },
+            )
+            .unwrap();
+        let cut = receipt.crop.left + receipt.crop.right + receipt.crop.top + receipt.crop.bottom;
+        assert!((cut - 0.99).abs() < 1e-9, "{:?}", receipt.crop);
+        assert_eq!(receipt.rect, PICTURE_RECT);
+    }
+}
+
+#[test]
+fn a_replaced_image_leaves_the_file_unless_another_slide_or_picture_uses_it() {
+    let session = DeckSession::open(&deck(), 9_263).unwrap();
+    let (slide, shape) = ids(&session);
+    let before = session.save().unwrap();
+    assert_eq!(media_parts(&before).len(), 1);
+    let replacement = PictureMedia {
+        content_type: "image/png".into(),
+        media_bytes: png(40, 20, |_, _| [200, 10, 10]),
+    };
+    session
+        .replace_picture(&EditCtx::local("test"), &slide, &shape, &replacement)
+        .unwrap();
+    let saved = session.save().unwrap();
+    assert_eq!(media_parts(&saved).len(), 1, "{:?}", media_parts(&saved));
+    assert_ne!(media_parts(&saved), media_parts(&before));
+    assert_eq!(image_relationships(&saved, picture_deck::SLIDE).len(), 1);
+    let reopened = DeckSession::open(&saved, 9_264).unwrap();
+    assert_eq!(
+        reopened.media_bytes(&media_parts(&saved)[0]).unwrap(),
+        replacement.media_bytes
+    );
+
+    let shared = DeckSession::open(&before, 9_265).unwrap();
+    let (slide, _) = ids(&shared);
+    shared
+        .duplicate_slide(&EditCtx::local("test"), &slide, 1)
+        .unwrap();
+    let duplicated = DeckSession::open(&shared.save().unwrap(), 9_266).unwrap();
+    let (slide, shape) = ids(&duplicated);
+    duplicated
+        .replace_picture(&EditCtx::local("test"), &slide, &shape, &replacement)
+        .unwrap();
+    let saved = duplicated.save().unwrap();
+    assert_eq!(
+        media_parts(&saved).len(),
+        2,
+        "the other slide keeps the first image: {:?}",
+        media_parts(&saved)
+    );
+}

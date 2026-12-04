@@ -6,7 +6,7 @@ import type {
   TableDraft, TableStyleOptions,
 } from '../types';
 
-export const PICTURE_CONTENT_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/bmp', 'image/tiff', 'image/webp', 'image/svg+xml'];
+export const PICTURE_CONTENT_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/bmp', 'image/tiff', 'image/webp'];
 export const TABLE_BORDER_EDGES = ['all', 'outside', 'inside', 'none', 'top', 'bottom', 'left', 'right', 'insideHorizontal', 'insideVertical'];
 const TABLE_STYLE_FLAGS = ['firstRow', 'lastRow', 'firstCol', 'lastCol', 'bandRow', 'bandCol'];
 const MAX_NEW_TABLE_SIDE = 75;

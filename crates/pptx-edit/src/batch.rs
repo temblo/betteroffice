@@ -2213,14 +2213,9 @@ fn plan_picture(deck: &Deck<'_>, index: u32, step: &EditStep) -> Result<Planned,
                 crop.validate()
                     .map_err(|error| invalid(error, &requested))?;
             }
-            if let Effect::Picture(picture) = effect
-                && (picture.media_bytes.is_empty()
-                    || !pptx_parse::is_supported_image_content_type(&picture.content_type))
-            {
-                return Err(invalid(
-                    "a picture needs a PNG, JPEG, GIF, BMP, TIFF, WebP or SVG image",
-                    &requested,
-                ));
+            if let Effect::Picture(picture) = effect {
+                crate::picture::validate_picture(&picture.content_type, &picture.media_bytes)
+                    .map_err(|error| invalid(error, &requested))?;
             }
         }
     }

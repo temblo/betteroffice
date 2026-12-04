@@ -1932,7 +1932,7 @@ fn a_shape_added_to_an_emptied_slide_lands_after_the_group_properties() {
 fn an_added_picture_mints_its_media_part_content_type_and_relationship() {
     let session = open();
     let slide_id = session.snapshot().unwrap().slides[0].id.clone();
-    let png_bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+    let png_bytes = tiny_png();
     session
         .add_picture(
             &context(),
@@ -3606,7 +3606,7 @@ fn picture_draft() -> pptx_edit::PictureDraft {
             height: 4000,
         },
         content_type: "image/png".to_owned(),
-        media_bytes: vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10],
+        media_bytes: tiny_png(),
     }
 }
 
@@ -4329,4 +4329,12 @@ fn set_slide_layout_without_mapping_keeps_slide_xml_verbatim() {
         saved["ppt/slides/slide2.xml"],
         original["ppt/slides/slide2.xml"]
     );
+}
+
+/// A 1 by 1 PNG.
+fn tiny_png() -> Vec<u8> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        .unwrap()
 }

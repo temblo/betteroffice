@@ -29,7 +29,7 @@ function displayCoordinate(emu: number): number {
 }
 
 const imageTypes: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
-  gif: 'image/gif', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', webp: 'image/webp', svg: 'image/svg+xml' };
+  gif: 'image/gif', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', webp: 'image/webp' };
 
 export const peerlessImagePreparation = {
   async prepare(file: File, run: PeerlessPresentation): Promise<{ bytes: ArrayBuffer; contentType: string; width: number; height: number }> {

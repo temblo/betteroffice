@@ -1,3 +1,4 @@
+use base64::Engine as _;
 use pptx_edit::{DeckSession, EditCtx, ProposalEdit, ProposalError, ProposalRequest, ShapeRect};
 use std::sync::{
     Arc,
@@ -1062,7 +1063,13 @@ fn proposal_picture_cap_counts_decoded_bytes_and_the_total() {
                 height: 100000,
             },
             content_type: "image/png".into(),
-            media_bytes: vec![0; size],
+            media_bytes: {
+                let mut bytes = base64::engine::general_purpose::STANDARD
+                    .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+                    .unwrap();
+                bytes.resize(size, 0);
+                bytes
+            },
         },
     };
     for edits in [

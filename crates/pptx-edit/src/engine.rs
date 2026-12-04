@@ -1354,6 +1354,7 @@ impl Document {
 
     pub fn add_picture_json(&self, args: &str) -> Result<String, EngineError> {
         let args: AddPictureArgs = parse_args(args)?;
+        crate::picture::check_encoded_picture(&args.media_base64).map_err(message_error)?;
         let media_bytes = base64::engine::general_purpose::STANDARD
             .decode(&args.media_base64)
             .map_err(|error| message_error(format!("invalid image data: {error}")))?;

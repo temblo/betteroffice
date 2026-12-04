@@ -1236,7 +1236,7 @@ export function registerPresentationCommandHandlers(
       }
       const { bytes, contentType } = command.payload;
       if (!(bytes instanceof ArrayBuffer) || bytes.byteLength === 0 || bytes.byteLength > 8 * 1024 * 1024 ||
-        !['image/png', 'image/jpeg', 'image/gif', 'image/bmp', 'image/tiff', 'image/webp', 'image/svg+xml'].includes(contentType)) return 'invalid-payload';
+        !['image/png', 'image/jpeg', 'image/gif', 'image/bmp', 'image/tiff', 'image/webp'].includes(contentType)) return 'invalid-payload';
       let binary = '';
       const data = new Uint8Array(bytes);
       for (let offset = 0; offset < data.length; offset += 8192) binary += String.fromCharCode(...data.subarray(offset, offset + 8192));

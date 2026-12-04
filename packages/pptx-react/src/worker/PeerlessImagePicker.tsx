@@ -7,7 +7,7 @@ export function PeerlessImagePicker({ input, origin, onError }: {
 }) {
   const { t } = useTranslation();
   const preparing = useRef(false);
-  return <input ref={input} type="file" accept="image/png,image/jpeg,image/gif,image/bmp,image/tiff,image/webp,image/svg+xml"
+  return <input ref={input} type="file" accept="image/png,image/jpeg,image/gif,image/bmp,image/tiff,image/webp"
     aria-label={t('objects.insertPicture')} style={{ display: 'none' }} onChange={(event) => {
       const file = event.currentTarget.files?.[0];
       const target = origin.current;
