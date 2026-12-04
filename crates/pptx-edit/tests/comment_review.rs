@@ -446,3 +446,47 @@ fn comment_steps_refuse_at_plan_time_and_change_nothing() {
         assert_eq!(session.encode_state_as_update_v1(), before, "{step}");
     }
 }
+
+#[test]
+fn a_comment_on_a_shape_the_batch_removes_is_refused_at_plan_time() {
+    let session = DeckSession::open(DEMO, 7120).unwrap();
+    let slide = session.snapshot().unwrap().slides[0].clone();
+    let shape = slide.shapes[0].id.clone();
+    let other = slide.shapes[1].id.clone();
+    let before = session.encode_state_as_update_v1();
+    for steps in [
+        json!([
+            {"op": "removeShapes", "target": {"slideId": slide.id}, "shapeIds": [shape]},
+            {"op": "addComment", "target": {"slideId": slide.id}, "shapeId": shape, "author": "A", "text": "t"},
+        ]),
+        json!([
+            {"op": "addComment", "target": {"slideId": slide.id}, "shapeId": shape, "author": "A", "text": "t"},
+            {"op": "removeShapes", "target": {"slideId": slide.id}, "shapeIds": [shape]},
+        ]),
+    ] {
+        let refused = session
+            .apply_edits(&request(&session, steps.clone()))
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(
+            refused.failure.code,
+            EditFailureCode::OverlappingSteps,
+            "{steps}"
+        );
+        assert_eq!(refused.failure.step_index, Some(1), "{steps}");
+        assert_eq!(refused.failure.conflicting_step_index, Some(0), "{steps}");
+        assert_eq!(session.encode_state_as_update_v1(), before);
+    }
+    let applied = session
+        .apply_edits(&request(
+            &session,
+            json!([
+                {"op": "setShapeFill", "target": {"slideId": slide.id, "shapeId": shape}, "color": "#FF0000"},
+                {"op": "addComment", "target": {"slideId": slide.id}, "shapeId": shape, "author": "A", "text": "t"},
+                {"op": "removeShapes", "target": {"slideId": slide.id}, "shapeIds": [other]},
+            ]),
+        ))
+        .unwrap()
+        .unwrap();
+    assert!(applied.applied);
+}

@@ -2732,7 +2732,7 @@ fn plan_comment(
             let created = comment_time(created.as_ref(), &requested)?;
             let initials = initials.clone().unwrap_or_default();
             check(author, &initials, text, &created, &requested)?;
-            Ok(Planned::structural(
+            let mut planned = Planned::structural(
                 index,
                 target,
                 Vec::new(),
@@ -2745,7 +2745,9 @@ fn plan_comment(
                     y_emu: *y_emu,
                     shape_id: shape_id.clone(),
                 }))),
-            ))
+            );
+            planned.shape_id = shape_id.clone();
+            Ok(planned)
         }
         EditStep::ReplyToComment {
             target,
