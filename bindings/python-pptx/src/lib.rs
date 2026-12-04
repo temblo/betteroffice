@@ -1950,17 +1950,20 @@ impl PyPresentation {
         json_result(py, serde_json::to_string(&sections))
     }
 
+    #[pyo3(signature = (before, name, first_name=None))]
     fn add_section(
         &self,
         py: Python<'_>,
         before: &Bound<'_, PyAny>,
         name: &str,
+        first_name: Option<&str>,
     ) -> PyResult<Py<PyAny>> {
         let slide_id = self.resolve_slide_id(before)?;
         let receipt = self.committed(self.presentation.add_section(
             &self.edit_ctx(),
             &slide_id,
             name,
+            first_name,
         ))?;
         json_result(py, serde_json::to_string(&receipt))
     }

@@ -424,8 +424,8 @@ class Presentation:
     def sections(self) -> list[dict[str, Any]]:
         return self._inner.sections_json()
 
-    def add_section(self, before: SlideKey, name: str) -> dict[str, Any]:
-        return self._inner.add_section(before, name)
+    def add_section(self, before: SlideKey, name: str, first_name: str | None = None) -> dict[str, Any]:
+        return self._inner.add_section(before, name, first_name)
 
     def rename_section(self, section_id: str, name: str) -> dict[str, Any]:
         return self._inner.rename_section(section_id, name)
