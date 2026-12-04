@@ -230,7 +230,12 @@ export type PptxEditStep =
   | { op: 'duplicateSlide'; target: PptxSlideTarget; index?: number }
   /** Deletes a slide; a deck keeps at least one. */
   | { op: 'deleteSlide'; target: PptxSlideTarget }
-  | { op: 'moveSlide'; target: PptxSlideTarget; index: number }
+  /**
+   * Moves a slide to deck `index`; with `sectionId`, into that section, `index` lying within it
+   * once the slide has left its place, its start included, so a slide can open a later section or
+   * fill an empty one. Without it the slide joins the section of the slide before it.
+   */
+  | { op: 'moveSlide'; target: PptxSlideTarget; index: number; sectionId?: string }
   /** Puts a slide on another layout of its master; `placeholders` moves placeholder shapes onto the layout's. */
   | { op: 'setSlideLayout'; target: PptxSlideTarget; layoutPartPath: string; placeholders?: PlaceholderMapping[] }
   /** A text box on top of the slide, `\n` separating the paragraphs of `text`; the receipt names it. */
@@ -261,8 +266,11 @@ export type PptxEditStep =
   | { op: 'setSlideHidden'; target: PptxSlideTarget; hidden: boolean }
   /** Stretches an image over the slide as its background, checked as a picture's image is. */
   | { op: 'setSlideBackgroundPicture'; target: PptxSlideTarget; picture: PictureMedia }
-  /** Starts a section at slide `before`; in a deck without sections the slides before it go to a first section. The receipt names it. */
-  | { op: 'addSection'; before: PptxSlideTarget; name: string }
+  /**
+   * Starts a section at slide `before`; in a deck without sections the slides before it go to a
+   * first section named `firstName`, `Default Section` when omitted. The receipt names it.
+   */
+  | { op: 'addSection'; before: PptxSlideTarget; name: string; firstName?: string }
   | { op: 'renameSection'; target: PptxSectionTarget; name: string }
   /** Removes a section and keeps its slides, which join the section before it, or the next. */
   | { op: 'removeSection'; target: PptxSectionTarget }
@@ -270,7 +278,8 @@ export type PptxEditStep =
   | { op: 'moveSection'; target: PptxSectionTarget; index: number }
   /**
    * Resizes the slides; `scale`, the default, scales what slides, layouts and masters hold by one
-   * factor to fit, centred, and `keep` leaves it in place.
+   * factor to fit, centred: places, sizes, the text sizes runs set, line widths, text insets and
+   * comment places. `keep` leaves it in place.
    */
   | { op: 'setSlideSize'; size: SlideSize; mode?: SlideSizeMode };
 

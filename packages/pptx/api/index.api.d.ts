@@ -558,10 +558,17 @@ export type PptxEditStep = {
  | {
     op: 'deleteSlide';
     target: PptxSlideTarget;
-} | {
+}
+/**
+ * Moves a slide to deck `index`; with `sectionId`, into that section, `index` lying within it
+ * once the slide has left its place, its start included, so a slide can open a later section or
+ * fill an empty one. Without it the slide joins the section of the slide before it.
+ */
+ | {
     op: 'moveSlide';
     target: PptxSlideTarget;
     index: number;
+    sectionId?: string;
 }
 /** Puts a slide on another layout of its master; `placeholders` moves placeholder shapes onto the layout's. */
  | {
@@ -612,11 +619,15 @@ export type PptxEditStep = {
     target: PptxSlideTarget;
     picture: PictureMedia;
 }
-/** Starts a section at slide `before`; in a deck without sections the slides before it go to a first section. The receipt names it. */
+/**
+ * Starts a section at slide `before`; in a deck without sections the slides before it go to a
+ * first section named `firstName`, `Default Section` when omitted. The receipt names it.
+ */
  | {
     op: 'addSection';
     before: PptxSlideTarget;
     name: string;
+    firstName?: string;
 } | {
     op: 'renameSection';
     target: PptxSectionTarget;
@@ -635,7 +646,8 @@ export type PptxEditStep = {
 }
 /**
  * Resizes the slides; `scale`, the default, scales what slides, layouts and masters hold by one
- * factor to fit, centred, and `keep` leaves it in place.
+ * factor to fit, centred: places, sizes, the text sizes runs set, line widths, text insets and
+ * comment places. `keep` leaves it in place.
  */
  | {
     op: 'setSlideSize';
@@ -4340,12 +4352,18 @@ export interface PresentationHandle extends CollaborationReplica {
     }): Profiled<SlideReceipt>;
     duplicateSlide(slideId: string, toIndex: number): SlideReceipt;
     deleteSlide(slideId: string): SlideReceipt;
-    moveSlide(slideId: string, toIndex: number): SlideReceipt;
+    /**
+     * Moves a slide to `toIndex`; in section `sectionId` when given, `toIndex` lying within it once
+     * the slide has left its place, its start included, so a slide can open a later section or fill
+     * an empty one. Without it the slide joins the section of the slide before it.
+     */
+    moveSlide(slideId: string, toIndex: number, sectionId?: string): SlideReceipt;
     /**
      * Moves the slides as one block, in deck order, so the first lands at `toIndex` of the
-     * resulting deck. One undo step; receipts only for slides that moved.
+     * resulting deck, in section `sectionId` when given. One undo step; receipts only for slides
+     * that moved.
      */
-    moveSlides(slideIds: readonly string[], toIndex: number): SlideReceipt[];
+    moveSlides(slideIds: readonly string[], toIndex: number, sectionId?: string): SlideReceipt[];
     /** Copies the slides, in deck order, right after the last of them. One undo step. */
     duplicateSlides(slideIds: readonly string[]): SlideReceipt[];
     /** Deletes the slides. One undo step. Refuses to delete every slide. */
@@ -4366,8 +4384,11 @@ export interface PresentationHandle extends CollaborationReplica {
     setSlideBackground(slideId: string, background: SlideBackground): SlideBackgroundReceipt;
     /** Sets the slides' background. One undo step. */
     setSlidesBackground(slideIds: readonly string[], background: SlideBackground): SlideBackgroundReceipt[];
-    /** Starts a section at a slide; in a deck without sections the slides before it go to a first section. */
-    addSection(beforeSlideId: string, name: string): SectionReceipt;
+    /**
+     * Starts a section at a slide; in a deck without sections the slides before it go to a first
+     * section named `firstName`, `Default Section` when omitted.
+     */
+    addSection(beforeSlideId: string, name: string, firstName?: string): SectionReceipt;
     renameSection(sectionId: string, name: string): SectionReceipt;
     /** Removes a section and keeps its slides, which join the section before it, or the next. */
     removeSection(sectionId: string): SectionReceipt;

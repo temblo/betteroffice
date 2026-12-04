@@ -135,7 +135,7 @@ export function registerPresentationCommandHandlers(
     | { kind: 'observer'; enabled: boolean }
     | { kind: 'invoke'; run(): unknown; result?: unknown; method: string; receipt?: PresentationHistoryReceipt }
     | { kind: 'remote'; bytes?: readonly ArrayBuffer[]; pipe?: PipeCommandPayload<PptxPresenceCursor>; receipt?: PresentationHistoryReceipt }
-    | { kind: 'batch'; request: PptxEditRequest; result?: PptxEditResult; receipt?: PresentationHistoryReceipt }
+    | { kind: 'batch'; request: PptxEditRequest; result?: PptxEditResult; receipt?: PresentationHistoryReceipt; dirty?: string[] }
     | { kind: 'font'; font: { family: string; bytes: ArrayBuffer; bold?: boolean; italic?: boolean }; fallback: boolean; fontId?: number }
     | { kind: 'insertSlide'; index: number; layoutPartPath?: string; receipt?: PresentationHistoryReceipt }
     | { kind: 'insertion'; slideId: string; draft: ShapeDraft | PresetShapeDraft | PictureDraft; receipt?: ShapeReceipt }
@@ -1818,8 +1818,8 @@ export function registerPresentationCommandHandlers(
       if (admitted.enabled && !readOnly) {
         opened.addUndoBoundary();
         opened.materializeMasters();
-        opened.addUndoBoundary();
       }
+      opened.addUndoBoundary();
       opened.setMasterView(admitted.enabled);
       typing = undefined;
       composition = undefined;
@@ -1898,11 +1898,10 @@ export function registerPresentationCommandHandlers(
       if (!admitted.result.ok || !admitted.result.applied) return false;
       const ops = new Set(admitted.request.steps.map((step) => step.op));
       admitted.receipt = { applied: true, changedSlideIds: admitted.result.changedSlides,
-        deckSizeChanged: ops.has('setSlideSize') || JSON.stringify(admitted.request.steps).includes('"layout:') ||
-          JSON.stringify(admitted.request.steps).includes('"master:'),
+        deckSizeChanged: ops.has('setSlideSize'),
         slideOrderChanged: ['insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'addSection', 'removeSection',
           'moveSection'].some((op) => ops.has(op as never)) };
-      refreshHistory(command.seq, admitted.receipt);
+      admitted.dirty = refreshHistory(command.seq, admitted.receipt);
       selection = anchored ? resolve(anchored) : null;
       const kept = object && object.slideId === activeSlideId ? selectedObject(object.slideId, object.shapeId) : null;
       objectSelection = kept && kept.token === object!.token ? kept : null;
@@ -2116,7 +2115,8 @@ export function registerPresentationCommandHandlers(
       selections.set(command.seq, selection ? anchor(selection) : null);
       trim();
       const dirtySlideIds = admitted.kind === 'font' ? [...revisions.keys()] : admitted.kind === 'batch' && admitted.result?.ok
-        ? admitted.result.changedSlides : historyDirtySlideIds ?? (committed && activeSlideId !== null ? [activeSlideId] : []);
+        ? admitted.dirty ?? admitted.result.changedSlides
+        : historyDirtySlideIds ?? (committed && activeSlideId !== null ? [activeSlideId] : []);
       for (const slideId of dirtySlideIds) {
         const revision = revisions.get(slideId);
         if (revision !== undefined) revisions.set(slideId, revision + 1);

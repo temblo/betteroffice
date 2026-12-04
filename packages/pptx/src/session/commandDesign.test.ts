@@ -137,3 +137,66 @@ test('the_master_view_lists_and_edits_masters_and_layouts_then_returns_to_the_sl
     expect(part).toContain('Layout title');
   } finally { await session.dispose(); }
 });
+
+test('slides_move_to_the_start_of_a_later_section_and_the_first_section_takes_the_given_name', async () => {
+  const session = await open(await fixture());
+  try {
+    let ack = await threeSlides(session);
+    const ids = ack.slides!.map((slide) => slide.id);
+    ack = await session.command(ack, 3, invoke('addSection', ids[1], 'Later', 'Sección predeterminada'));
+    expect(ack.sections!.map((section) => section.name)).toEqual(['Sección predeterminada', 'Later']);
+    const later = ack.sections![1]!.id;
+    ack = await session.command(ack, 4, invoke('moveSlides', [ids[0]], 0, later));
+    expect(ack.outcomes[0]).toMatchObject({ status: 'applied', committed: true });
+    expect(ack.sections!.map((section) => section.slideIds)).toEqual([[], [ids[0], ids[1], ids[2]]]);
+    const outside = await session.command(ack, 5, invoke('moveSlides', [ids[2]], 0, 'section:none'));
+    expect(outside.outcomes[0]).toMatchObject({ status: 'refused', reason: 'invalid-payload' });
+  } finally { await session.dispose(); }
+});
+
+test('undo_in_the_master_view_reaches_only_master_edits_and_layout_edits_repaint_their_slides', async () => {
+  const session = await open(await fixture());
+  try {
+    let ack = await threeSlides(session);
+    const slides = ack.slides!.map((slide) => slide.id);
+    ack = await session.command(ack, 3, invoke('setSlidesHidden', [slides[0]], true));
+    expect(ack.editState.canUndo).toBe(true);
+    ack = await session.command(ack, 4, { kind: 'setMasterView', payload: { ...input, enabled: true } });
+    expect(ack.editState.canUndo, 'the slide edit is out of view').toBe(false);
+    const layout = ack.masters!.find((master) => master.partPath === TITLE)!;
+    ack = await session.command(ack, 5, invoke('setSlidesBackground', [layout.id],
+      { kind: 'fill', fill: { type: 'solid', color: { rgb: '123456' } } }));
+    expect(ack.outcomes[0]).toMatchObject({ status: 'applied', committed: true });
+    expect(ack.editState.canUndo).toBe(true);
+    ack = await session.command(ack, 6, { kind: 'undo', payload: input });
+    expect(ack.editState.canUndo).toBe(false);
+    ack = await session.command(ack, 7, { kind: 'redo', payload: input });
+    ack = await session.command(ack, 8, { kind: 'setMasterView', payload: { ...input, enabled: false } });
+    expect(ack.editState.canUndo).toBe(true);
+    const onTitle = ack.slides!.filter((slide) => slide.layoutPartPath === TITLE).map((slide) => slide.id);
+    expect(onTitle.length).toBeGreaterThan(0);
+    ack = await session.command(ack, 9, { kind: 'undo', payload: input });
+    for (const id of onTitle) expect(ack.dirtySlideIds).toContain(id);
+    ack = await session.command(ack, 10, { kind: 'redo', payload: input });
+    const shapeId = `${layout.id}:shape:0`;
+    ack = await session.command(ack, 11, { kind: 'applyEdits', payload: { ...input, request: {
+      expectVersion: ack.version, source: 'agent', steps: [{ op: 'setShapeRect', target: { slideId: layout.id, shapeId },
+        rect: { x: 100_000, y: 100_000, width: 4_000_000, height: 1_000_000 } }] } } } as never);
+    expect(ack.outcomes[0]).toMatchObject({ status: 'applied', committed: true });
+    for (const id of onTitle) expect(ack.dirtySlideIds).toContain(id);
+    const saved = await session.save(11);
+    const zip = await JSZip.loadAsync(saved.bytes);
+    expect(await zip.file(TITLE)!.async('string')).toContain('123456');
+  } finally { await session.dispose(); }
+});
+
+test('hiding_the_last_shown_slides_is_refused', async () => {
+  const session = await open(await fixture());
+  try {
+    let ack = await threeSlides(session);
+    const ids = ack.slides!.map((slide) => slide.id);
+    ack = await session.command(ack, 3, invoke('setSlidesHidden', [ids[0], ids[1]], true));
+    const refused = await session.command(ack, 4, invoke('setSlidesHidden', [ids[2]], true));
+    expect(refused.outcomes[0]).toMatchObject({ status: 'refused', reason: 'invalid-payload' });
+  } finally { await session.dispose(); }
+});

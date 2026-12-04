@@ -219,8 +219,12 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
     if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length ||
       ids.some((id) => typeof id !== 'string' || !live.has(id))) return null;
     if (method === 'moveSlides') {
-      return args.length === 2 && Number.isSafeInteger(index) && (index as number) >= 0 &&
-        (index as number) <= live.size - ids.length ? () => handle.moveSlides(ids, index as number) : null;
+      const section = args[2];
+      const sections = snapshot.sections ?? [];
+      return (args.length === 2 || args.length === 3 && typeof section === 'string' &&
+        sections.some((entry) => entry.id === section)) && Number.isSafeInteger(index) && (index as number) >= 0 &&
+        (index as number) <= live.size - ids.length
+        ? () => handle.moveSlides(ids, index as number, section as string | undefined) : null;
     }
     if (args.length !== 1) return null;
     if (method === 'deleteSlides') return ids.length < live.size ? () => handle.deleteSlides(ids) : null;

@@ -312,12 +312,18 @@ export interface PresentationHandle extends CollaborationReplica {
   ): Profiled<SlideReceipt>;
   duplicateSlide(slideId: string, toIndex: number): SlideReceipt;
   deleteSlide(slideId: string): SlideReceipt;
-  moveSlide(slideId: string, toIndex: number): SlideReceipt;
+  /**
+   * Moves a slide to `toIndex`; in section `sectionId` when given, `toIndex` lying within it once
+   * the slide has left its place, its start included, so a slide can open a later section or fill
+   * an empty one. Without it the slide joins the section of the slide before it.
+   */
+  moveSlide(slideId: string, toIndex: number, sectionId?: string): SlideReceipt;
   /**
    * Moves the slides as one block, in deck order, so the first lands at `toIndex` of the
-   * resulting deck. One undo step; receipts only for slides that moved.
+   * resulting deck, in section `sectionId` when given. One undo step; receipts only for slides
+   * that moved.
    */
-  moveSlides(slideIds: readonly string[], toIndex: number): SlideReceipt[];
+  moveSlides(slideIds: readonly string[], toIndex: number, sectionId?: string): SlideReceipt[];
   /** Copies the slides, in deck order, right after the last of them. One undo step. */
   duplicateSlides(slideIds: readonly string[]): SlideReceipt[];
   /** Deletes the slides. One undo step. Refuses to delete every slide. */
@@ -338,8 +344,11 @@ export interface PresentationHandle extends CollaborationReplica {
   setSlideBackground(slideId: string, background: SlideBackground): SlideBackgroundReceipt;
   /** Sets the slides' background. One undo step. */
   setSlidesBackground(slideIds: readonly string[], background: SlideBackground): SlideBackgroundReceipt[];
-  /** Starts a section at a slide; in a deck without sections the slides before it go to a first section. */
-  addSection(beforeSlideId: string, name: string): SectionReceipt;
+  /**
+   * Starts a section at a slide; in a deck without sections the slides before it go to a first
+   * section named `firstName`, `Default Section` when omitted.
+   */
+  addSection(beforeSlideId: string, name: string, firstName?: string): SectionReceipt;
   renameSection(sectionId: string, name: string): SectionReceipt;
   /** Removes a section and keeps its slides, which join the section before it, or the next. */
   removeSection(sectionId: string): SectionReceipt;
@@ -1286,18 +1295,27 @@ function openPresentationInternal(
     deleteSlide(slideId): SlideReceipt {
       return jsonWasmCall(() => doc.deleteSlideJson(JSON.stringify({ slideId })), true);
     },
-    moveSlide(slideId, toIndex): SlideReceipt {
+    moveSlide(slideId, toIndex, sectionId): SlideReceipt {
       return jsonWasmCall(
-        () => doc.moveSlideJson(JSON.stringify({ slideId, toIndex })),
+        () => doc.moveSlideJson(JSON.stringify({ slideId, toIndex, ...(sectionId === undefined ? {} : { sectionId }) })),
         true
       );
     },
-    moveSlides(slideIds, toIndex): SlideReceipt[] {
+    moveSlides(slideIds, toIndex, sectionId): SlideReceipt[] {
       const { order, selected } = selectedSlides(slideIds);
       const moving = new Set(selected);
       const rest = order.filter((id) => !moving.has(id));
       if (!Number.isSafeInteger(toIndex) || toIndex < 0 || toIndex > rest.length) {
         throw new RangeError(`Slide index ${toIndex} is out of range`);
+      }
+      const sections = sectionId === undefined ? [] : presentationMetadata(handle).sections ?? [];
+      const at = sections.findIndex((section) => section.id === sectionId);
+      if (sectionId !== undefined && at < 0) throw new RangeError(`Unknown section ${sectionId}`);
+      const staying = (ids: readonly string[]) => ids.filter((id) => !moving.has(id));
+      const start = sections.slice(0, Math.max(at, 0)).reduce((sum, section) => sum + staying(section.slideIds).length, 0);
+      const members = at < 0 ? [] : staying(sections[at]!.slideIds);
+      if (sectionId !== undefined && (toIndex < start || toIndex > start + members.length)) {
+        throw new RangeError(`Slide index ${toIndex} is outside section ${sectionId}`);
       }
       return slideGroup(() => {
         const current = [...order];
@@ -1305,8 +1323,13 @@ function openPresentationInternal(
           const previous = offset > 0 ? selected[offset - 1] : rest[toIndex - 1];
           const from = current.indexOf(id);
           current.splice(from, 1);
-          const to = previous === undefined ? 0 : current.indexOf(previous) + 1;
+          const opens = offset === 0 && sectionId !== undefined && toIndex === start;
+          const to = opens
+            ? members.length ? current.indexOf(members[0]!) : sections.slice(0, at)
+              .reduce((sum, section) => sum + section.slideIds.filter((slide) => slide !== id).length, 0)
+            : previous === undefined ? 0 : current.indexOf(previous) + 1;
           current.splice(to, 0, id);
+          if (offset === 0 && sectionId !== undefined) return [handle.moveSlide(id, to, sectionId)];
           return to === from ? [] : [handle.moveSlide(id, to)];
         });
       });
@@ -1354,8 +1377,9 @@ function openPresentationInternal(
       const { selected } = selectedSlides(slideIds);
       return slideGroup(() => selected.map((id) => handle.setSlideBackground(id, background)));
     },
-    addSection(beforeSlideId, name): SectionReceipt {
-      return jsonWasmCall(() => doc.addSectionJson(JSON.stringify({ beforeSlideId, name })), true);
+    addSection(beforeSlideId, name, firstName): SectionReceipt {
+      return jsonWasmCall(() => doc.addSectionJson(JSON.stringify({ beforeSlideId, name,
+        ...(firstName === undefined ? {} : { firstName }) })), true);
     },
     renameSection(sectionId, name): SectionReceipt {
       return jsonWasmCall(() => doc.renameSectionJson(JSON.stringify({ sectionId, name })), true);

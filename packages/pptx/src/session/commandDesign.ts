@@ -77,17 +77,20 @@ export function prepareDesign(handle: PresentationHandle, snapshot: DeckSnapshot
   const live = new Set(snapshot.slides.map((slide) => slide.id));
   const slideIds = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0 &&
     new Set(value).size === value.length && value.every((id) => typeof id === 'string' && live.has(id));
+  const hidesEvery = (ids: readonly string[]) => snapshot.slides.every((slide) => slide.hidden || ids.includes(slide.id));
   const sections = snapshot.sections ?? [];
   const section = (value: unknown) => typeof value === 'string' && sections.some((entry) => entry.id === value);
   const masterView = handle.masterView();
-  if (masterView && method !== 'materializeMasters') return null;
+  if (masterView && !['materializeMasters', 'setSlideBackground', 'setSlidesBackground'].includes(method)) return null;
   switch (method) {
     case 'setSlideHidden':
-      return args.length === 2 && live.has(args[0] as string) && typeof args[1] === 'boolean'
-        ? () => handle.setSlideHidden(args[0] as string, args[1] as boolean) : null;
+      return args.length === 2 && live.has(args[0] as string) && typeof args[1] === 'boolean' &&
+        !(args[1] && hidesEvery([args[0] as string])) ? () => handle.setSlideHidden(args[0] as string, args[1] as boolean)
+        : null;
     case 'setSlidesHidden':
-      return args.length === 2 && slideIds(args[0]) && typeof args[1] === 'boolean'
-        ? () => handle.setSlidesHidden(args[0] as string[], args[1] as boolean) : null;
+      return args.length === 2 && slideIds(args[0]) && typeof args[1] === 'boolean' &&
+        !(args[1] && hidesEvery(args[0] as string[])) ? () => handle.setSlidesHidden(args[0] as string[], args[1] as boolean)
+        : null;
     case 'setSlideBackground':
       return args.length === 2 && live.has(args[0] as string) && validBackground(args[1])
         ? () => handle.setSlideBackground(args[0] as string, args[1] as SlideBackground) : null;
@@ -105,8 +108,9 @@ export function prepareDesign(handle: PresentationHandle, snapshot: DeckSnapshot
         ? () => handle.setSlidesLayout(ids, args[1] as string) : null;
     }
     case 'addSection':
-      return args.length === 2 && live.has(args[0] as string) && sectionName(args[1])
-        ? () => handle.addSection(args[0] as string, args[1] as string) : null;
+      return (args.length === 2 || args.length === 3 && sectionName(args[2])) && live.has(args[0] as string) &&
+        sectionName(args[1]) ? () => handle.addSection(args[0] as string, args[1] as string, args[2] as string | undefined)
+        : null;
     case 'renameSection':
       return args.length === 2 && section(args[0]) && sectionName(args[1])
         ? () => handle.renameSection(args[0] as string, args[1] as string) : null;
