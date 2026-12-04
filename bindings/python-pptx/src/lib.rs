@@ -1916,6 +1916,117 @@ impl PyPresentation {
         json_result(py, serde_json::to_string(&receipt))
     }
 
+    fn set_slide_background_picture(
+        &self,
+        py: Python<'_>,
+        slide: &Bound<'_, PyAny>,
+        data: &Bound<'_, PyBytes>,
+        content_type: String,
+    ) -> PyResult<Py<PyAny>> {
+        let slide_id = self.resolve_slide_id(slide)?;
+        let receipt = self.committed(self.presentation.set_slide_background_draft(
+            &self.edit_ctx(),
+            &slide_id,
+            &betteroffice_pptx::SlideBackgroundDraft::Picture {
+                picture: betteroffice_pptx::PictureMedia {
+                    content_type,
+                    media_bytes: data.as_bytes().to_vec(),
+                },
+            },
+        ))?;
+        json_result(py, serde_json::to_string(&receipt))
+    }
+
+    fn set_slide_hidden(&self, slide: &Bound<'_, PyAny>, hidden: bool) -> PyResult<bool> {
+        let slide_id = self.resolve_slide_id(slide)?;
+        self.committed(
+            self.presentation
+                .set_slide_hidden(&self.edit_ctx(), &slide_id, hidden),
+        )
+    }
+
+    fn sections_json(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let sections = self.presentation.sections().map_err(map_error)?;
+        json_result(py, serde_json::to_string(&sections))
+    }
+
+    fn add_section(
+        &self,
+        py: Python<'_>,
+        before: &Bound<'_, PyAny>,
+        name: &str,
+    ) -> PyResult<Py<PyAny>> {
+        let slide_id = self.resolve_slide_id(before)?;
+        let receipt = self.committed(self.presentation.add_section(
+            &self.edit_ctx(),
+            &slide_id,
+            name,
+        ))?;
+        json_result(py, serde_json::to_string(&receipt))
+    }
+
+    fn rename_section(&self, py: Python<'_>, section_id: &str, name: &str) -> PyResult<Py<PyAny>> {
+        let receipt = self.committed(self.presentation.rename_section(
+            &self.edit_ctx(),
+            section_id,
+            name,
+        ))?;
+        json_result(py, serde_json::to_string(&receipt))
+    }
+
+    fn remove_section(&self, py: Python<'_>, section_id: &str) -> PyResult<Py<PyAny>> {
+        let receipt = self.committed(
+            self.presentation
+                .remove_section(&self.edit_ctx(), section_id),
+        )?;
+        json_result(py, serde_json::to_string(&receipt))
+    }
+
+    fn move_section(&self, py: Python<'_>, section_id: &str, index: u32) -> PyResult<Py<PyAny>> {
+        let receipt = self.committed(self.presentation.move_section(
+            &self.edit_ctx(),
+            section_id,
+            index,
+        ))?;
+        json_result(py, serde_json::to_string(&receipt))
+    }
+
+    #[pyo3(signature = (width_emu, height_emu, *, size_type = None, scale = true))]
+    fn set_slide_size(
+        &self,
+        py: Python<'_>,
+        width_emu: i64,
+        height_emu: i64,
+        size_type: Option<String>,
+        scale: bool,
+    ) -> PyResult<Py<PyAny>> {
+        let receipt = self.committed(self.presentation.set_slide_size(
+            &self.edit_ctx(),
+            &betteroffice_pptx::SlideSize {
+                width_emu,
+                height_emu,
+                size_type,
+            },
+            if scale {
+                betteroffice_pptx::SlideSizeMode::Scale
+            } else {
+                betteroffice_pptx::SlideSizeMode::Keep
+            },
+        ))?;
+        json_result(py, serde_json::to_string(&receipt))
+    }
+
+    fn masters_json(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        json_result(
+            py,
+            serde_json::to_string(&self.presentation.master_entries()),
+        )
+    }
+
+    fn materialize_masters(&self) -> PyResult<bool> {
+        self.committed(self.presentation.materialize_masters())
+    }
+
     #[pyo3(signature = (slide, data, *, content_type, x, y, width, height, name = None))]
     #[allow(clippy::too_many_arguments)]
     fn add_picture(

@@ -413,6 +413,40 @@ class Presentation:
             slide, json.dumps(None if background is None else dict(background), allow_nan=False),
         )
 
+    def set_slide_background_picture(
+        self, slide: SlideKey, data: "bytes | bytearray | memoryview", *, content_type: str,
+    ) -> dict[str, Any]:
+        return self._inner.set_slide_background_picture(slide, bytes(data), content_type)
+
+    def set_slide_hidden(self, slide: SlideKey, hidden: bool) -> bool:
+        return self._inner.set_slide_hidden(slide, hidden)
+
+    def sections(self) -> list[dict[str, Any]]:
+        return self._inner.sections_json()
+
+    def add_section(self, before: SlideKey, name: str) -> dict[str, Any]:
+        return self._inner.add_section(before, name)
+
+    def rename_section(self, section_id: str, name: str) -> dict[str, Any]:
+        return self._inner.rename_section(section_id, name)
+
+    def remove_section(self, section_id: str) -> dict[str, Any]:
+        return self._inner.remove_section(section_id)
+
+    def move_section(self, section_id: str, index: int) -> dict[str, Any]:
+        return self._inner.move_section(section_id, index)
+
+    def set_slide_size(
+        self, width_emu: int, height_emu: int, *, size_type: "str | None" = None, scale: bool = True,
+    ) -> dict[str, Any]:
+        return self._inner.set_slide_size(width_emu, height_emu, size_type=size_type, scale=scale)
+
+    def masters(self) -> list[dict[str, Any]]:
+        return self._inner.masters_json()
+
+    def materialize_masters(self) -> bool:
+        return self._inner.materialize_masters()
+
     def add_picture(
         self, slide: SlideKey, data: "bytes | bytearray | memoryview", *,
         content_type: str, x: int, y: int, width: int, height: int,
