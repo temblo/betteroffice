@@ -62,8 +62,8 @@ pub use batch::{
 #[doc(hidden)]
 pub use deck::baseline_snapshot;
 pub use find::{
-    MAX_TEXT_MATCHES, ReplaceAllOutcome, ReplaceAllReceipt, TextQuery, TextQueryMatch,
-    TextQueryResult,
+    MAX_REPLACED_MATCHES, MAX_TEXT_MATCHES, ReplaceAllOutcome, ReplaceAllReceipt, TextQuery,
+    TextQueryMatch, TextQueryResult,
 };
 pub use masters::{MasterKind, MasterSummary};
 #[doc(hidden)]
