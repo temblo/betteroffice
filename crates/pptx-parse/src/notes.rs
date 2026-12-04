@@ -111,13 +111,19 @@ pub(crate) fn patch_notes_xml(
             body.children.retain(
                 |child| !matches!(child, XmlNode::Element(element) if element.local_name() == "p"),
             );
-            for (index, line) in text.split('\n').enumerate() {
-                let paragraph = paragraphs.get(index).or_else(|| paragraphs.last());
-                body.children.push(XmlNode::Element(match paragraph {
-                    Some(paragraph) => replace_notes_paragraph(paragraph.clone(), line),
-                    None => notes_paragraph(line),
-                }));
-            }
+            let rewritten = edited_paragraphs(&paragraphs, text).unwrap_or_else(|| {
+                text.split('\n')
+                    .enumerate()
+                    .map(|(index, line)| {
+                        match paragraphs.get(index).or_else(|| paragraphs.last()) {
+                            Some(paragraph) => replace_notes_paragraph(paragraph.clone(), line),
+                            None => notes_paragraph(line),
+                        }
+                    })
+                    .collect()
+            });
+            body.children
+                .extend(rewritten.into_iter().map(XmlNode::Element));
         }
         None => tree
             .children
@@ -230,6 +236,381 @@ fn notes_paragraph(text: &str) -> XmlElement {
         .with_child(
             XmlElement::new("a:r").with_child(XmlElement::new("a:t").with_text(text.to_owned())),
         )
+}
+
+/// Edits a notes text diff keeps apart at most; past it the text is laid over the runs as is.
+const MAX_NOTES_EDITS: usize = 2048;
+
+/// Where a character of the notes' text comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Origin {
+    /// A run's or field's character, or a soft break: the paragraph's child at `child`.
+    Child { paragraph: usize, child: usize },
+    /// The break after paragraph `paragraph`.
+    End(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Edit {
+    Keep,
+    Delete,
+    Insert,
+}
+
+/// The paragraphs `text` makes from `paragraphs`, each kept character in the run, field or break
+/// it came from and new text in the run of the text it replaces or follows; `None` when the text
+/// changed too much to tell.
+fn edited_paragraphs(paragraphs: &[XmlElement], text: &str) -> Option<Vec<XmlElement>> {
+    let mut old = Vec::new();
+    for (index, paragraph) in paragraphs.iter().enumerate() {
+        if index > 0 {
+            old.push(('\n', Origin::End(index - 1)));
+        }
+        for (child, node) in paragraph.children.iter().enumerate() {
+            let XmlNode::Element(element) = node else {
+                continue;
+            };
+            let origin = Origin::Child {
+                paragraph: index,
+                child,
+            };
+            match element.local_name() {
+                "r" | "fld" => old.extend(run_text(element).chars().map(|ch| (ch, origin))),
+                "br" => old.push(('\n', origin)),
+                _ => {}
+            }
+        }
+    }
+    if paragraphs.is_empty() {
+        return None;
+    }
+    let new: Vec<char> = text.chars().collect();
+    let characters: Vec<char> = old.iter().map(|(ch, _)| *ch).collect();
+    let script = edit_script(&characters, &new, MAX_NOTES_EDITS)?;
+    let mut writer = NotesWriter {
+        paragraphs,
+        done: Vec::new(),
+        template: 0,
+        pieces: Vec::new(),
+        style: None,
+    };
+    let (mut from, mut to) = (0, 0);
+    for edit in script {
+        match edit {
+            Edit::Keep | Edit::Delete => {
+                let (ch, origin) = old[from];
+                from += 1;
+                let kept = edit == Edit::Keep;
+                if kept {
+                    to += 1;
+                }
+                match origin {
+                    Origin::End(paragraph) if kept => writer.next_paragraph(paragraph + 1),
+                    Origin::End(_) => {}
+                    Origin::Child { paragraph, child } => {
+                        let element = child_element(&paragraphs[paragraph], child);
+                        if element.local_name() == "br" {
+                            if kept {
+                                writer.pieces.push(Piece::Element(element.clone()));
+                            }
+                        } else {
+                            writer.style = Some((paragraph, child));
+                            if kept {
+                                writer.push(ch, (paragraph, child));
+                            } else {
+                                writer.broken(paragraph, child);
+                            }
+                        }
+                    }
+                }
+            }
+            Edit::Insert => {
+                let ch = new[to];
+                to += 1;
+                if ch == '\n' {
+                    let style = writer.style;
+                    writer.next_paragraph(writer.template);
+                    writer.style = style;
+                    continue;
+                }
+                match writer
+                    .style
+                    .or_else(|| first_run(&paragraphs[writer.template], writer.template))
+                {
+                    Some(origin) => {
+                        writer.broken(origin.0, origin.1);
+                        writer.push(ch, origin);
+                    }
+                    None => writer.push_bare(ch),
+                }
+            }
+        }
+    }
+    writer.finish_paragraph();
+    Some(writer.done)
+}
+
+fn run_text(element: &XmlElement) -> String {
+    element
+        .children_named("t")
+        .map(XmlElement::text_content)
+        .collect()
+}
+
+fn child_element(paragraph: &XmlElement, child: usize) -> &XmlElement {
+    match &paragraph.children[child] {
+        XmlNode::Element(element) => element,
+        XmlNode::Text(_) => unreachable!("origins name elements"),
+    }
+}
+
+fn first_run(paragraph: &XmlElement, index: usize) -> Option<(usize, usize)> {
+    paragraph.children.iter().position(|node| {
+        matches!(node, XmlNode::Element(element) if matches!(element.local_name(), "r" | "fld"))
+    }).map(|child| (index, child))
+}
+
+enum Piece {
+    /// Text kept in, or written into, the run or field at `origin`; `whole` while a field
+    /// keeps every character and nothing new.
+    Text {
+        origin: (usize, usize),
+        text: String,
+        whole: bool,
+    },
+    Bare(String),
+    Element(XmlElement),
+}
+
+struct NotesWriter<'a> {
+    paragraphs: &'a [XmlElement],
+    done: Vec<XmlElement>,
+    template: usize,
+    pieces: Vec<Piece>,
+    style: Option<(usize, usize)>,
+}
+
+impl NotesWriter<'_> {
+    fn push(&mut self, ch: char, origin: (usize, usize)) {
+        if let Some(Piece::Text {
+            origin: last, text, ..
+        }) = self.pieces.last_mut()
+            && *last == origin
+        {
+            text.push(ch);
+            return;
+        }
+        let whole = !self.pieces.iter().any(
+            |piece| matches!(piece, Piece::Text { origin: earlier, .. } if *earlier == origin),
+        );
+        self.pieces.push(Piece::Text {
+            origin,
+            text: ch.to_string(),
+            whole,
+        });
+    }
+
+    fn push_bare(&mut self, ch: char) {
+        if let Some(Piece::Bare(text)) = self.pieces.last_mut() {
+            text.push(ch);
+        } else {
+            self.pieces.push(Piece::Bare(ch.to_string()));
+        }
+    }
+
+    /// Marks the field at `paragraph`, `child` as no longer whole.
+    fn broken(&mut self, paragraph: usize, child: usize) {
+        for piece in &mut self.pieces {
+            if let Piece::Text { origin, whole, .. } = piece
+                && *origin == (paragraph, child)
+            {
+                *whole = false;
+            }
+        }
+        if !self.pieces.iter().any(
+            |piece| matches!(piece, Piece::Text { origin, .. } if *origin == (paragraph, child)),
+        ) {
+            self.pieces.push(Piece::Text {
+                origin: (paragraph, child),
+                text: String::new(),
+                whole: false,
+            });
+        }
+    }
+
+    fn next_paragraph(&mut self, template: usize) {
+        self.finish_paragraph();
+        self.template = template.min(self.paragraphs.len() - 1);
+        self.style = None;
+    }
+
+    fn finish_paragraph(&mut self) {
+        let mut paragraph = self.paragraphs[self.template].clone();
+        paragraph.children.retain(|child| {
+            !matches!(child, XmlNode::Element(element) if matches!(element.local_name(), "r" | "fld" | "br"))
+        });
+        let mut nodes = Vec::new();
+        for piece in std::mem::take(&mut self.pieces) {
+            let element = match piece {
+                Piece::Element(element) => element,
+                Piece::Bare(text) => XmlElement::new("a:r")
+                    .with_attribute("xmlns:a", NS_A)
+                    .with_child(
+                        XmlElement::new("a:t")
+                            .with_attribute("xmlns:a", NS_A)
+                            .with_text(text),
+                    ),
+                Piece::Text { text, .. } if text.is_empty() => continue,
+                Piece::Text {
+                    origin: (index, child),
+                    text,
+                    whole,
+                } => {
+                    let source = child_element(&self.paragraphs[index], child);
+                    if source.local_name() == "fld" && whole && text == run_text(source) {
+                        source.clone()
+                    } else {
+                        retexted_run(source, text)
+                    }
+                }
+            };
+            nodes.push(XmlNode::Element(element));
+        }
+        let position = paragraph
+            .children
+            .iter()
+            .position(|child| {
+                matches!(child, XmlNode::Element(element) if element.local_name() == "endParaRPr")
+            })
+            .unwrap_or(paragraph.children.len());
+        paragraph.children.splice(position..position, nodes);
+        self.done.push(paragraph);
+    }
+}
+
+/// A copy of the run or field `source` as a run holding `text`.
+fn retexted_run(source: &XmlElement, text: String) -> XmlElement {
+    let mut run = source.clone();
+    if source.local_name() == "fld" {
+        let prefix = source.name.strip_suffix("fld").unwrap_or("a:");
+        run = XmlElement::new(format!("{prefix}r"));
+        run.children = source
+            .children
+            .iter()
+            .filter(
+                |child| matches!(child, XmlNode::Element(element) if element.local_name() == "rPr"),
+            )
+            .cloned()
+            .collect();
+        let mut t = XmlElement::new(format!("{prefix}t"));
+        t.children.push(XmlNode::Text(text));
+        run.children.push(XmlNode::Element(t));
+        return run;
+    }
+    let mut placed = false;
+    run.children.retain_mut(|child| match child {
+        XmlNode::Element(element) if element.local_name() == "t" => {
+            if placed {
+                return false;
+            }
+            element.children = vec![XmlNode::Text(text.clone())];
+            placed = true;
+            true
+        }
+        _ => true,
+    });
+    if !placed {
+        run.children.push(XmlNode::Element(
+            XmlElement::new("a:t")
+                .with_attribute("xmlns:a", NS_A)
+                .with_text(text),
+        ));
+    }
+    run
+}
+
+/// The shortest edits from `old` to `new` that keep characters, delete them or insert them, or
+/// `None` past `max_edits`.
+fn edit_script(old: &[char], new: &[char], max_edits: usize) -> Option<Vec<Edit>> {
+    let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let suffix = old[prefix..]
+        .iter()
+        .rev()
+        .zip(new[prefix..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let (a, b) = (
+        &old[prefix..old.len() - suffix],
+        &new[prefix..new.len() - suffix],
+    );
+    let mut script = vec![Edit::Keep; prefix];
+    script.extend(myers(a, b, max_edits)?);
+    script.extend(std::iter::repeat_n(Edit::Keep, suffix));
+    Some(script)
+}
+
+fn myers(a: &[char], b: &[char], max_edits: usize) -> Option<Vec<Edit>> {
+    let (n, m) = (i32::try_from(a.len()).ok()?, i32::try_from(b.len()).ok()?);
+    let limit = n.saturating_add(m).min(i32::try_from(max_edits).ok()?);
+    let offset = limit + 1;
+    let mut v = vec![0i32; (2 * offset + 1) as usize];
+    let mut trace: Vec<Vec<i32>> = Vec::new();
+    let at = |k: i32| (k + offset) as usize;
+    for d in 0..=limit {
+        trace.push(v[at(-d - 1)..=at(d + 1)].to_vec());
+        let mut k = -d;
+        while k <= d {
+            let mut x = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) {
+                v[at(k + 1)]
+            } else {
+                v[at(k - 1)] + 1
+            };
+            let mut y = x - k;
+            while x < n && y < m && a[x as usize] == b[y as usize] {
+                x += 1;
+                y += 1;
+            }
+            v[at(k)] = x;
+            if x >= n && y >= m {
+                return Some(backtrack(&trace, n, m));
+            }
+            k += 2;
+        }
+    }
+    None
+}
+
+fn backtrack(trace: &[Vec<i32>], n: i32, m: i32) -> Vec<Edit> {
+    let mut script = Vec::new();
+    let (mut x, mut y) = (n, m);
+    for (d, v) in trace.iter().enumerate().rev() {
+        let d = d as i32;
+        let get = |k: i32| v[(k + d + 1) as usize];
+        let k = x - y;
+        let previous = if k == -d || (k != d && get(k - 1) < get(k + 1)) {
+            k + 1
+        } else {
+            k - 1
+        };
+        let previous_x = get(previous);
+        let previous_y = previous_x - previous;
+        while x > previous_x && y > previous_y {
+            script.push(Edit::Keep);
+            x -= 1;
+            y -= 1;
+        }
+        if d > 0 {
+            script.push(if x == previous_x {
+                Edit::Insert
+            } else {
+                Edit::Delete
+            });
+        }
+        x = previous_x;
+        y = previous_y;
+    }
+    script.reverse();
+    script
 }
 
 fn replace_notes_paragraph(mut paragraph: XmlElement, text: &str) -> XmlElement {
@@ -359,10 +740,46 @@ mod tests {
             "<a:buNone/>",
             end,
             "<a:rPr b=\"1\"/>",
-            "<a:rPr i=\"1\"/>",
         ] {
             assert_eq!(xml.matches(markup).count(), 2, "{markup}");
         }
+        assert!(xml.contains("<a:rPr i=\"1\"/><a:t>line</a:t>"), "{xml}");
+    }
+
+    #[test]
+    fn a_changed_word_keeps_the_runs_breaks_and_fields_around_it() {
+        let paragraphs = concat!(
+            r#"<a:p><a:pPr algn="ctr"/><a:r><a:rPr b="1"/><a:t>Bold cat</a:t></a:r>"#,
+            r#"<a:r><a:rPr i="1"/><a:t> and italic cat</a:t></a:r><a:endParaRPr sz="1200"/></a:p>"#,
+            r#"<a:p><a:r><a:rPr u="sng"/><a:t>cat</a:t></a:r><a:br><a:rPr/></a:br>"#,
+            r#"<a:fld id="{F}" type="slidenum"><a:rPr/><a:t>3</a:t></a:fld>"#,
+            r#"<a:r><a:rPr sz="900"/><a:t> last cat</a:t></a:r></a:p>"#,
+        );
+        let source = String::from_utf8(EXISTING.to_vec())
+            .unwrap()
+            .replace("<a:p><a:r><a:t>Old line</a:t></a:r></a:p>", paragraphs);
+        let limits = ParseLimits::default();
+        let before =
+            parse_notes_text(source.as_bytes(), "notes.xml", &mut budget(&limits)).unwrap();
+        assert_eq!(before, "Bold cat and italic cat\ncat\n3 last cat");
+        let after = before.replace("cat", "elephant");
+        let patched =
+            patch_notes_xml(source.as_bytes(), "notes.xml", &after, &mut budget(&limits)).unwrap();
+        assert_eq!(
+            parse_notes_text(&patched, "notes.xml", &mut budget(&limits)).unwrap(),
+            after
+        );
+        let xml = String::from_utf8(patched).unwrap();
+        for markup in [
+            r#"<a:pPr algn="ctr"/><a:r><a:rPr b="1"/><a:t>Bold elephant</a:t></a:r>"#,
+            r#"<a:r><a:rPr i="1"/><a:t> and italic elephant</a:t></a:r><a:endParaRPr sz="1200"/>"#,
+            r#"<a:r><a:rPr u="sng"/><a:t>elephant</a:t></a:r><a:br><a:rPr/></a:br>"#,
+            r#"<a:fld id="{F}" type="slidenum"><a:rPr/><a:t>3</a:t></a:fld>"#,
+            r#"<a:r><a:rPr sz="900"/><a:t> last elephant</a:t></a:r></a:p>"#,
+        ] {
+            assert!(xml.contains(markup), "{markup} in {xml}");
+        }
+        assert_eq!(xml.matches("<a:p>").count(), 2, "{xml}");
     }
 
     #[test]

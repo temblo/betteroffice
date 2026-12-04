@@ -390,3 +390,54 @@ fn replace_all_replaces_twenty_thousand_matches_in_one_story_quickly() {
         10_000
     );
 }
+
+#[test]
+fn replacing_in_notes_keeps_their_runs() {
+    let body = placeholder(2, "body", &text("Body"), false);
+    let session = DeckSession::open(&deck(&[(&body, false)], "", "", "", None), 8110).unwrap();
+    let slide = session.slide_ids().unwrap()[0].clone();
+    session
+        .set_slide_notes(&EditCtx::local("test"), &slide, "Bold cat, plain cat")
+        .unwrap();
+    let mut parts = ooxml_opc::unzip_parts(&session.save().unwrap()).unwrap();
+    let (_, notes) = parts
+        .iter_mut()
+        .find(|(path, _)| path.starts_with("ppt/notesSlides/") && path.ends_with(".xml"))
+        .unwrap();
+    let xml = String::from_utf8(notes.clone()).unwrap();
+    let run = xml
+        .find("<a:r>")
+        .map(|start| &xml[start..xml[start..].find("</a:r>").unwrap() + start + 6])
+        .unwrap()
+        .to_owned();
+    *notes = xml
+        .replace(
+            &run,
+            r#"<a:r><a:rPr b="1"/><a:t>Bold cat,</a:t></a:r><a:r><a:rPr i="1"/><a:t> plain cat</a:t></a:r>"#,
+        )
+        .into_bytes();
+    let formatted = ooxml_opc::rezip_parts(&parts).unwrap();
+    let session = DeckSession::open(&formatted, 8111).unwrap();
+    assert_eq!(
+        session.snapshot().unwrap().slides[0].notes,
+        "Bold cat, plain cat"
+    );
+    session
+        .replace_all_text(&query("cat"), "elephant", EditSource::Host)
+        .unwrap()
+        .unwrap();
+    let saved = ooxml_opc::unzip_parts(&session.save().unwrap()).unwrap();
+    let (_, notes) = saved
+        .iter()
+        .find(|(path, _)| path.starts_with("ppt/notesSlides/") && path.ends_with(".xml"))
+        .unwrap();
+    let xml = String::from_utf8(notes.clone()).unwrap();
+    assert!(
+        xml.contains(r#"<a:rPr b="1"/><a:t>Bold elephant,</a:t>"#),
+        "{xml}"
+    );
+    assert!(
+        xml.contains(r#"<a:rPr i="1"/><a:t> plain elephant</a:t>"#),
+        "{xml}"
+    );
+}
