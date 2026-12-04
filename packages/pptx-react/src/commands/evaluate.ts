@@ -13,6 +13,7 @@ import {
   type PptxZoom,
 } from '../components/toolbarTypes';
 import type { PptxDesignEnvironment } from './designGates';
+import type { PptxMotionEnvironment } from './motionGates';
 import type {
   CommandReason,
   PptxAlignment,
@@ -133,6 +134,8 @@ export interface PptxCommandEnvironment {
   } | null;
   /** The slides, sections, layouts and size the slide design commands read. */
   design?: PptxDesignEnvironment;
+  /** The transitions, effects and selection the transition and animation commands read. */
+  motion?: PptxMotionEnvironment;
   /** A host-owned binding without a handler for `id`. */
   hostDisabled?(id: PptxCommandId): boolean;
   /** Gates for commands the binding brings along; `undefined` leaves `id` to the built-in gate. */
@@ -166,6 +169,7 @@ const REASON_KEYS: Record<PptxCommandFailureCode, TranslationKey> = {
   'picture-required': 'commands.reasons.pictureRequired',
   'master-view': 'commands.reasons.masterView',
   'section-required': 'commands.reasons.sectionRequired',
+  'animation-required': 'commands.reasons.animationRequired',
   'review-active': 'commands.reasons.reviewActive',
   'preview-pending': 'commands.reasons.previewPending',
   'preview-failed': 'commands.reasons.previewFailed',
@@ -1022,6 +1026,12 @@ function evaluate<K extends PptxCommandId>(
       return { gate: writeGate(env) ?? reviewGate(env) ?? 'unsupported-command' };
     case 'editMaster':
       return { gate: documentGate(env) ?? 'unsupported-command' };
+    case 'slideTransition':
+    case 'addAnimation':
+    case 'animation':
+    case 'removeAnimation':
+    case 'moveAnimation':
+      return { gate: writeGate(env) ?? reviewGate(env) ?? 'unsupported-command' };
     default:
       return { gate: 'unsupported-command' };
   }

@@ -197,7 +197,12 @@
     "removeSection": "Bölümü Kaldır",
     "moveSection": "Bölümü Taşı",
     "slideSize": "Slayt Boyutu",
-    "editMaster": "Asıl Slaydı Düzenle"
+    "editMaster": "Asıl Slaydı Düzenle",
+    "slideTransition": "Transition",
+    "addAnimation": "Add animation",
+    "animation": "Animation",
+    "removeAnimation": "Remove animation",
+    "moveAnimation": "Reorder animation"
   },
   "slides": {
     "panelLabel": "Slaytlar",
@@ -383,7 +388,8 @@
       "mergedCellRequired": "Önce imleci birleştirilmiş bir hücreye yerleştirin.",
       "pictureRequired": "Önce bir resim seçin.",
       "masterView": "Bu, asıl slayt düzenlenirken geçerli değildir.",
-      "sectionRequired": "Önce bir bölümdeki slaydı seçin."
+      "sectionRequired": "Önce bir bölümdeki slaydı seçin.",
+      "animationRequired": "Select an animation first."
     },
     "cut": "Kes",
     "copy": "Kopyala",
@@ -422,7 +428,89 @@
       "black": "Siyah"
     },
     "untitledSection": "Başlıksız Bölüm",
-    "defaultSection": "Varsayılan Bölüm"
+    "defaultSection": "Varsayılan Bölüm",
+    "transitions": {
+      "none": "None",
+      "cut": "Cut",
+      "fade": "Fade",
+      "push": "Push",
+      "wipe": "Wipe",
+      "split": "Split",
+      "reveal": "Reveal",
+      "cover": "Cover",
+      "uncover": "Uncover",
+      "zoom": "Zoom",
+      "other": "Other transition"
+    },
+    "transitionDirections": {
+      "left": "Left",
+      "right": "Right",
+      "up": "Up",
+      "down": "Down",
+      "leftUp": "Up and left",
+      "rightUp": "Up and right",
+      "leftDown": "Down and left",
+      "rightDown": "Down and right",
+      "in": "In",
+      "out": "Out",
+      "horizontalIn": "Horizontal in",
+      "horizontalOut": "Horizontal out",
+      "verticalIn": "Vertical in",
+      "verticalOut": "Vertical out"
+    },
+    "entrances": {
+      "appear": "Appear",
+      "fade": "Fade",
+      "fly": "Fly in",
+      "float": "Float in",
+      "wipe": "Wipe",
+      "zoom": "Zoom",
+      "growTurn": "Grow and turn"
+    },
+    "exits": {
+      "appear": "Disappear",
+      "fade": "Fade out",
+      "fly": "Fly out",
+      "float": "Float out",
+      "wipe": "Wipe out",
+      "zoom": "Zoom out",
+      "growTurn": "Shrink and turn"
+    },
+    "emphases": {
+      "pulse": "Pulse",
+      "spin": "Spin",
+      "growShrink": "Grow or shrink",
+      "transparency": "Transparency"
+    },
+    "animationClasses": {
+      "entrance": "Entrance",
+      "exit": "Exit",
+      "emphasis": "Emphasis",
+      "path": "Motion path",
+      "verb": "Action",
+      "media": "Media"
+    },
+    "animationDirections": {
+      "bottom": "Bottom",
+      "left": "Left",
+      "right": "Right",
+      "top": "Top",
+      "up": "Up",
+      "down": "Down",
+      "object": "Object center",
+      "slide": "Slide center",
+      "clockwise": "Clockwise",
+      "counterClockwise": "Counterclockwise",
+      "both": "Both",
+      "horizontal": "Horizontal",
+      "vertical": "Vertical"
+    },
+    "animationTriggers": {
+      "onClick": "On click",
+      "withPrevious": "With previous",
+      "afterPrevious": "After previous"
+    },
+    "otherEffect": "Other effect"
   },
   "plugins": {
     "toolbarGroup": "Eklentiler",

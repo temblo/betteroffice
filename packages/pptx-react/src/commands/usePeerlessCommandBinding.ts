@@ -26,6 +26,8 @@ import {
 import { clipboardRefusal, pptxMenuGates } from './menuGates';
 import { pptxCellGates } from './cellGates';
 import { pptxDesignGates } from './designGates';
+import { pptxMotionGates } from './motionGates';
+import { peerlessMotionCommand, peerlessMotionEnvironment, subscribePeerlessMotion } from '../worker/peerlessMotion';
 import { peerlessDesignCommand, peerlessDesignEnvironment } from '../worker/peerlessDesignCommands';
 import { subscribePeerlessSlideSelection } from '../worker/peerlessSlideSelection';
 import { peerlessCellFormat, peerlessPictureCommand, peerlessTableCommand } from '../worker/peerlessCellCommands';
@@ -40,7 +42,8 @@ const supported = new Set<PptxCommandId>(['bold', 'italic', 'underline', 'strike
   'rotate', 'flip', 'align', 'group', 'ungroup', 'shapeGeometry', 'duplicate', 'shapeStrokeDash', 'shapeArrows', 'zoom', 'proposalsPanel', 'proposalSelect', 'proposalDiff', 'proposalAccept', 'proposalReject', 'slideshow', 'exportPng',
   'insertTable', 'tableCellFill', 'tableBorders', 'mergeCells', 'splitCell', 'tableDistribute', 'tableStyleOptions',
   'cropPicture', 'replaceImage', 'resetPicture', 'altText', 'slideLayout', 'slideBackground', 'hideSlide', 'addSection',
-  'renameSection', 'removeSection', 'moveSection', 'slideSize', 'editMaster']);
+  'renameSection', 'removeSection', 'moveSection', 'slideSize', 'editMaster', 'slideTransition', 'addAnimation', 'animation',
+  'removeAnimation', 'moveAnimation']);
 
 const IMMEDIATE = new Set<PptxCommandId>(['tool', 'insertImage', 'replaceImage', 'cropPicture', 'cut', 'copy', 'paste', 'pasteAsPlainText']);
 
@@ -107,9 +110,10 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
         clipboardWrite: typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function',
         fontFamilies: latestFontFamilies.current ?? DEFAULT_FONT_FAMILIES, fontSizes: DEFAULT_FONT_SIZES, proposals: { open: review.open, pending: proposals.map((proposal) => ({ id: proposal.id, label: proposal.note ?? proposal.agentId, stale: proposal.staleTargets.length > 0 })), canvas: { available: proposals.filter((proposal) => proposal.changes.some((change) => change.slideId === slideId || change.kind && change.kind !== 'content' || change.oldText !== change.newText || JSON.stringify(change.before) !== JSON.stringify(change.after))).map((proposal) => ({ id: proposal.id, label: proposal.note ?? proposal.agentId, stale: proposal.staleTargets.length > 0 })), selectedId: review.selectedId, diff: review.diff } },
         design: run ? peerlessDesignEnvironment(run) : undefined,
+        motion: run ? peerlessMotionEnvironment(run) : undefined,
         hostDisabled: (id) => !supported.has(id),
-        gates: (id, args, current) => pptxDesignGates(id, args, current) ?? pptxMenuGates(id, args, current) ??
-          pptxCellGates(id, args, current), translate: t };
+        gates: (id, args, current) => pptxDesignGates(id, args, current) ?? pptxMotionGates(id, args, current) ??
+          pptxMenuGates(id, args, current) ?? pptxCellGates(id, args, current), translate: t };
     };
     const value: PptxCommandBinding = {
       environment,
@@ -249,6 +253,14 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
             if (!operation) return { ok: false, failure: commandReason('slide-required', env) };
             break;
           }
+          case 'slideTransition': case 'addAnimation': case 'animation': case 'removeAnimation': case 'moveAnimation': {
+            operation = peerlessMotionCommand(run, env.motion!, id, args as never);
+            if (!operation) {
+              return { ok: false, failure: commandReason(id === 'slideTransition' ? 'slide-required'
+                : id === 'addAnimation' ? 'shape-required' : 'animation-required', env) };
+            }
+            break;
+          }
           case 'save': await save(); return { ok: true, status: 'executed' };
           case 'undo': case 'redo': operation = peerlessHistory(run.store, id); break;
           case 'bold': case 'italic': case 'underline': case 'strikethrough': operation = format(id); break;
@@ -313,7 +325,7 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
       controller.refresh();
     };
     const releases = [run.store.subscribeEditState(refresh), run.store.subscribePresentation(refresh),
-      subscribePeerlessSlideSelection(run, refresh)];
+      subscribePeerlessSlideSelection(run, refresh), subscribePeerlessMotion(run, refresh)];
     return () => { for (const release of releases) release(); };
   }, [controller, run, binding]);
   return controller.store;

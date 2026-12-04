@@ -71,7 +71,7 @@ export class EditablePresentation {
     const projection = this.owner.state.projection;
     return projection ? {
       widthEmu: projection.size.width, heightEmu: projection.size.height,
-      slides: projection.slides.map(({ background: _background, sectionId: _section, ...slide }) =>
+      slides: projection.slides.map(({ background: _background, sectionId: _section, animations: _animations, ...slide }) =>
         ({ ...slide, shapes: [], sourcePartPath: null })),
     } : null;
   }

@@ -197,7 +197,12 @@
     "removeSection": "अनुभाग हटाएं",
     "moveSection": "अनुभाग स्थानांतरित करें",
     "slideSize": "स्लाइड का आकार",
-    "editMaster": "मास्टर संपादित करें"
+    "editMaster": "मास्टर संपादित करें",
+    "slideTransition": "Transition",
+    "addAnimation": "Add animation",
+    "animation": "Animation",
+    "removeAnimation": "Remove animation",
+    "moveAnimation": "Reorder animation"
   },
   "slides": {
     "panelLabel": "स्लाइड",
@@ -383,7 +388,8 @@
       "mergedCellRequired": "पहले कर्सर को मर्ज किए गए सेल में रखें।",
       "pictureRequired": "पहले एक चित्र चुनें।",
       "masterView": "मास्टर संपादित करते समय यह लागू नहीं होता।",
-      "sectionRequired": "पहले किसी अनुभाग में एक स्लाइड चुनें।"
+      "sectionRequired": "पहले किसी अनुभाग में एक स्लाइड चुनें।",
+      "animationRequired": "Select an animation first."
     },
     "cut": "काटें",
     "copy": "कॉपी करें",
@@ -422,7 +428,89 @@
       "black": "काला"
     },
     "untitledSection": "बिना शीर्षक का अनुभाग",
-    "defaultSection": "डिफ़ॉल्ट अनुभाग"
+    "defaultSection": "डिफ़ॉल्ट अनुभाग",
+    "transitions": {
+      "none": "None",
+      "cut": "Cut",
+      "fade": "Fade",
+      "push": "Push",
+      "wipe": "Wipe",
+      "split": "Split",
+      "reveal": "Reveal",
+      "cover": "Cover",
+      "uncover": "Uncover",
+      "zoom": "Zoom",
+      "other": "Other transition"
+    },
+    "transitionDirections": {
+      "left": "Left",
+      "right": "Right",
+      "up": "Up",
+      "down": "Down",
+      "leftUp": "Up and left",
+      "rightUp": "Up and right",
+      "leftDown": "Down and left",
+      "rightDown": "Down and right",
+      "in": "In",
+      "out": "Out",
+      "horizontalIn": "Horizontal in",
+      "horizontalOut": "Horizontal out",
+      "verticalIn": "Vertical in",
+      "verticalOut": "Vertical out"
+    },
+    "entrances": {
+      "appear": "Appear",
+      "fade": "Fade",
+      "fly": "Fly in",
+      "float": "Float in",
+      "wipe": "Wipe",
+      "zoom": "Zoom",
+      "growTurn": "Grow and turn"
+    },
+    "exits": {
+      "appear": "Disappear",
+      "fade": "Fade out",
+      "fly": "Fly out",
+      "float": "Float out",
+      "wipe": "Wipe out",
+      "zoom": "Zoom out",
+      "growTurn": "Shrink and turn"
+    },
+    "emphases": {
+      "pulse": "Pulse",
+      "spin": "Spin",
+      "growShrink": "Grow or shrink",
+      "transparency": "Transparency"
+    },
+    "animationClasses": {
+      "entrance": "Entrance",
+      "exit": "Exit",
+      "emphasis": "Emphasis",
+      "path": "Motion path",
+      "verb": "Action",
+      "media": "Media"
+    },
+    "animationDirections": {
+      "bottom": "Bottom",
+      "left": "Left",
+      "right": "Right",
+      "top": "Top",
+      "up": "Up",
+      "down": "Down",
+      "object": "Object center",
+      "slide": "Slide center",
+      "clockwise": "Clockwise",
+      "counterClockwise": "Counterclockwise",
+      "both": "Both",
+      "horizontal": "Horizontal",
+      "vertical": "Vertical"
+    },
+    "animationTriggers": {
+      "onClick": "On click",
+      "withPrevious": "With previous",
+      "afterPrevious": "After previous"
+    },
+    "otherEffect": "Other effect"
   },
   "plugins": {
     "toolbarGroup": "प्लगइन",

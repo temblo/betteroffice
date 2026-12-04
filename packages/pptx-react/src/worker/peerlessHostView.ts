@@ -1,9 +1,11 @@
-import type { PptxPresence, PptxPresencePeer, SlideDisplayList } from '@betteroffice/pptx';
+import type { AnimationSnapshot, PptxPresence, PptxPresencePeer, SlideDisplayList } from '@betteroffice/pptx';
 import { PptxCommandAdmissionError } from '../commands/createPptxCommandStore';
 import { slideTitle } from './slideMirror';
 import type { PeerlessConfirmedFrame, PeerlessViewSnapshot } from './peerlessViewStore';
 import { peerlessPainterFactories, type PeerlessPresentation } from './usePeerlessPresentation';
 import { peerlessSlideSelection, setPeerlessSlideSelection, subscribePeerlessSlideSelection } from './peerlessSlideSelection';
+import { peerlessAnimationSelection, peerlessSlideMotion, setPeerlessAnimationSelection,
+  subscribePeerlessMotion } from './peerlessMotion';
 
 /** @experimental */
 export interface PptxViewSlide {
@@ -66,6 +68,10 @@ export interface PptxViewSnapshot {
   masterView: boolean;
   /** The slides the host selected with `selectSlides`, which the slide commands act on. */
   selectedSlideIds: readonly string[];
+  /** The active slide's effects in play order, empty until they are read and in the master view. */
+  animations: readonly AnimationSnapshot[];
+  /** The effect the host selected with `selectAnimation`, which the animation commands act on. */
+  selectedAnimationId: string | null;
 }
 
 /**
@@ -84,6 +90,7 @@ export interface PeerlessHostView extends PptxView {
   paintThumbnail(slideId: string, canvas: HTMLCanvasElement, cssWidth: number): Promise<void>;
   paintLayout(layoutPartPath: string, canvas: HTMLCanvasElement, cssWidth: number): Promise<void>;
   selectSlides(slideIds: readonly string[]): void;
+  selectAnimation(animationId: string | null): void;
   dispose(): void;
 }
 
@@ -170,7 +177,7 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
     changed();
   };
   const releases = [run.store.subscribePresentation(presented), run.store.subscribeStructure(changed),
-    run.store.subscribeEditState(changed), subscribePeerlessSlideSelection(run, changed)];
+    run.store.subscribeEditState(changed), subscribePeerlessSlideSelection(run, changed), subscribePeerlessMotion(run, changed)];
 
   function revisionOf(id: string, frame: PeerlessConfirmedFrame | null | undefined, title: string | null): number {
     const record = records.get(id);
@@ -245,9 +252,14 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
         peer.slideId === other.slideId && peer.shapeId === other.shapeId;
     });
     const readOnly = view.editState.readOnly;
+    const animations = activeSlideId && !masterView ? peerlessSlideMotion(run, activeSlideId)?.animations ?? [] : [];
+    const sameAnimations = previous !== null && JSON.stringify(previous.animations) === JSON.stringify(animations);
+    const selectedAnimationId = animations.some((effect) => effect.id === peerlessAnimationSelection(run))
+      ? peerlessAnimationSelection(run) : null;
     if (previous && sameSlides && samePeers && sameSections && sameSelected && previous.masterView === masterView &&
       previous.readOnly === readOnly && previous.activeSlideId === activeSlideId &&
-      previous.notes === notes && sameSelection(previous.selection, selection)) return previous;
+      previous.notes === notes && sameSelection(previous.selection, selection) && sameAnimations &&
+      previous.selectedAnimationId === selectedAnimationId) return previous;
     return Object.freeze({
       readOnly,
       slides: sameSlides ? previous!.slides : Object.freeze(slides.map((slide) =>
@@ -261,6 +273,8 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
         : Object.freeze(selection.kind === 'shapes' ? { ...selection, shapeIds: Object.freeze([...selection.shapeIds]) } : selection),
       notes,
       peers: samePeers ? previous!.peers : Object.freeze(nextPeers.map((peer) => Object.freeze(peer))),
+      animations: sameAnimations ? previous!.animations : Object.freeze(animations.map((effect) => Object.freeze({ ...effect }))),
+      selectedAnimationId,
     });
   }
 
@@ -353,6 +367,11 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
         throw new PptxCommandAdmissionError('invalid-arguments');
       }
       setPeerlessSlideSelection(run, slideIds);
+    },
+    selectAnimation(animationId) {
+      run.require();
+      if (animationId !== null && typeof animationId !== 'string') throw new PptxCommandAdmissionError('invalid-arguments');
+      setPeerlessAnimationSelection(run, animationId);
     },
     async paintLayout(layoutPartPath, canvas, cssWidth) {
       run.require();

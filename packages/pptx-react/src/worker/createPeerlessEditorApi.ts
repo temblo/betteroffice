@@ -1,11 +1,12 @@
 import { PRESENTATION_COMMAND_MUTATIONS, hitGeometry, indexGeometry, PptxWorkerUnsupportedError } from '@betteroffice/pptx/worker';
-import type { PptxEditRefusal, PptxFontFace } from '@betteroffice/pptx';
+import type { AnimationSnapshot, PptxEditRefusal, PptxFontFace } from '@betteroffice/pptx';
 import type {
   PresentationCommandAccessMethods, PresentationCommandMutationMethods, PresentationCommandMutation,
   PresentationCommandAccessMethod,
 } from '@betteroffice/pptx/worker';
 import { invokePeerless } from './peerlessObjectCommands';
 import { peerlessGestureActive } from './peerlessViewStore';
+import { loadPeerlessSlideMotion } from './peerlessMotion';
 import { PptxCommandAdmissionError } from '../commands/createPptxCommandStore';
 import type { PptxCommandStore } from '../commands/types';
 import type { PptxPointPosition } from '../PptxEditor';
@@ -65,6 +66,19 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
    * @experimental
    */
   selectSlides(slideIds: readonly string[]): void;
+  /**
+   * Selects an effect of the active slide, as an animation pane does, so the animation commands act
+   * on it; `null` clears it. `view.getSnapshot().selectedAnimationId` reports it while it stays on
+   * the active slide.
+   * @experimental
+   */
+  selectAnimation(animationId: string | null): void;
+  /**
+   * A slide's effects in the order they play, as an animation pane lists them; `view` reports the
+   * active slide's.
+   * @experimental
+   */
+  slideAnimations(slideId: string): Promise<AnimationSnapshot[]>;
   /**
    * Goes to the slide and selects the shapes, the first leading; an empty list clears the selection.
    * Shapes selected together share a parent: the slide, or one group. Repeated ids reject with
@@ -223,6 +237,13 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
     paintLayout: (layoutPartPath, target, cssWidth) => host ? host.paintLayout(layoutPartPath, target, cssWidth)
       : Promise.reject(new PptxWorkerUnsupportedError('paintLayout')),
     selectSlides: (slideIds) => host ? host.selectSlides(slideIds) : unsupported('selectSlides'),
+    selectAnimation: (animationId) => host ? host.selectAnimation(animationId) : unsupported('selectAnimation'),
+    slideAnimations: async (slideId) => {
+      run.require();
+      if (typeof slideId !== 'string') throw new PptxCommandAdmissionError('invalid-arguments');
+      if (!run.client.state.slides.some((slide) => slide.id === slideId)) throw new PptxCommandAdmissionError('target-changed');
+      return [...(await loadPeerlessSlideMotion(run, slideId)).animations ?? []];
+    },
     selectShapes,
     moveSlides: (slideIds, toIndex, sectionId) => slideGroup('move', slideIds, async () => {
       await (sectionId === undefined ? mutations.moveSlides(slideIds, toIndex) : mutations.moveSlides(slideIds, toIndex, sectionId));
@@ -304,6 +325,7 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
     proposalSlideStrip: (id) => read('proposalSlideStrip', id),
     layoutProposalDiffSlideById: (id, slideId) => read('layoutProposalDiffSlideById', id, slideId),
     previewProposal: (id) => read('previewProposal', id), layoutSlide: (index) => read('layoutSlide', index),
+    slideMotion: (slideId) => read('slideMotion', slideId),
     layoutProposalSlide: (id, index) => read('layoutProposalSlide', id, index), layoutProposalDiffSlide: (id, index) => read('layoutProposalDiffSlide', id, index),
     comments: () => read('comments'), snapshot: () => read('snapshot'), story: (id) => read('story', id), findText: api.findText,
     searchText: (query, options) => read('searchText', query, options), listProposals: () => read('listProposals'),

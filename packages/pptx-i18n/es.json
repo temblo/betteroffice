@@ -197,7 +197,12 @@
     "removeSection": "Quitar sección",
     "moveSection": "Mover sección",
     "slideSize": "Tamaño de diapositiva",
-    "editMaster": "Editar patrón"
+    "editMaster": "Editar patrón",
+    "slideTransition": "Transición",
+    "addAnimation": "Agregar animación",
+    "animation": "Animación",
+    "removeAnimation": "Quitar animación",
+    "moveAnimation": "Reordenar animación"
   },
   "slides": {
     "panelLabel": "Diapositivas",
@@ -383,7 +388,8 @@
       "mergedCellRequired": "Coloca el cursor en una celda combinada primero.",
       "pictureRequired": "Selecciona una imagen primero.",
       "masterView": "Esto no se aplica mientras se edita el patrón.",
-      "sectionRequired": "Seleccione primero una diapositiva de una sección."
+      "sectionRequired": "Seleccione primero una diapositiva de una sección.",
+      "animationRequired": "Primero selecciona una animación."
     },
     "cut": "Cortar",
     "copy": "Copiar",
@@ -422,7 +428,89 @@
       "black": "Negro"
     },
     "untitledSection": "Sección sin título",
-    "defaultSection": "Sección predeterminada"
+    "defaultSection": "Sección predeterminada",
+    "transitions": {
+      "none": "Ninguna",
+      "cut": "Corte",
+      "fade": "Desvanecer",
+      "push": "Empujar",
+      "wipe": "Barrido",
+      "split": "Dividir",
+      "reveal": "Revelar",
+      "cover": "Cubrir",
+      "uncover": "Descubrir",
+      "zoom": "Zoom",
+      "other": "Otra transición"
+    },
+    "transitionDirections": {
+      "left": "Izquierda",
+      "right": "Derecha",
+      "up": "Arriba",
+      "down": "Abajo",
+      "leftUp": "Arriba a la izquierda",
+      "rightUp": "Arriba a la derecha",
+      "leftDown": "Abajo a la izquierda",
+      "rightDown": "Abajo a la derecha",
+      "in": "Hacia adentro",
+      "out": "Hacia afuera",
+      "horizontalIn": "Horizontal hacia adentro",
+      "horizontalOut": "Horizontal hacia afuera",
+      "verticalIn": "Vertical hacia adentro",
+      "verticalOut": "Vertical hacia afuera"
+    },
+    "entrances": {
+      "appear": "Aparecer",
+      "fade": "Desvanecer",
+      "fly": "Desplazar hacia dentro",
+      "float": "Flotar hacia dentro",
+      "wipe": "Barrido",
+      "zoom": "Zoom",
+      "growTurn": "Aumentar y girar"
+    },
+    "exits": {
+      "appear": "Desaparecer",
+      "fade": "Desvanecer",
+      "fly": "Desplazar hacia fuera",
+      "float": "Flotar hacia fuera",
+      "wipe": "Barrido",
+      "zoom": "Zoom",
+      "growTurn": "Reducir y girar"
+    },
+    "emphases": {
+      "pulse": "Pulso",
+      "spin": "Girar",
+      "growShrink": "Aumentar o reducir",
+      "transparency": "Transparencia"
+    },
+    "animationClasses": {
+      "entrance": "Entrada",
+      "exit": "Salida",
+      "emphasis": "Énfasis",
+      "path": "Trayectoria",
+      "verb": "Acción",
+      "media": "Multimedia"
+    },
+    "animationDirections": {
+      "bottom": "Abajo",
+      "left": "Izquierda",
+      "right": "Derecha",
+      "top": "Arriba",
+      "up": "Hacia arriba",
+      "down": "Hacia abajo",
+      "object": "Centro del objeto",
+      "slide": "Centro de la diapositiva",
+      "clockwise": "En el sentido del reloj",
+      "counterClockwise": "En sentido contrario al reloj",
+      "both": "Ambos",
+      "horizontal": "Horizontal",
+      "vertical": "Vertical"
+    },
+    "animationTriggers": {
+      "onClick": "Al hacer clic",
+      "withPrevious": "Con la anterior",
+      "afterPrevious": "Después de la anterior"
+    },
+    "otherEffect": "Otro efecto"
   },
   "plugins": {
     "toolbarGroup": "Complementos",

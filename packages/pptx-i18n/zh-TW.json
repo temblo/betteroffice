@@ -197,7 +197,12 @@
     "removeSection": "移除章節",
     "moveSection": "移動章節",
     "slideSize": "投影片大小",
-    "editMaster": "編輯母片"
+    "editMaster": "編輯母片",
+    "slideTransition": "Transition",
+    "addAnimation": "Add animation",
+    "animation": "Animation",
+    "removeAnimation": "Remove animation",
+    "moveAnimation": "Reorder animation"
   },
   "slides": {
     "panelLabel": "投影片",
@@ -383,7 +388,8 @@
       "mergedCellRequired": "請先將游標置於合併的儲存格中。",
       "pictureRequired": "請先選取一張圖片。",
       "masterView": "編輯母片時不適用。",
-      "sectionRequired": "請先選取章節中的投影片。"
+      "sectionRequired": "請先選取章節中的投影片。",
+      "animationRequired": "Select an animation first."
     },
     "cut": "剪下",
     "copy": "複製",
@@ -422,7 +428,89 @@
       "black": "黑色"
     },
     "untitledSection": "無標題章節",
-    "defaultSection": "預設章節"
+    "defaultSection": "預設章節",
+    "transitions": {
+      "none": "None",
+      "cut": "Cut",
+      "fade": "Fade",
+      "push": "Push",
+      "wipe": "Wipe",
+      "split": "Split",
+      "reveal": "Reveal",
+      "cover": "Cover",
+      "uncover": "Uncover",
+      "zoom": "Zoom",
+      "other": "Other transition"
+    },
+    "transitionDirections": {
+      "left": "Left",
+      "right": "Right",
+      "up": "Up",
+      "down": "Down",
+      "leftUp": "Up and left",
+      "rightUp": "Up and right",
+      "leftDown": "Down and left",
+      "rightDown": "Down and right",
+      "in": "In",
+      "out": "Out",
+      "horizontalIn": "Horizontal in",
+      "horizontalOut": "Horizontal out",
+      "verticalIn": "Vertical in",
+      "verticalOut": "Vertical out"
+    },
+    "entrances": {
+      "appear": "Appear",
+      "fade": "Fade",
+      "fly": "Fly in",
+      "float": "Float in",
+      "wipe": "Wipe",
+      "zoom": "Zoom",
+      "growTurn": "Grow and turn"
+    },
+    "exits": {
+      "appear": "Disappear",
+      "fade": "Fade out",
+      "fly": "Fly out",
+      "float": "Float out",
+      "wipe": "Wipe out",
+      "zoom": "Zoom out",
+      "growTurn": "Shrink and turn"
+    },
+    "emphases": {
+      "pulse": "Pulse",
+      "spin": "Spin",
+      "growShrink": "Grow or shrink",
+      "transparency": "Transparency"
+    },
+    "animationClasses": {
+      "entrance": "Entrance",
+      "exit": "Exit",
+      "emphasis": "Emphasis",
+      "path": "Motion path",
+      "verb": "Action",
+      "media": "Media"
+    },
+    "animationDirections": {
+      "bottom": "Bottom",
+      "left": "Left",
+      "right": "Right",
+      "top": "Top",
+      "up": "Up",
+      "down": "Down",
+      "object": "Object center",
+      "slide": "Slide center",
+      "clockwise": "Clockwise",
+      "counterClockwise": "Counterclockwise",
+      "both": "Both",
+      "horizontal": "Horizontal",
+      "vertical": "Vertical"
+    },
+    "animationTriggers": {
+      "onClick": "On click",
+      "withPrevious": "With previous",
+      "afterPrevious": "After previous"
+    },
+    "otherEffect": "Other effect"
   },
   "plugins": {
     "toolbarGroup": "外掛程式",

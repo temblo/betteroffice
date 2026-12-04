@@ -197,7 +197,12 @@
     "removeSection": "Usuń sekcję",
     "moveSection": "Przenieś sekcję",
     "slideSize": "Rozmiar slajdu",
-    "editMaster": "Edytuj wzorzec"
+    "editMaster": "Edytuj wzorzec",
+    "slideTransition": "Transition",
+    "addAnimation": "Add animation",
+    "animation": "Animation",
+    "removeAnimation": "Remove animation",
+    "moveAnimation": "Reorder animation"
   },
   "slides": {
     "panelLabel": "Slajdy",
@@ -383,7 +388,8 @@
       "mergedCellRequired": "Najpierw umieść kursor w scalonej komórce.",
       "pictureRequired": "Najpierw zaznacz obraz.",
       "masterView": "To nie ma zastosowania podczas edytowania wzorca.",
-      "sectionRequired": "Najpierw zaznacz slajd w sekcji."
+      "sectionRequired": "Najpierw zaznacz slajd w sekcji.",
+      "animationRequired": "Select an animation first."
     },
     "cut": "Wytnij",
     "copy": "Kopiuj",
@@ -422,7 +428,89 @@
       "black": "Czarny"
     },
     "untitledSection": "Sekcja bez tytułu",
-    "defaultSection": "Sekcja domyślna"
+    "defaultSection": "Sekcja domyślna",
+    "transitions": {
+      "none": "None",
+      "cut": "Cut",
+      "fade": "Fade",
+      "push": "Push",
+      "wipe": "Wipe",
+      "split": "Split",
+      "reveal": "Reveal",
+      "cover": "Cover",
+      "uncover": "Uncover",
+      "zoom": "Zoom",
+      "other": "Other transition"
+    },
+    "transitionDirections": {
+      "left": "Left",
+      "right": "Right",
+      "up": "Up",
+      "down": "Down",
+      "leftUp": "Up and left",
+      "rightUp": "Up and right",
+      "leftDown": "Down and left",
+      "rightDown": "Down and right",
+      "in": "In",
+      "out": "Out",
+      "horizontalIn": "Horizontal in",
+      "horizontalOut": "Horizontal out",
+      "verticalIn": "Vertical in",
+      "verticalOut": "Vertical out"
+    },
+    "entrances": {
+      "appear": "Appear",
+      "fade": "Fade",
+      "fly": "Fly in",
+      "float": "Float in",
+      "wipe": "Wipe",
+      "zoom": "Zoom",
+      "growTurn": "Grow and turn"
+    },
+    "exits": {
+      "appear": "Disappear",
+      "fade": "Fade out",
+      "fly": "Fly out",
+      "float": "Float out",
+      "wipe": "Wipe out",
+      "zoom": "Zoom out",
+      "growTurn": "Shrink and turn"
+    },
+    "emphases": {
+      "pulse": "Pulse",
+      "spin": "Spin",
+      "growShrink": "Grow or shrink",
+      "transparency": "Transparency"
+    },
+    "animationClasses": {
+      "entrance": "Entrance",
+      "exit": "Exit",
+      "emphasis": "Emphasis",
+      "path": "Motion path",
+      "verb": "Action",
+      "media": "Media"
+    },
+    "animationDirections": {
+      "bottom": "Bottom",
+      "left": "Left",
+      "right": "Right",
+      "top": "Top",
+      "up": "Up",
+      "down": "Down",
+      "object": "Object center",
+      "slide": "Slide center",
+      "clockwise": "Clockwise",
+      "counterClockwise": "Counterclockwise",
+      "both": "Both",
+      "horizontal": "Horizontal",
+      "vertical": "Vertical"
+    },
+    "animationTriggers": {
+      "onClick": "On click",
+      "withPrevious": "With previous",
+      "afterPrevious": "After previous"
+    },
+    "otherEffect": "Other effect"
   },
   "plugins": {
     "toolbarGroup": "Wtyczki",

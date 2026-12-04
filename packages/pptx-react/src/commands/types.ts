@@ -1,5 +1,6 @@
 import type {
-  ArrangeMode, HyperlinkTarget, LineDash, LineEndType, ParagraphAlignment, PptxEditRefusal, TableAxis, TableBorderEdges,
+  AnimationDirection, AnimationEffectName, AnimationPatch, AnimationTrigger, ArrangeMode, HyperlinkTarget,
+  LineDash, LineEndType, ParagraphAlignment, PptxEditRefusal, SlideTransitionPatch, TableAxis, TableBorderEdges,
 } from '@betteroffice/pptx';
 import type { TranslationKey } from '@betteroffice/pptx-i18n';
 import type { CommandReason, CommandState } from '../../../../shared/host-contracts/commands';
@@ -125,6 +126,37 @@ export type PptxSlideBackground =
   | { kind: 'inherit' };
 
 /**
+ * A slide's transition as a control shows it: kind `none` without one.
+ * @experimental
+ */
+export type PptxTransitionValue = {
+  kind: string;
+  direction?: string;
+  throughBlack?: boolean;
+  durationMs: number;
+  advanceOnClick: boolean;
+  advanceAfterMs?: number;
+};
+
+/**
+ * An effect of a slide's sequence as a control shows it.
+ * @experimental
+ */
+export type PptxAnimationValue = {
+  id: string;
+  shapeId: string | null;
+  class: string;
+  effect?: string;
+  direction?: string;
+  amount?: number;
+  trigger: string;
+  delayMs: number;
+  durationMs: number;
+  byParagraph?: boolean;
+  paragraphs?: [number, number];
+};
+
+/**
  * The selected slides' background as a control shows it.
  * @experimental
  */
@@ -189,6 +221,35 @@ export interface PptxCommandArgs {
   slideSize: { size: PptxSlideSize; mode?: 'scale' | 'keep' };
   /** Shows the masters and layouts in place of the slides to edit them, or the slides again; `null` toggles. */
   editMaster: { enabled: boolean } | null;
+  /**
+   * Changes the transition of the slides, the selected ones by default, or of every slide with
+   * `all`: each field given replaces that field. One change.
+   */
+  slideTransition: { transition: SlideTransitionPatch; slideIds?: readonly string[]; all?: boolean };
+  /**
+   * Adds an effect to the shapes selected at the top of the current slide, or to `shapeId`, last
+   * in its sequence. One change; the new effect becomes the selected one.
+   */
+  addAnimation: {
+    class: 'entrance' | 'exit' | 'emphasis';
+    effect: AnimationEffectName;
+    direction?: AnimationDirection;
+    amount?: number;
+    trigger?: AnimationTrigger;
+    delayMs?: number;
+    durationMs?: number;
+    byParagraph?: boolean;
+    shapeId?: string;
+  };
+  /**
+   * Changes an effect's settings: the one `animationId` names, the selected one (`selectAnimation`),
+   * or the selected shape's first. Each field given replaces that setting.
+   */
+  animation: AnimationPatch & { animationId?: string };
+  /** Removes an effect, the selected one by default; without one, every effect of the selected shapes. */
+  removeAnimation: { animationId?: string } | null;
+  /** Moves an effect, the selected one by default, to `index` of the slide's sequence, or one place with `by`. */
+  moveAnimation: { animationId?: string; index?: number; by?: -1 | 1 };
   bold: null;
   italic: null;
   underline: null;
@@ -282,6 +343,9 @@ export type PptxSelectCommandId =
   | 'slideLayout'
   | 'slideBackground'
   | 'slideSize'
+  | 'slideTransition'
+  | 'addAnimation'
+  | 'animation'
   | 'bulletList'
   | 'numberedList'
   | 'lineSpacing'
@@ -345,6 +409,14 @@ export interface PptxCommandValues {
   slideSize: PptxSlideSize;
   /** Whether the masters and layouts are shown. */
   editMaster: boolean;
+  /** The targeted slides' transition, kind `none` without one; `null` when they differ. */
+  slideTransition: PptxTransitionValue | null;
+  addAnimation: null;
+  /** The effect the command acts on. */
+  animation: PptxAnimationValue | null;
+  removeAnimation: null;
+  /** The place of the effect the command acts on in the slide's sequence. */
+  moveAnimation: number | null;
   bold: null;
   italic: null;
   underline: null;
@@ -455,6 +527,8 @@ export type PptxCommandDisabledCode =
   | 'master-view'
   /** Section commands need a slide in a section. */
   | 'section-required'
+  /** Animation commands need a selected effect, or a selected shape with one. */
+  | 'animation-required'
   | 'review-active'
   /** The canvas diff of a proposal has not painted yet; reported by the canvas review control. */
   | 'preview-pending'
