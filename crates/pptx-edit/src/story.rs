@@ -947,6 +947,123 @@ impl DeckSession {
         Ok(())
     }
 
+    /// Replaces each range, ascending, apart and inside one paragraph, with `text` taking
+    /// `styles[style]`, as [`DeckSession::replace_text`] would from the last range to the first,
+    /// reading the story once: the text after a range is read as it was before any replacement,
+    /// and a format the new text already inherits from the text before it is not written again.
+    pub(crate) fn replace_ranges(
+        &self,
+        context: &crate::EditCtx,
+        story_id: &str,
+        ranges: &[(u32, u32, usize)],
+        styles: &[TextStyle],
+        text: &str,
+    ) -> EditResult<()> {
+        self.ensure_cell_story(context, story_id)?;
+        validate_xml_text(text)?;
+        for style in styles {
+            validate_style_values(
+                style.font_family.as_deref(),
+                style.underline.as_deref(),
+                style.strike.as_deref(),
+                style.color.as_deref(),
+                style.font_size_pt,
+                style.spacing_pt,
+                style.baseline_pct,
+                style.kern_pt,
+            )?;
+            validate_hex_color(style.highlight.as_deref())?;
+        }
+        let strikes = if !text.is_empty()
+            && styles
+                .iter()
+                .any(|style| style.strike.as_deref() == Some("noStrike"))
+        {
+            self.inherited_story_strikes(story_id)?
+        } else {
+            Vec::new()
+        };
+        let mut txn = self.transact_for(context);
+        let story = self.story_mut(&txn, story_id)?;
+        let diffs = story.diff(&txn, YChange::identity);
+        let read = DiffIndex::new(&diffs);
+        let markers: Vec<u32> = markers_in(&diffs)
+            .into_iter()
+            .map(|(offset, _)| offset)
+            .collect();
+        let length = story.len(&txn);
+        let mut previous_end = 0;
+        for &(start, end, style) in ranges {
+            if start < previous_end || start > end || end > length || style >= styles.len() {
+                return Err(EditError::OutOfBounds {
+                    index: end.max(start),
+                    length,
+                });
+            }
+            let first = markers.partition_point(|offset| *offset < start);
+            if markers.get(first).is_some_and(|offset| *offset < end) {
+                return Err(EditError::ParagraphBoundary { start, end });
+            }
+            previous_end = end;
+        }
+        let units = text.encode_utf16().count() as u32;
+        for &(start, end, style) in ranges.iter().rev() {
+            let (family, link) = if start < end && !text.is_empty() {
+                let style = &styles[style];
+                (
+                    read.font(start)
+                        .filter(|(latin, _)| *latin == style.font_family.as_deref())
+                        .and_then(|(_, east_asian)| east_asian)
+                        .map(str::to_owned),
+                    read.link_over(start, end),
+                )
+            } else {
+                (None, None)
+            };
+            if end > start {
+                story.remove_range(&mut txn, start, end - start);
+            }
+            if text.is_empty() {
+                continue;
+            }
+            let mut style = styles[style].clone();
+            let clear_strike = style.strike.as_deref() == Some("noStrike") && {
+                let paragraph = markers.partition_point(|offset| *offset < start);
+                !strikes[paragraph] && read.strike_around(start, end).as_deref() != Some("noStrike")
+            };
+            if clear_strike {
+                style.strike = None;
+            }
+            let link = link.unwrap_or_else(|| read.link_around(start, end));
+            let inherited = start
+                .checked_sub(1)
+                .and_then(|previous| read.attrs(previous));
+            let differs = |key: &str, value: &Any| {
+                inherited
+                    .and_then(|attrs| attrs.get(key))
+                    .unwrap_or(&Any::Null)
+                    != value
+            };
+            story.insert(&mut txn, start, text);
+            let east_asian = family.as_deref().map(Any::from).unwrap_or(Any::Null);
+            for (key, value) in style_values(&style)
+                .into_iter()
+                .filter(|(key, _)| !(*key == "strike" && !clear_strike && style.strike.is_none()))
+                .chain([(EAST_ASIAN_FONT_FAMILY, east_asian), (LINK, link)])
+            {
+                if differs(key, &value) {
+                    story.format(
+                        &mut txn,
+                        start,
+                        units,
+                        Attrs::from([(Arc::from(key), value)]),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn insert_text_with_style(
         &self,
         context: &crate::EditCtx,
@@ -2042,6 +2159,118 @@ pub(crate) fn story_east_asian_fonts<T: ReadTxn>(
         }
     }
     paragraphs
+}
+
+/// One read of a story's diff, looked up by offset in logarithmic time.
+struct DiffIndex<'a> {
+    diffs: &'a [Diff<YChange>],
+    starts: Vec<u32>,
+}
+
+impl<'a> DiffIndex<'a> {
+    fn new(diffs: &'a [Diff<YChange>]) -> Self {
+        let mut offset = 0;
+        let starts = diffs
+            .iter()
+            .map(|diff| {
+                let start = offset;
+                offset += out_len(&diff.insert);
+                start
+            })
+            .collect();
+        Self { diffs, starts }
+    }
+
+    /// The diff holding the unit at `index`.
+    fn at(&self, index: u32) -> Option<usize> {
+        let found = self
+            .starts
+            .partition_point(|start| *start <= index)
+            .checked_sub(1)?;
+        (index < self.starts[found] + out_len(&self.diffs[found].insert)).then_some(found)
+    }
+
+    /// The attributes of whatever holds the unit at `index`, text or a paragraph's end.
+    fn attrs(&self, index: u32) -> Option<&'a Attrs> {
+        self.diffs[self.at(index)?].attributes.as_deref()
+    }
+
+    fn text_attrs(&self, index: u32) -> Option<Option<&'a Attrs>> {
+        let diff = &self.diffs[self.at(index)?];
+        matches!(diff.insert, Out::Any(Any::String(_))).then(|| diff.attributes.as_deref())
+    }
+
+    /// [`font_at`] at `index`.
+    fn font(&self, index: u32) -> Option<(Option<&'a str>, Option<&'a str>)> {
+        let attrs = self.text_attrs(index)?;
+        let font = |key| match attrs.and_then(|attrs| attrs.get(key)) {
+            Some(Any::String(value)) => Some(value.as_ref()),
+            _ => None,
+        };
+        Some((font("fontFamily"), font(EAST_ASIAN_FONT_FAMILY)))
+    }
+
+    fn link(&self, index: u32) -> Option<Any> {
+        self.text_attrs(index).map(|attrs| {
+            attrs
+                .and_then(|attrs| attrs.get(LINK))
+                .cloned()
+                .unwrap_or(Any::Null)
+        })
+    }
+
+    /// [`crate::paragraph_properties::range_link`] over `start..end`.
+    fn link_over(&self, start: u32, end: u32) -> Option<Any> {
+        let mut found: Option<Any> = None;
+        let mut index = self.at(start)?;
+        while index < self.diffs.len() && self.starts[index] < end {
+            let diff = &self.diffs[index];
+            let link = match diff.insert {
+                Out::Any(Any::String(_)) => diff
+                    .attributes
+                    .as_deref()
+                    .and_then(|attrs| attrs.get(LINK))
+                    .cloned()
+                    .unwrap_or(Any::Null),
+                _ => return None,
+            };
+            if link == Any::Null || found.as_ref().is_some_and(|previous| *previous != link) {
+                return None;
+            }
+            found = Some(link);
+            index += 1;
+        }
+        found
+    }
+
+    /// [`crate::paragraph_properties::inserted_link`] at `start` once `start..end` is removed.
+    fn link_around(&self, start: u32, end: u32) -> Any {
+        let Some(before) = start
+            .checked_sub(1)
+            .and_then(|previous| self.link(previous))
+        else {
+            return Any::Null;
+        };
+        match self.link(end) {
+            Some(after) if after == before => before,
+            _ => Any::Null,
+        }
+    }
+
+    /// [`strike_beside`] at `start` once `start..end` is removed: the text before it in its
+    /// paragraph, else the text after it.
+    fn strike_around(&self, start: u32, end: u32) -> Option<String> {
+        let strike =
+            |attrs: Option<&Attrs>| any_string(attrs.and_then(|attrs| attrs.get("strike")));
+        if let Some(previous) = start.checked_sub(1) {
+            match self.text_attrs(previous) {
+                Some(attrs) => return strike(attrs),
+                None if self.at(previous).is_none() => return None,
+                None => {}
+            }
+        }
+        self.text_attrs(end).and_then(strike)
+    }
 }
 
 fn font_at(diffs: &[Diff<YChange>], index: u32) -> Option<(Option<&str>, Option<&str>)> {

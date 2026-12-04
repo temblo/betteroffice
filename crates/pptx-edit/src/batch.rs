@@ -1062,6 +1062,12 @@ enum Effect {
     MoveAnimation(String, u32),
     AddComment(Box<CommentDraft>),
     Reply(String, Box<CommentDraft>),
+    /// Each range of a story replaced with `text`, taking `styles[style]`.
+    Replacements {
+        ranges: Vec<(u32, u32, usize)>,
+        styles: Vec<TextStyle>,
+        text: String,
+    },
 }
 
 /// What a step made: slides, shapes and sections its receipt names.
@@ -1864,6 +1870,143 @@ fn plan_link(
         effect,
         Location::Kept,
     ))
+}
+
+/// The replaceable matches of one story, each with the text it read.
+pub(crate) struct StoryReplacements {
+    pub target: StoryTarget,
+    pub ranges: Vec<(u32, u32, String)>,
+}
+
+/// One step replacing every range of a story, checked as a `replaceText` step checks one.
+fn plan_replacements(
+    deck: &Deck<'_>,
+    index: u32,
+    replacements: &StoryReplacements,
+    text: &str,
+) -> Result<Planned, EditFailure> {
+    let requested = EditTarget::Story(replacements.target.clone());
+    check_inserted(text, &requested)?;
+    let view = deck.story(&replacements.target, &requested)?;
+    let mut styles = StyleCursor::new(view.story);
+    let mut table: Vec<TextStyle> = Vec::new();
+    let mut ranges = Vec::with_capacity(replacements.ranges.len());
+    let mut paragraphs: Vec<String> = Vec::new();
+    let mut previous_end = 0;
+    for (start, end, read) in &replacements.ranges {
+        let (start, end) = (*start, *end);
+        let target = EditTarget::Range(view.range(start, end));
+        if start < previous_end || start >= end || end > view.len() {
+            return Err(invalid(
+                "replaced ranges must be apart and in order",
+                &target,
+            ));
+        }
+        previous_end = end;
+        check_text(
+            Some(&TextGuard { text: read.clone() }),
+            &view.slice(start, end),
+            &target,
+        )?;
+        let paragraph = view
+            .paragraphs
+            .get(
+                view.paragraphs
+                    .partition_point(|paragraph| paragraph.end < start),
+            )
+            .filter(|paragraph| paragraph.start <= start && end <= paragraph.end)
+            .ok_or_else(|| unsupported("a text range must stay within one paragraph", &target))?;
+        check_editable(paragraph, &target)?;
+        check_span(paragraph, start, end, &target)?;
+        if !paragraph.fields.is_empty() && paragraphs.last() != Some(&paragraph.id) {
+            paragraphs.push(paragraph.id.clone());
+        }
+        let style = styles.at(start);
+        if table.last() != Some(style) {
+            validate_style_values(
+                style.font_family.as_deref(),
+                style.underline.as_deref(),
+                style.strike.as_deref(),
+                style.color.as_deref(),
+                style.font_size_pt,
+                style.spacing_pt,
+                style.baseline_pct,
+                style.kern_pt,
+            )
+            .map_err(|error| {
+                unsupported(
+                    format!("the surrounding formatting cannot be written: {error}"),
+                    &target,
+                )
+            })?;
+            table.push(style.clone());
+        }
+        ranges.push((start, end, table.len() - 1));
+    }
+    let effect = (!ranges.is_empty()).then(|| Effect::Replacements {
+        ranges,
+        styles: table,
+        text: text.to_owned(),
+    });
+    Ok(Planned {
+        index,
+        target: requested,
+        slide_id: view.slide.id.clone(),
+        shape_id: Some(view.shape.id.clone()),
+        story_id: Some(view.story.id.clone()),
+        claims: Vec::new(),
+        paragraphs,
+        exclusive: false,
+        property: None,
+        effect,
+        location: Location::Target,
+        shapes: Vec::new(),
+        slides: Vec::new(),
+    })
+}
+
+/// [`inherited_style`] for offsets read in ascending order, walking the story's runs once.
+struct StyleCursor<'a> {
+    story: &'a StorySnapshot,
+    paragraph: usize,
+    run: usize,
+    offset: u32,
+    previous: &'a TextStyle,
+}
+
+impl<'a> StyleCursor<'a> {
+    fn new(story: &'a StorySnapshot) -> Self {
+        static DEFAULT: std::sync::OnceLock<TextStyle> = std::sync::OnceLock::new();
+        Self {
+            story,
+            paragraph: 0,
+            run: 0,
+            offset: 0,
+            previous: DEFAULT.get_or_init(TextStyle::default),
+        }
+    }
+
+    fn at(&mut self, at: u32) -> &'a TextStyle {
+        while let Some(paragraph) = self.story.paragraphs.get(self.paragraph) {
+            if let Some(run) = paragraph.runs.get(self.run) {
+                let end = self.offset + units(&run.text) as u32;
+                if at < end {
+                    return &run.style;
+                }
+                self.previous = &run.style;
+                self.offset = end;
+                self.run += 1;
+                continue;
+            }
+            if at == self.offset {
+                return self.previous;
+            }
+            self.offset += 1;
+            self.paragraph += 1;
+            self.run = 0;
+        }
+        self.previous
+    }
 }
 
 fn plan_notes(
@@ -3918,6 +4061,13 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
                     ..Made::default()
                 });
             }
+            Some(Effect::Replacements {
+                ranges,
+                styles,
+                text,
+            }) => {
+                stage.replace_ranges(&context, story, ranges, styles, text)?;
+            }
             Some(Effect::Reply(parent, draft)) => {
                 let receipt = stage.reply_to_comment(
                     &context,
@@ -4294,6 +4444,80 @@ impl DeckSession {
         self.apply_edits_within(request, MAX_STEPS)
     }
 
+    /// Replaces matches found at `expect_version`: each story's ranges as one step, planned
+    /// without a step per match, and each slide's notes as its new text, as one batch.
+    pub(crate) fn apply_replacements(
+        &self,
+        expect_version: &DocumentVersion,
+        stories: &[StoryReplacements],
+        notes: &[(String, String, String)],
+        text: &str,
+        source: EditSource,
+    ) -> EditResult<EditOutcome> {
+        let nonce = self.version_nonce.load(Ordering::Relaxed);
+        let epoch = self.epoch();
+        let version = version_token(nonce, epoch);
+        let refuse = |failure: EditFailure| -> EditResult<EditOutcome> {
+            Ok(Err(refusal(version.clone(), failure)))
+        };
+        if *expect_version != version {
+            return refuse(failure(
+                EditFailureCode::StaleVersion,
+                "the deck changed since the expected version was read",
+                None,
+            ));
+        }
+        if self.has_pending_updates() {
+            return refuse(pending_failure());
+        }
+        let replaced = stories
+            .iter()
+            .map(|story| story.ranges.len())
+            .sum::<usize>();
+        if replaced.saturating_mul(units(text)) > MAX_INSERTED_UNITS {
+            return refuse(failure(
+                EditFailureCode::LimitExceeded,
+                format!("a replacement inserts at most {MAX_INSERTED_UNITS} UTF-16 units"),
+                None,
+            ));
+        }
+        let before = self.snapshot()?;
+        let mut steps = Vec::with_capacity(stories.len() + notes.len());
+        {
+            let deck = Deck::new(&before, &self.package);
+            for (index, story) in stories.iter().enumerate() {
+                match plan_replacements(&deck, index as u32, story, text) {
+                    Ok(planned) => steps.push(planned),
+                    Err(failure) => return refuse(failure.at(index as u32)),
+                }
+            }
+            for (offset, (slide_id, replaced, read)) in notes.iter().enumerate() {
+                let index = (stories.len() + offset) as u32;
+                let target = SlideTarget {
+                    slide_id: slide_id.clone(),
+                };
+                let guard = TextGuard { text: read.clone() };
+                match plan_notes(&deck, index, &target, replaced, Some(&guard)) {
+                    Ok(planned) => steps.push(planned),
+                    Err(failure) => return refuse(failure.at(index)),
+                }
+            }
+        }
+        self.apply_plan(
+            Plan {
+                base_version: version,
+                nonce,
+                epoch,
+                id_counter: self.id_counter.load(Ordering::Relaxed),
+                source,
+                before,
+                masters_before: Vec::new(),
+                steps,
+            },
+            EditHistory::Separate,
+        )
+    }
+
     /// [`DeckSession::apply_edits`] taking up to `max_steps` steps.
     pub(crate) fn apply_edits_within(
         &self,
@@ -4304,6 +4528,11 @@ impl DeckSession {
             Ok(plan) => plan,
             Err(refusal) => return Ok(Err(refusal)),
         };
+        self.apply_plan(plan, request.history)
+    }
+
+    /// Stages, checks and adopts a plan as one transaction.
+    fn apply_plan(&self, plan: Plan, history: EditHistory) -> EditResult<EditOutcome> {
         let staged = if plan.would_apply() {
             match self.stage_plan(&plan)? {
                 Ok(staged) => staged,
@@ -4319,7 +4548,7 @@ impl DeckSession {
         if let Err(refusal) = self.check_commit(&plan) {
             return Ok(Err(refusal));
         }
-        let adoption = match request.history {
+        let adoption = match history {
             EditHistory::Separate => Adoption::Tracked,
             EditHistory::None => Adoption::Untracked,
         };

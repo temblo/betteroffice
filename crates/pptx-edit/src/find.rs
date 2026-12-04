@@ -4,15 +4,17 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::batch::{EditRefusal, EditStep, SlideTarget, TextGuard};
+use crate::batch::{EditFailureCode, EditRefusal, StoryReplacements, failure, refusal};
 use crate::search::Needle;
-use crate::target::{Deck, TextTarget};
-use crate::{DeckSession, EditHistory, EditRequest, EditResult, EditSource};
+use crate::target::{Deck, StoryTarget};
+use crate::{DeckSession, EditResult, EditSource};
 
 /// Characters of the paragraph a match shows on each side.
 const CONTEXT_CHARS: usize = 32;
 /// Matches one search returns at most.
 pub const MAX_TEXT_MATCHES: usize = 10_000;
+/// Matches one replace changes at most; a replace finding more is refused.
+pub const MAX_REPLACED_MATCHES: usize = 200_000;
 
 /// What a find or a replace looks for.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -60,7 +62,7 @@ pub struct TextQueryMatch {
 #[serde(rename_all = "camelCase")]
 pub struct TextQueryResult {
     pub matches: Vec<TextQueryMatch>,
-    /// More matches exist than were returned.
+    /// More matches exist than were returned; a replace still changes every one.
     pub truncated: bool,
 }
 
@@ -91,6 +93,96 @@ fn paragraph_hits(needle: &Needle, query: &TextQuery, content: &str) -> Vec<(usi
         .collect()
 }
 
+/// One occurrence as a scan reports it: in a story with its paragraph's text, or in the notes.
+struct Hit<'a> {
+    slide_index: usize,
+    story: Option<&'a crate::target::StoryView<'a>>,
+    start: u32,
+    end: u32,
+    content: &'a str,
+    from: usize,
+    to: usize,
+    replaceable: bool,
+}
+
+/// Visits every occurrence in slide order until `visit` returns false.
+fn scan(
+    snapshot: &crate::DeckSnapshot,
+    deck: &Deck<'_>,
+    query: &TextQuery,
+    mut visit: impl FnMut(Hit<'_>) -> bool,
+) -> EditResult<()> {
+    if query.text.is_empty() || query.text.contains(['\n', '\r']) {
+        return Ok(());
+    }
+    let needle = Needle::new(&query.text, query.match_case);
+    for (slide_index, slide) in snapshot.slides.iter().enumerate() {
+        let views = deck
+            .scope(Some(&crate::FindScope {
+                slide_id: slide.id.clone(),
+                shape_id: None,
+                story_id: None,
+            }))
+            .map_err(|failure| crate::EditError::InvalidState(failure.message))?;
+        for view in &views {
+            for paragraph in &view.paragraphs {
+                let content = view.slice(paragraph.start, paragraph.end);
+                let mut position = paragraph.start;
+                let mut byte = 0;
+                for (from, to) in paragraph_hits(&needle, query, &content) {
+                    position += content[byte..from].encode_utf16().count() as u32;
+                    byte = from;
+                    let end = position + content[from..to].encode_utf16().count() as u32;
+                    let in_field = paragraph
+                        .fields
+                        .iter()
+                        .any(|field| field.start < end && position < field.end);
+                    let hit = Hit {
+                        slide_index,
+                        story: Some(view),
+                        start: position,
+                        end,
+                        content: &content,
+                        from,
+                        to,
+                        replaceable: paragraph.editable && !in_field,
+                    };
+                    if !visit(hit) {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        if !query.include_notes {
+            continue;
+        }
+        let mut offset = 0;
+        for line in slide.notes.split('\n') {
+            let mut position = offset;
+            let mut byte = 0;
+            for (from, to) in paragraph_hits(&needle, query, line) {
+                position += line[byte..from].encode_utf16().count() as u32;
+                byte = from;
+                let hit = Hit {
+                    slide_index,
+                    story: None,
+                    start: position,
+                    end: position + line[from..to].encode_utf16().count() as u32,
+                    content: line,
+                    from,
+                    to,
+                    replaceable: true,
+                };
+                if !visit(hit) {
+                    return Ok(());
+                }
+            }
+            offset += line.encode_utf16().count() as u32 + 1;
+        }
+    }
+    Ok(())
+}
+
 impl DeckSession {
     /// Every occurrence of `query` in the slides' text, tables and, unless left out, notes;
     /// at most `limit`, or [`MAX_TEXT_MATCHES`].
@@ -101,160 +193,115 @@ impl DeckSession {
     ) -> EditResult<TextQueryResult> {
         let limit = limit.unwrap_or(MAX_TEXT_MATCHES).min(MAX_TEXT_MATCHES);
         let mut matches = Vec::new();
-        if query.text.is_empty() || query.text.contains(['\n', '\r']) || limit == 0 {
-            return Ok(TextQueryResult {
-                matches,
-                truncated: false,
-            });
+        let mut truncated = false;
+        if limit == 0 {
+            return Ok(TextQueryResult { matches, truncated });
         }
         let snapshot = self.snapshot()?;
         let deck = Deck::new(&snapshot, &self.package);
-        let needle = Needle::new(&query.text, query.match_case);
-        let mut truncated = false;
-        'slides: for (slide_index, slide) in snapshot.slides.iter().enumerate() {
-            let views = deck
-                .scope(Some(&crate::FindScope {
-                    slide_id: slide.id.clone(),
-                    shape_id: None,
-                    story_id: None,
-                }))
-                .map_err(|failure| crate::EditError::InvalidState(failure.message))?;
-            for view in views {
-                for paragraph in &view.paragraphs {
-                    let content = view.slice(paragraph.start, paragraph.end);
-                    let mut position = paragraph.start;
-                    let mut byte = 0;
-                    for (from, to) in paragraph_hits(&needle, query, &content) {
-                        if matches.len() == limit {
-                            truncated = true;
-                            break 'slides;
-                        }
-                        position += content[byte..from].encode_utf16().count() as u32;
-                        byte = from;
-                        let end = position + content[from..to].encode_utf16().count() as u32;
-                        let in_field = paragraph
-                            .fields
-                            .iter()
-                            .any(|field| field.start < end && position < field.end);
-                        let (before, after) = context(&content, from, to);
-                        matches.push(TextQueryMatch {
-                            slide_index,
-                            slide_id: slide.id.clone(),
-                            shape_id: Some(view.shape.id.clone()),
-                            story_id: Some(view.story.id.clone()),
-                            start: position,
-                            end,
-                            text: content[from..to].to_owned(),
-                            before,
-                            after,
-                            replaceable: paragraph.editable && !in_field,
-                        });
-                    }
-                }
+        scan(&snapshot, &deck, query, |hit| {
+            if matches.len() == limit {
+                truncated = true;
+                return false;
             }
-            if !query.include_notes {
-                continue;
-            }
-            let mut offset = 0;
-            for line in slide.notes.split('\n') {
-                let mut position = offset;
-                let mut byte = 0;
-                for (from, to) in paragraph_hits(&needle, query, line) {
-                    if matches.len() == limit {
-                        truncated = true;
-                        break 'slides;
-                    }
-                    position += line[byte..from].encode_utf16().count() as u32;
-                    byte = from;
-                    let (before, after) = context(line, from, to);
-                    matches.push(TextQueryMatch {
-                        slide_index,
-                        slide_id: slide.id.clone(),
-                        shape_id: None,
-                        story_id: None,
-                        start: position,
-                        end: position + line[from..to].encode_utf16().count() as u32,
-                        text: line[from..to].to_owned(),
-                        before,
-                        after,
-                        replaceable: true,
-                    });
-                }
-                offset += line.encode_utf16().count() as u32 + 1;
-            }
-        }
+            let (before, after) = context(hit.content, hit.from, hit.to);
+            let slide = &snapshot.slides[hit.slide_index];
+            matches.push(TextQueryMatch {
+                slide_index: hit.slide_index,
+                slide_id: slide.id.clone(),
+                shape_id: hit.story.map(|view| view.shape.id.clone()),
+                story_id: hit.story.map(|view| view.story.id.clone()),
+                start: hit.start,
+                end: hit.end,
+                text: hit.content[hit.from..hit.to].to_owned(),
+                before,
+                after,
+                replaceable: hit.replaceable,
+            });
+            true
+        })?;
         Ok(TextQueryResult { matches, truncated })
     }
 
     /// Replaces every replaceable occurrence of `query` with `replacement`, as one change and one
-    /// undo step; nothing changes when none is found.
+    /// undo step; nothing changes when none is found. Refused past [`MAX_REPLACED_MATCHES`].
     pub fn replace_all_text(
         &self,
         query: &TextQuery,
         replacement: &str,
         source: EditSource,
     ) -> EditResult<ReplaceAllOutcome> {
-        let found = self.find_all_text(query, Some(MAX_TEXT_MATCHES))?;
-        let mut steps = Vec::new();
-        let mut notes: BTreeMap<String, Vec<(u32, u32)>> = BTreeMap::new();
-        let mut replaced = 0;
-        let mut skipped = 0;
-        for hit in &found.matches {
+        let version = self.version();
+        let snapshot = self.snapshot()?;
+        let deck = Deck::new(&snapshot, &self.package);
+        let mut stories: Vec<StoryReplacements> = Vec::new();
+        let mut notes: BTreeMap<usize, Vec<(u32, u32)>> = BTreeMap::new();
+        let mut replaced = 0usize;
+        let mut skipped = 0u32;
+        scan(&snapshot, &deck, query, |hit| {
             if !hit.replaceable {
                 skipped += 1;
-                continue;
+                return true;
             }
             replaced += 1;
-            let (Some(shape_id), Some(story_id)) = (&hit.shape_id, &hit.story_id) else {
+            if replaced > MAX_REPLACED_MATCHES {
+                return false;
+            }
+            let Some(view) = hit.story else {
                 notes
-                    .entry(hit.slide_id.clone())
+                    .entry(hit.slide_index)
                     .or_default()
                     .push((hit.start, hit.end));
-                continue;
+                return true;
             };
-            let target = TextTarget::Range(crate::TextRange {
-                slide_id: hit.slide_id.clone(),
-                shape_id: shape_id.clone(),
-                story_id: story_id.clone(),
-                start: hit.start,
-                end: hit.end,
-            });
-            let expect = Some(TextGuard {
-                text: hit.text.clone(),
-            });
-            steps.push(if replacement.is_empty() {
-                EditStep::DeleteText { target, expect }
-            } else {
-                EditStep::ReplaceText {
-                    target,
-                    text: replacement.to_owned(),
-                    expect,
-                }
-            });
+            if stories
+                .last()
+                .is_none_or(|last| last.target.story_id != view.story.id)
+            {
+                stories.push(StoryReplacements {
+                    target: StoryTarget {
+                        slide_id: view.slide.id.clone(),
+                        shape_id: view.shape.id.clone(),
+                        story_id: view.story.id.clone(),
+                    },
+                    ranges: Vec::new(),
+                });
+            }
+            if let Some(story) = stories.last_mut() {
+                story
+                    .ranges
+                    .push((hit.start, hit.end, hit.content[hit.from..hit.to].to_owned()));
+            }
+            true
+        })?;
+        if replaced > MAX_REPLACED_MATCHES {
+            return Ok(Err(refusal(
+                version,
+                failure(
+                    EditFailureCode::LimitExceeded,
+                    format!(
+                        "a replace changes at most {MAX_REPLACED_MATCHES} matches; this one finds more"
+                    ),
+                    None,
+                ),
+            )));
         }
-        if !notes.is_empty() {
-            let snapshot = self.snapshot()?;
-            for slide in &snapshot.slides {
-                let Some(ranges) = notes.get(&slide.id) else {
-                    continue;
-                };
+        let notes: Vec<(String, String, String)> = notes
+            .into_iter()
+            .map(|(slide_index, ranges)| {
+                let slide = &snapshot.slides[slide_index];
                 let mut units: Vec<u16> = slide.notes.encode_utf16().collect();
                 for (start, end) in ranges.iter().rev() {
                     units.splice(*start as usize..*end as usize, replacement.encode_utf16());
                 }
-                steps.push(EditStep::SetSlideNotes {
-                    target: SlideTarget {
-                        slide_id: slide.id.clone(),
-                    },
-                    text: String::from_utf16_lossy(&units),
-                    expect: Some(TextGuard {
-                        text: slide.notes.clone(),
-                    }),
-                });
-            }
-        }
-        let version = self.version();
-        if steps.is_empty() {
+                (
+                    slide.id.clone(),
+                    String::from_utf16_lossy(&units),
+                    slide.notes.clone(),
+                )
+            })
+            .collect();
+        if stories.is_empty() && notes.is_empty() {
             return Ok(Ok(ReplaceAllReceipt {
                 replaced: 0,
                 skipped,
@@ -262,16 +309,11 @@ impl DeckSession {
                 changed_stories: Vec::new(),
             }));
         }
-        let request = EditRequest {
-            expect_version: version,
-            source,
-            history: EditHistory::Separate,
-            steps,
-        };
+        drop(snapshot);
         Ok(self
-            .apply_edits_within(&request, MAX_TEXT_MATCHES + crate::batch::MAX_STEPS)?
+            .apply_replacements(&version, &stories, &notes, replacement, source)?
             .map(|application| ReplaceAllReceipt {
-                replaced,
+                replaced: replaced as u32,
                 skipped,
                 changed_slides: application.changed_slides,
                 changed_stories: application.changed_stories,

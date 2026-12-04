@@ -362,3 +362,31 @@ fn whole_word_finds_a_word_an_overlapping_candidate_hides() {
         "xa b"
     );
 }
+
+#[test]
+fn replace_all_replaces_twenty_thousand_matches_in_one_story_quickly() {
+    let paragraphs: String = (0..200).map(|_| text(&"cat ".repeat(100))).collect();
+    let body = placeholder(2, "body", &paragraphs, false);
+    let session = DeckSession::open(&deck(&[(&body, false)], "", "", "", None), 8109).unwrap();
+    let found = session.find_all_text(&query("cat"), None).unwrap();
+    assert!(found.truncated, "a find lists at most 10,000");
+    let started = std::time::Instant::now();
+    let receipt = session
+        .replace_all_text(&query("cat"), "dog", EditSource::Host)
+        .unwrap()
+        .unwrap();
+    let elapsed = started.elapsed();
+    assert_eq!(receipt.replaced, 20_000);
+    assert!(texts(&session, "cat").is_empty());
+    let limit = std::time::Duration::from_secs(if cfg!(debug_assertions) { 15 } else { 3 });
+    assert!(elapsed < limit, "replacing 20,000 matches took {elapsed:?}");
+    assert!(session.undo());
+    assert_eq!(
+        session
+            .find_all_text(&query("cat"), Some(usize::MAX))
+            .unwrap()
+            .matches
+            .len(),
+        10_000
+    );
+}
