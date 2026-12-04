@@ -477,9 +477,7 @@ impl LiveTable {
                 }
                 hidden.push(
                     origin != (r, c)
-                        && self
-                            .cell(origin.0, origin.1)
-                            .is_some_and(|cell| cell.moved),
+                        && self.cell(origin.0, origin.1).is_some_and(|cell| cell.moved),
                 );
                 if let Some(live) = live {
                     if let Some(fill) = &live.fill {

@@ -414,10 +414,14 @@ fn concurrent_crop_and_replace_converge_on_every_replica() {
 
 /// A JPEG header with a baseline frame of `width` by `height`, enough to read its size.
 fn jpeg(width: u16, height: u16) -> Vec<u8> {
-    let mut bytes = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x11, 0x08];
+    let mut bytes = vec![
+        0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x11, 0x08,
+    ];
     bytes.extend(height.to_be_bytes());
     bytes.extend(width.to_be_bytes());
-    bytes.extend([0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xD9]);
+    bytes.extend([
+        0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xD9,
+    ]);
     bytes
 }
 
@@ -439,7 +443,13 @@ fn media_parts(bytes: &[u8]) -> Vec<String> {
 }
 
 fn image_relationships(bytes: &[u8], slide: &str) -> Vec<String> {
-    let rels = String::from_utf8(part(bytes, &slide.replace("slides/", "slides/_rels/").replace(".xml", ".xml.rels"))).unwrap();
+    let rels = String::from_utf8(part(
+        bytes,
+        &slide
+            .replace("slides/", "slides/_rels/")
+            .replace(".xml", ".xml.rels"),
+    ))
+    .unwrap();
     rels.split("<Relationship ")
         .skip(1)
         .filter(|relationship| relationship.contains("relationships/image\""))
@@ -467,7 +477,11 @@ fn svg_images_are_refused_with_a_reason() {
         content_type: "image/svg+xml".into(),
         media_bytes: svg.clone(),
     };
-    assert!(session.add_picture(&EditCtx::local("test"), &slide, &draft).is_err());
+    assert!(
+        session
+            .add_picture(&EditCtx::local("test"), &slide, &draft)
+            .is_err()
+    );
     let outcome = batch(
         &session,
         json!([{"op": "replacePicture", "target": {"slideId": slide, "shapeId": shape},
@@ -476,7 +490,10 @@ fn svg_images_are_refused_with_a_reason() {
     );
     assert_eq!(outcome["failure"]["code"], "invalid-step", "{outcome}");
     assert!(
-        outcome["failure"]["message"].as_str().unwrap().contains("SVG"),
+        outcome["failure"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("SVG"),
         "{outcome}"
     );
 }
@@ -506,9 +523,15 @@ fn image_data_is_measured_before_decoding_and_checked_against_its_type_and_size(
             json!([{"op": "replacePicture", "target": {"slideId": slide, "shapeId": shape},
                 "picture": {"contentType": content_type, "mediaBase64": encode(&bytes)}}]),
         );
-        assert_eq!(outcome["failure"]["code"], "invalid-step", "{content_type}: {outcome}");
+        assert_eq!(
+            outcome["failure"]["code"], "invalid-step",
+            "{content_type}: {outcome}"
+        );
         assert!(
-            outcome["failure"]["message"].as_str().unwrap().contains(reason),
+            outcome["failure"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(reason),
             "{content_type}: {outcome}"
         );
     }

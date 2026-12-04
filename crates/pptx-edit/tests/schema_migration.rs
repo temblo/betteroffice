@@ -2470,7 +2470,11 @@ fn table_shape(session: &DeckSession) -> ShapeSnapshot {
         .clone()
 }
 
-fn cell_fill(shape: &ShapeSnapshot, row: usize, column: usize) -> Option<ooxml_drawingml::ShapeFill> {
+fn cell_fill(
+    shape: &ShapeSnapshot,
+    row: usize,
+    column: usize,
+) -> Option<ooxml_drawingml::ShapeFill> {
     let Some(pptx_parse::GraphicFrameData::Table(table)) = &shape.graphic else {
         panic!("a table")
     };
@@ -2487,8 +2491,7 @@ fn two_peers_migrating_one_2_7_table_at_once_keep_both_edits() {
             edited,
         );
         let left = DeckSession::open_from_update_with_source(&stored, TABLE_FIXTURE, 823).unwrap();
-        let right =
-            DeckSession::open_from_update_with_source(&stored, TABLE_FIXTURE, 824).unwrap();
+        let right = DeckSession::open_from_update_with_source(&stored, TABLE_FIXTURE, 824).unwrap();
         let slide = left.snapshot().unwrap().slides[0].id.clone();
         let table = table_shape(&left).id;
         let rows = table_texts(&left).len();
@@ -2527,7 +2530,9 @@ fn two_peers_migrating_one_2_7_table_at_once_keep_both_edits() {
             "the left peer's fill stays (edited {edited})"
         );
         assert!(
-            table_texts(&left).iter().any(|text| text == "From the right"),
+            table_texts(&left)
+                .iter()
+                .any(|text| text == "From the right"),
             "the right peer's row stays (edited {edited})"
         );
         assert_eq!(

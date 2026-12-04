@@ -747,10 +747,9 @@ fn prune_unused_media(
     let mut candidates = HashSet::new();
     for slide in slides {
         let relationships_path = slide_relationships_path(&slide);
-        let (Some(xml), Some(relationships)) = (
-            sink.current(&slide),
-            sink.current(&relationships_path),
-        ) else {
+        let (Some(xml), Some(relationships)) =
+            (sink.current(&slide), sink.current(&relationships_path))
+        else {
             continue;
         };
         let mut used = HashSet::new();
@@ -790,8 +789,7 @@ fn prune_unused_media(
     relationship_parts.sort();
     relationship_parts.dedup();
     for path in relationship_parts {
-        let (Some(source), Some(bytes)) = (relationships_source(&path), sink.current(&path))
-        else {
+        let (Some(source), Some(bytes)) = (relationships_source(&path), sink.current(&path)) else {
             continue;
         };
         let root = parse_xml(&bytes, &path, budget)?;

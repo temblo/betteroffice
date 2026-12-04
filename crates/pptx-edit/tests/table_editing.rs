@@ -519,7 +519,10 @@ fn merged_row_deck() -> Vec<u8> {
         .find(|(name, _)| name == table_deck::SLIDE)
         .unwrap();
     let mut xml = String::from_utf8(slide.clone()).unwrap();
-    for (cell, tag) in [("R1C0", r#"<a:tc gridSpan="2">"#), ("R1C1", r#"<a:tc hMerge="1">"#)] {
+    for (cell, tag) in [
+        ("R1C0", r#"<a:tc gridSpan="2">"#),
+        ("R1C1", r#"<a:tc hMerge="1">"#),
+    ] {
         let at = xml.find(&format!("<a:t>{cell}</a:t>")).unwrap();
         let open = xml[..at].rfind("<a:tc>").unwrap();
         xml.replace_range(open..open + "<a:tc>".len(), tag);
@@ -533,7 +536,12 @@ fn merging_over_a_merge_from_the_file_saves_both_flags_on_every_covered_cell() {
     let session = DeckSession::open(&merged_row_deck(), 9_390).unwrap();
     let (slide, shape_id) = target(&session);
     session
-        .merge_table_cells(&EditCtx::local("test"), &slide, &shape_id, range(0, 0, 1, 1))
+        .merge_table_cells(
+            &EditCtx::local("test"),
+            &slide,
+            &shape_id,
+            range(0, 0, 1, 1),
+        )
         .unwrap();
     let saved = session.save().unwrap();
     let tags = cell_tags(&slide_xml(&saved));
@@ -565,7 +573,13 @@ fn each_table_command_is_one_undo_step() {
     let commands: Vec<Box<dyn Fn()>> = vec![
         Box::new(|| {
             session
-                .set_table_cell_fill(&context, &slide, &shape_id, range(1, 1, 1, 1), Some("#FF0000"))
+                .set_table_cell_fill(
+                    &context,
+                    &slide,
+                    &shape_id,
+                    range(1, 1, 1, 1),
+                    Some("#FF0000"),
+                )
                 .unwrap();
         }),
         Box::new(|| {
@@ -681,7 +695,10 @@ fn table_steps_are_checked_before_anything_runs() {
     ] {
         let outcome = batch(&session, json!([step.clone()]));
         assert_eq!(outcome["ok"], false, "{step}");
-        assert_eq!(outcome["failure"]["code"], "invalid-step", "{step}: {outcome}");
+        assert_eq!(
+            outcome["failure"]["code"], "invalid-step",
+            "{step}: {outcome}"
+        );
         assert_eq!(outcome["failure"]["stepIndex"], 0, "{step}");
     }
 }
@@ -711,16 +728,44 @@ fn an_inserted_column_or_row_keeps_outside_borders_outside() {
             .unwrap();
     }
     session
-        .insert_table_column(&context, &slide, &shape_id, 0, pptx_edit::TableInsertPosition::After, &[])
+        .insert_table_column(
+            &context,
+            &slide,
+            &shape_id,
+            0,
+            pptx_edit::TableInsertPosition::After,
+            &[],
+        )
         .unwrap();
     session
-        .insert_table_column(&context, &slide, &shape_id, 3, pptx_edit::TableInsertPosition::Before, &[])
+        .insert_table_column(
+            &context,
+            &slide,
+            &shape_id,
+            3,
+            pptx_edit::TableInsertPosition::Before,
+            &[],
+        )
         .unwrap();
     session
-        .insert_table_row(&context, &slide, &shape_id, 0, pptx_edit::TableInsertPosition::After, &[])
+        .insert_table_row(
+            &context,
+            &slide,
+            &shape_id,
+            0,
+            pptx_edit::TableInsertPosition::After,
+            &[],
+        )
         .unwrap();
     session
-        .insert_table_row(&context, &slide, &shape_id, 3, pptx_edit::TableInsertPosition::Before, &[])
+        .insert_table_row(
+            &context,
+            &slide,
+            &shape_id,
+            3,
+            pptx_edit::TableInsertPosition::Before,
+            &[],
+        )
         .unwrap();
     let check = |table: &pptx_parse::Table| {
         let rows = table.rows.len();
@@ -746,5 +791,7 @@ fn an_inserted_column_or_row_keeps_outside_borders_outside() {
         }
     };
     check(&table(&session));
-    check(&table(&DeckSession::open(&session.save().unwrap(), 9_396).unwrap()));
+    check(&table(
+        &DeckSession::open(&session.save().unwrap(), 9_396).unwrap(),
+    ));
 }
