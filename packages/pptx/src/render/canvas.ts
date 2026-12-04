@@ -41,6 +41,24 @@ export interface PaintSlideOptions {
    * family, as the host installed it.
    */
   fontCoverage?: PaintFontCoverage;
+  /** How a slideshow shows shapes at a moment of their effects, by shape id. */
+  shapeStates?: ReadonlyMap<string, ShapePaintState>;
+  /** How a slideshow shows the paragraphs of text boxes, by shape id and paragraph index. */
+  paragraphStates?: ReadonlyMap<string, ReadonlyMap<number, ShapePaintState>>;
+}
+
+/**
+ * How a slideshow shows a shape or paragraph at a moment of its effects.
+ * @experimental
+ */
+export interface ShapePaintState {
+  hidden?: boolean;
+  /** Multiplies the opacity the shape paints with. */
+  opacity?: number;
+  /** An affine transform `[a, b, c, d, e, f]` in slide pixels, applied before the shape's own. */
+  matrix?: readonly [number, number, number, number, number, number];
+  /** The slide pixels the shape paints within, before `matrix`. */
+  clip?: { x: number; y: number; width: number; height: number };
 }
 
 /** Prepares the fonts a paint draws text with. */
@@ -135,10 +153,13 @@ async function paintPrimitive(
   textChunks: TextChunks,
   families: TextFamilies
 ): Promise<void> {
+  const state = primitive.shapeId ? options.shapeStates?.get(primitive.shapeId) : undefined;
+  if (state && !visibleState(state)) return;
   ctx.save();
   try {
     const deleted = 'shapeId' in primitive && options.shapeChanges?.some(change => change.shapeId === primitive.shapeId && change.kind === 'deleted');
     if (deleted) ctx.globalAlpha *= 0.4;
+    if (state) applyPaintState(ctx, state);
     applyTransform(ctx, primitive);
     switch (primitive.kind) {
       case 'shape':
@@ -148,17 +169,21 @@ async function paintPrimitive(
         await paintImage(ctx, primitive, options.resolveImage, deviceScale, shadowBudget);
         break;
       case 'textBox':
-        paintTextBox(ctx, primitive, textChunks, families, options.textChanges, options.fontFamily);
+        paintTextBox(ctx, primitive, textChunks, families, options.textChanges, options.fontFamily,
+          primitive.shapeId ? options.paragraphStates?.get(primitive.shapeId) : undefined);
         break;
       case 'placeholder':
         paintPlaceholder(ctx, primitive);
         break;
       case 'chart':
-      case 'table':
-        await paintContainer(ctx, primitive, deleted ? { ...options,
+      case 'table': {
+        const inner = options.shapeStates || options.paragraphStates
+          ? { ...options, shapeStates: undefined, paragraphStates: undefined } : options;
+        await paintContainer(ctx, primitive, deleted ? { ...inner,
           shapeChanges: options.shapeChanges?.filter(change => change.shapeId !== primitive.shapeId),
-        } : options, deviceScale, shadowBudget, textChunks, families);
+        } : inner, deviceScale, shadowBudget, textChunks, families);
         break;
+      }
     }
   } finally {
     ctx.restore();
@@ -179,6 +204,30 @@ async function paintContainer(
   ctx.clip();
   for (const primitive of container.primitives)
     await paintPrimitive(ctx, primitive, options, deviceScale, shadowBudget, textChunks, families);
+}
+
+function visibleState(state: ShapePaintState): boolean {
+  return !state.hidden && (state.opacity ?? 1) > 0 && (!state.clip || state.clip.width > 0 && state.clip.height > 0);
+}
+
+function applyPaintState(ctx: CanvasRenderingContext2D, state: ShapePaintState): void {
+  if (state.opacity !== undefined) ctx.globalAlpha *= Math.max(0, Math.min(1, state.opacity));
+  if (state.clip) {
+    ctx.beginPath();
+    ctx.rect(state.clip.x, state.clip.y, state.clip.width, state.clip.height);
+    ctx.clip();
+  }
+  if (state.matrix) ctx.transform(...state.matrix);
+}
+
+/** The start of each paragraph of a text box in its story, in UTF-16 units. */
+function paragraphStarts(textBox: TextBoxPrimitive): number[] {
+  let offset = 0;
+  return textBox.paragraphs.map((paragraph) => {
+    const start = offset;
+    offset += paragraph.runs.reduce((length, run) => length + run.text.length, 0) + 1;
+    return start;
+  });
 }
 
 function applyTransform(
@@ -932,7 +981,8 @@ function paintTextBox(
   textChunks: TextChunks,
   families: TextFamilies,
   textChanges: readonly ProposalTextChange[] = [],
-  fontFamily?: PaintSlideOptions['fontFamily']
+  fontFamily?: PaintSlideOptions['fontFamily'],
+  paragraphStates?: ReadonlyMap<number, ShapePaintState>
 ): void {
   if (!textBox.overflow) {
     ctx.beginPath();
@@ -953,9 +1003,22 @@ function paintTextBox(
     ctx.shadowOffsetX = shadow.dx ?? 0;
     ctx.shadowOffsetY = shadow.dy ?? 0;
   }
+  const starts = paragraphStates?.size ? paragraphStarts(textBox) : null;
   for (const line of textBox.lines) {
+    let state: ShapePaintState | undefined;
+    if (starts) {
+      let paragraph = 0;
+      while (paragraph + 1 < starts.length && starts[paragraph + 1]! <= line.start) paragraph++;
+      state = paragraphStates!.get(paragraph);
+      if (state && !visibleState(state)) continue;
+    }
+    if (state) {
+      ctx.save();
+      applyPaintState(ctx, state);
+    }
     for (const run of line.runs) paintHighlight(ctx, run, line.baseline);
     for (const run of line.runs) paintTextRun(ctx, run, line.baseline, textChunks, families, fontFamily);
+    if (state) ctx.restore();
   }
   if (shadow) ctx.restore();
   paintTextChanges(ctx, textBox, changes, true);

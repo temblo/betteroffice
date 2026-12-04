@@ -830,7 +830,7 @@ export { decodePresentationImage, needsElementDecode, presentationImageBlob } fr
 export type { PresentationImageDecodeOptions } from './render/image';
 export { ProposalPictureMediaTooLargeError, StaleProposalError } from './proposals';
 export type { Proposal, ProposalAcceptance, ProposalChange, ProposalDiffSlide, ProposalEdit, ProposalPreview, ProposalStripEntry, ProposalShapeChange, ProposalTextChange } from './proposals';
-export type { CanvasImageResolver, PaintFontCoverage, PaintSlideOptions, SlideCanvasLike } from './render/canvas';
+export type { CanvasImageResolver, PaintFontCoverage, PaintSlideOptions, ShapePaintState, SlideCanvasLike } from './render/canvas';
 export { PngExportError } from '../../../shared/office-session/pngExportError';
 export type { PngExportCode } from '../../../shared/office-session/pngExportError';
 export type { PptxPngOptions, PptxPngTarget } from './wasm/pngOptions';
@@ -1132,6 +1132,28 @@ export interface PaintSlideOptions {
      * family, as the host installed it.
      */
     fontCoverage?: PaintFontCoverage;
+    /** How a slideshow shows shapes at a moment of their effects, by shape id. */
+    shapeStates?: ReadonlyMap<string, ShapePaintState>;
+    /** How a slideshow shows the paragraphs of text boxes, by shape id and paragraph index. */
+    paragraphStates?: ReadonlyMap<string, ReadonlyMap<number, ShapePaintState>>;
+}
+/**
+ * How a slideshow shows a shape or paragraph at a moment of its effects.
+ * @experimental
+ */
+export interface ShapePaintState {
+    hidden?: boolean;
+    /** Multiplies the opacity the shape paints with. */
+    opacity?: number;
+    /** An affine transform `[a, b, c, d, e, f]` in slide pixels, applied before the shape's own. */
+    matrix?: readonly [number, number, number, number, number, number];
+    /** The slide pixels the shape paints within, before `matrix`. */
+    clip?: {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+    };
 }
 /** Prepares the fonts a paint draws text with. */
 export interface PaintFontCoverage {
