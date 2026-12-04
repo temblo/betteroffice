@@ -22,7 +22,12 @@ export type PptxViewSelection =
   | { kind: 'none' }
   | { kind: 'shapes'; slideId: string; shapeIds: readonly string[] }
   | { kind: 'text'; slideId: string; shapeId: string }
-  | { kind: 'table'; slideId: string; shapeId: string };
+  /**
+   * Text in a table: the caret's cell, and the cells selected by dragging across them or with Shift
+   * and the arrows, grown to whole merges.
+   */
+  | { kind: 'table'; slideId: string; shapeId: string; row?: number; column?: number;
+    cells?: { firstRow: number; firstColumn: number; lastRow: number; lastColumn: number } };
 
 /** @experimental */
 export interface PptxViewPeer {
@@ -89,6 +94,11 @@ function sameSelection(a: PptxViewSelection, b: PptxViewSelection): boolean {
   if (a.slideId !== b.slideId) return false;
   if (a.kind === 'shapes' && b.kind === 'shapes') {
     return a.shapeIds.length === b.shapeIds.length && a.shapeIds.every((id, index) => id === b.shapeIds[index]);
+  }
+  if (a.kind === 'table' && b.kind === 'table') {
+    const range = (value: typeof a) => value.cells
+      ? `${value.cells.firstRow},${value.cells.firstColumn},${value.cells.lastRow},${value.cells.lastColumn}` : '';
+    if (a.row !== b.row || a.column !== b.column || range(a) !== range(b)) return false;
   }
   return 'shapeId' in a && 'shapeId' in b && a.shapeId === b.shapeId;
 }
@@ -183,7 +193,10 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
       : selected.kind === 'object' || selected.kind === 'shape'
         ? { kind: 'shapes', slideId: selected.slideId, shapeIds: selected.kind === 'object' && selected.members
           ? selected.members.map((member) => member.shapeId) : [selected.shapeId] }
-        : { kind: table?.shapeId === selected.shapeId ? 'table' : 'text', slideId: selected.slideId, shapeId: selected.shapeId };
+        : table?.shapeId === selected.shapeId
+          ? { kind: 'table', slideId: selected.slideId, shapeId: selected.shapeId, row: table.row, column: table.column,
+            ...(table.cells && table.range ? { cells: { ...table.range } } : {}) }
+          : { kind: 'text', slideId: selected.slideId, shapeId: selected.shapeId };
     const notes = view.editState.notes?.slideId === activeSlideId ? view.editState.notes?.text ?? '' : '';
     const nextPeers = peers.map((peer) => ({ clientId: peer.state.clientId, name: peer.state.user.name,
       color: peer.state.user.color, slideId: peer.state.cursor?.slideId ?? null, shapeId: peer.state.cursor?.shapeId ?? null }));

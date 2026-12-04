@@ -127,6 +127,8 @@ test('dragging across cells and Shift with the arrows select table cells for the
   expect(value.commands.filter((command) => command.kind === 'selectTableCells').map((command) => command.payload))
     .toMatchObject([{ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 1 } }, { anchor: { row: 0, column: 0 }, focus: { row: 1, column: 1 } }]);
   expect(value.view.getByTestId('pptx-cell-range').dataset.range).toBe('0,0,1,1');
+  expect(value.api.view.getSnapshot().selection).toMatchObject({ kind: 'table', row: 0, column: 0,
+    cells: { firstRow: 0, firstColumn: 0, lastRow: 1, lastColumn: 1 } });
   expect(value.api.commands.getState('mergeCells', null).enabled).toBe(true);
   await act(async () => { expect(await value.api.commands.execute('tableCellFill', { color: '#FF0000' })).toMatchObject({ ok: true }); });
   expect(invoked(value, 'setTableCellFill')[0]).toMatchObject([expect.any(String), expect.any(String),
