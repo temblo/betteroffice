@@ -9,6 +9,16 @@ pub(crate) const NS_P15: &str = "http://schemas.microsoft.com/office/powerpoint/
 pub(crate) const THREADING_EXT: &str = "{C676402C-5697-4E1C-873F-D02D1690AC5C}";
 pub(crate) const NS_P188: &str = "http://schemas.microsoft.com/office/powerpoint/2018/8/main";
 pub(crate) const NS_PC: &str = "http://schemas.microsoft.com/office/powerpoint/2013/main/command";
+pub(crate) const NS_AC: &str = "http://schemas.microsoft.com/office/drawing/2013/main/command";
+/// The drawing element monikers of `ac:deMkLst` and `ac:txMkLst`.
+const ELEMENT_MONIKERS: [&str; 6] = [
+    "spMk",
+    "grpSpMk",
+    "picMk",
+    "cxnSpMk",
+    "graphicFrameMk",
+    "inkMk",
+];
 pub(crate) const NS_A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
 pub(crate) const CT_COMMENT_AUTHORS: &str =
@@ -72,6 +82,10 @@ pub struct Comment {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     pub flavor: CommentFlavor,
+    /// `cNvPr/@id` of the drawing element a modern comment is anchored to; its point is then
+    /// measured from that element's top-left corner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape_id: Option<u32>,
 }
 
 pub(crate) struct SlideCommentParts {
@@ -213,6 +227,7 @@ fn legacy_comment(element: &XmlElement, slide_part_path: &str) -> Comment {
             }),
         status: None,
         flavor: CommentFlavor::Legacy,
+        shape_id: None,
     }
 }
 
@@ -236,10 +251,26 @@ fn modern_comment(
         created: element.attribute_local("created").map(str::to_owned),
         x_emu: coordinate(position, "x"),
         y_emu: coordinate(position, "y"),
+        shape_id: parent_id
+            .is_none()
+            .then(|| anchored_element(element))
+            .flatten(),
         parent_id,
         status: element.attribute_local("status").map(str::to_owned),
         flavor: CommentFlavor::Modern,
     }
+}
+
+/// The `id` of the drawing element a modern comment's `ac:deMkLst` or `ac:txMkLst` names.
+pub(crate) fn anchored_element(comment: &XmlElement) -> Option<u32> {
+    comment
+        .child_elements()
+        .filter(|child| matches!(child.local_name(), "deMkLst" | "txMkLst"))
+        .flat_map(XmlElement::child_elements)
+        .find(|moniker| ELEMENT_MONIKERS.contains(&moniker.local_name()))?
+        .attribute_local("id")?
+        .parse()
+        .ok()
 }
 
 fn comment_text(body: &XmlElement) -> String {
@@ -305,6 +336,91 @@ pub struct CommentWrite {
     pub source: Option<(String, String)>,
     /// An existing comment whose text changed, written again as plain text.
     pub replace_text: bool,
+    /// The shape a modern root comment is anchored to; legacy comments keep their point.
+    pub shape: Option<CommentShapeWrite>,
+}
+
+/// A comment's shape anchor: the shape's place in its slide's tree as written, and the
+/// comment's point measured from the shape's top-left corner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommentShapeWrite {
+    pub path: Vec<usize>,
+    pub x_emu: i64,
+    pub y_emu: i64,
+}
+
+/// A shape anchor found in the written slide: the shape's id, the moniker naming its kind and
+/// its `a16:creationId`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ResolvedShape {
+    pub id: u32,
+    pub moniker: &'static str,
+    pub creation_id: Option<String>,
+}
+
+/// A written slide's shapes as its modern comments need them: the shape each anchored comment
+/// names, by comment id, and every shape id on the slide.
+#[derive(Default)]
+pub(crate) struct SlideShapes {
+    pub anchors: std::collections::HashMap<String, ResolvedShape>,
+    pub ids: std::collections::HashSet<u32>,
+}
+
+impl ResolvedShape {
+    /// The shape `element` (`p:sp`, `p:grpSp`, `p:pic`, `p:cxnSp` or `p:graphicFrame`) names.
+    pub(crate) fn of(element: &XmlElement) -> Option<Self> {
+        let moniker = match element.local_name() {
+            "sp" => "spMk",
+            "grpSp" => "grpSpMk",
+            "pic" => "picMk",
+            "cxnSp" => "cxnSpMk",
+            "graphicFrame" => "graphicFrameMk",
+            _ => return None,
+        };
+        let properties = *element.descendants_named("cNvPr").first()?;
+        Some(Self {
+            id: properties.attribute("id")?.parse().ok()?,
+            moniker,
+            creation_id: properties
+                .descendants_named("creationId")
+                .first()
+                .and_then(|creation| creation.attribute("id"))
+                .map(str::to_owned),
+        })
+    }
+
+    /// `ac:deMkLst` naming this shape on slide `slide_id`.
+    pub(crate) fn element(&self, slide_id: u32) -> XmlElement {
+        let mut moniker = XmlElement::new(format!("ac:{}", self.moniker))
+            .with_attribute("id", self.id.to_string());
+        if let Some(creation_id) = &self.creation_id {
+            moniker.set_attribute("creationId", creation_id.clone());
+        }
+        XmlElement::new("ac:deMkLst")
+            .with_attribute("xmlns:ac", NS_AC)
+            .with_attribute("xmlns:pc", NS_PC)
+            .with_child(XmlElement::new("pc:docMk"))
+            .with_child(XmlElement::new("pc:sldMk").with_attribute("sldId", slide_id.to_string()))
+            .with_child(moniker)
+    }
+}
+
+/// `pc:sldMkLst` naming slide `slide_id`.
+pub(crate) fn slide_anchor(slide_id: u32) -> XmlElement {
+    XmlElement::new("pc:sldMkLst")
+        .with_child(XmlElement::new("pc:docMk"))
+        .with_child(XmlElement::new("pc:sldMk").with_attribute("sldId", slide_id.to_string()))
+}
+
+impl CommentWrite {
+    /// Where a modern root comment's `pos` puts it: from its shape's corner when `anchor` is
+    /// found, else from the slide's.
+    pub(crate) fn modern_position(&self, anchor: Option<&ResolvedShape>) -> (i64, i64) {
+        match (&self.shape, anchor) {
+            (Some(shape), Some(_)) => (shape.x_emu, shape.y_emu),
+            _ => (self.x_emu, self.y_emu),
+        }
+    }
 }
 
 impl CommentsWrite {
@@ -392,6 +508,7 @@ pub(crate) fn comments_xml(
     write: &CommentsWrite,
     comments: &[CommentWrite],
     slide_id: u32,
+    shapes: &SlideShapes,
 ) -> Vec<u8> {
     let root = match write.flavor {
         CommentFlavor::Legacy => {
@@ -410,7 +527,11 @@ pub(crate) fn comments_xml(
                 .with_attribute("xmlns:pc", NS_PC)
                 .with_attribute("xmlns:p188", NS_P188);
             for comment in comments {
-                root = root.with_child(modern_comment_element(comment, slide_id));
+                root = root.with_child(modern_comment_element(
+                    comment,
+                    slide_id,
+                    shapes.anchors.get(&comment.id),
+                ));
             }
             root
         }
@@ -457,19 +578,21 @@ pub(crate) fn legacy_comment_element(
     element
 }
 
-pub(crate) fn modern_comment_element(comment: &CommentWrite, slide_id: u32) -> XmlElement {
+pub(crate) fn modern_comment_element(
+    comment: &CommentWrite,
+    slide_id: u32,
+    anchor: Option<&ResolvedShape>,
+) -> XmlElement {
+    let (x, y) = comment.modern_position(anchor);
     let mut element = modern_body_element("p188:cm", comment)
-        .with_child(
-            XmlElement::new("pc:sldMkLst")
-                .with_child(XmlElement::new("pc:docMk"))
-                .with_child(
-                    XmlElement::new("pc:sldMk").with_attribute("sldId", slide_id.to_string()),
-                ),
-        )
+        .with_child(match anchor {
+            Some(anchor) => anchor.element(slide_id),
+            None => slide_anchor(slide_id),
+        })
         .with_child(
             XmlElement::new("p188:pos")
-                .with_attribute("x", comment.x_emu.to_string())
-                .with_attribute("y", comment.y_emu.to_string()),
+                .with_attribute("x", x.to_string())
+                .with_attribute("y", y.to_string()),
         );
     if !comment.replies.is_empty() {
         let mut replies = XmlElement::new("p188:replyLst");
@@ -641,8 +764,15 @@ mod tests {
             replies: Vec::new(),
             source: None,
             replace_text: false,
+            shape: None,
         };
-        let xml = String::from_utf8(comments_xml(&write, &[comment], 256)).unwrap();
+        let xml = String::from_utf8(comments_xml(
+            &write,
+            &[comment],
+            256,
+            &SlideShapes::default(),
+        ))
+        .unwrap();
         assert!(xml.contains("&lt;script&gt; &amp; \"quotes\""));
         assert!(!xml.contains("<script>"));
         let authors = String::from_utf8(authors_xml(&write)).unwrap();

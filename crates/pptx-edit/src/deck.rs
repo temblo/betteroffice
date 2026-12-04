@@ -44,10 +44,11 @@ use crate::{
 /// 3.2 adds slide transitions and animation effects; a 3.1 engine would drop edits to them. 3.3
 /// imports a migrated deck's effects outside the slide's effect order and plays them first, and
 /// starts that order from a client derived from the slide; a 3.2 engine would order them by id.
-/// 3.4 anchors comments to shapes; a 3.3 engine would show them at their point only.
-const SCHEMA_VERSION: f64 = 3.4;
+/// 3.4 anchors comments to shapes; a 3.3 engine would show them at their point only. 3.5 seeds
+/// the shape anchors of a file's modern comments; a 3.4 engine would seed them as points.
+const SCHEMA_VERSION: f64 = 3.5;
 /// Versions [`migrate_doc`] can carry forward. Anything else is unreadable.
-const MIGRATABLE_SCHEMA_VERSIONS: [f64; 16] = [
+const MIGRATABLE_SCHEMA_VERSIONS: [f64; 17] = [
     1.0,
     2.0,
     2.1,
@@ -63,6 +64,7 @@ const MIGRATABLE_SCHEMA_VERSIONS: [f64; 16] = [
     3.1,
     3.2,
     3.3,
+    3.4,
     SCHEMA_VERSION,
 ];
 const MAX_GEOMETRY: i64 = 1_000_000_000_000_000;
@@ -368,6 +370,15 @@ pub(crate) fn child_rect_of<T: ReadTxn>(shape: &MapRef, txn: &T) -> EditResult<O
 
 pub(crate) fn seeded_slide_id(slide_index: usize, reference_id: u32) -> String {
     format!("slide:{slide_index}:{reference_id}")
+}
+
+/// The id a shape, story or effect of `slide_id` takes in its duplicate `new_slide_id`.
+pub(crate) fn duplicated_shape_id(slide_id: &str, new_slide_id: &str, id: &str) -> String {
+    if let Some(tail) = id.strip_prefix(slide_id) {
+        format!("{new_slide_id}{tail}")
+    } else {
+        format!("{new_slide_id}:copy:{id}")
+    }
 }
 
 pub(crate) fn seeded_shape_id(slide_id: &str, path: &str) -> String {
@@ -882,13 +893,7 @@ impl DeckSession {
             let roots = tree.top.clone();
             let entries: Vec<String> = roots.iter().flat_map(|id| tree.subtree(id)).collect();
             let new_id = self.next_slide_id(&slides, &txn);
-            let rename = |id: &str| -> String {
-                if let Some(tail) = id.strip_prefix(slide_id) {
-                    format!("{new_id}{tail}")
-                } else {
-                    format!("{new_id}:copy:{id}")
-                }
-            };
+            let rename = |id: &str| duplicated_shape_id(slide_id, &new_id, id);
             let mut copies = Vec::new();
             for id in entries {
                 let source_shape = shape_ref(&txn, &id)?;

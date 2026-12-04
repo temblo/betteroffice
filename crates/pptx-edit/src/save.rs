@@ -698,6 +698,18 @@ fn comments_write(
             continue;
         };
         let mut write = preserved_comment(&mut authors, flavor, comment, &source, &copied_sources);
+        if flavor == CommentFlavor::Modern
+            && let Some((path, chain)) = comment.shape_id.as_deref().and_then(|shape_id| {
+                crate::comments::snapshot_anchor(&current.slides[index].shapes, shape_id)
+            })
+        {
+            let (x, y) = crate::comments::anchor_origin(&chain);
+            write.shape = Some(pptx_parse::CommentShapeWrite {
+                path,
+                x_emu: comment.x_emu.saturating_sub(x),
+                y_emu: comment.y_emu.saturating_sub(y),
+            });
+        }
         for reply in live
             .iter()
             .filter(|reply| reply.parent_id.as_deref() == Some(comment.id.as_str()))
@@ -831,6 +843,7 @@ fn comment_write(comment: &CommentSnapshot, author_id: String, index: u32) -> Co
         replies: Vec::new(),
         source: None,
         replace_text: false,
+        shape: None,
     }
 }
 

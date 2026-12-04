@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 
 use pptx_edit::{
-    CommentDraft, CommentFlavor, DeckSession, EditCtx, EditFailureCode, EditRequest, ReadRequest,
-    ShapeKind,
+    CommentDraft, CommentFlavor, CommentSnapshot, DeckSession, EditCtx, EditFailureCode,
+    EditRequest, ReadRequest, ShapeDraft, ShapeKind, ShapeRect, TextStyle,
 };
 use serde_json::json;
+use yrs::{Map, MapRef, ReadTxn, Transact, Update, updates::decoder::Decode};
 
 const DEMO: &[u8] = include_bytes!("../../../apps/demo/public/betteroffice-demo.pptx");
 const MODERN: &[u8] = include_bytes!("fixtures/modern-comments.pptx");
@@ -568,4 +569,255 @@ fn a_reply_to_a_thread_deleted_meanwhile_is_hidden_and_never_saved() {
     sync(&left, &right);
     assert_eq!(left.comments().unwrap().len(), 2);
     assert_eq!(left.comments().unwrap(), right.comments().unwrap());
+}
+
+fn comment_part(saved: &[u8]) -> String {
+    let parts = parts(saved);
+    let (_, bytes) = parts
+        .iter()
+        .find(|(path, _)| path.starts_with("ppt/comments/") && path.contains("modernComment"))
+        .expect("a modern comment part");
+    String::from_utf8(bytes.clone()).unwrap()
+}
+
+fn anchored(comments: &[CommentSnapshot]) -> Vec<(Option<String>, i64, i64, String)> {
+    comments
+        .iter()
+        .map(|comment| {
+            (
+                comment.shape_id.clone(),
+                comment.x_emu,
+                comment.y_emu,
+                comment.text.clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn modern_shape_anchors_save_as_monikers_and_reopen_on_their_shapes() {
+    let session = DeckSession::open(DEMO, 7126).unwrap();
+    let ctx = EditCtx::local("test");
+    session
+        .set_comment_flavor(&ctx, CommentFlavor::Modern)
+        .unwrap();
+    let slide = session.snapshot().unwrap().slides[0].clone();
+    let shape = slide.shapes[1].clone();
+    let added = session
+        .add_text_box(
+            &ctx,
+            &slide.id,
+            &ShapeDraft {
+                name: "Added".to_owned(),
+                rect: ShapeRect {
+                    x: 500_000,
+                    y: 600_000,
+                    width: 1_000_000,
+                    height: 400_000,
+                },
+                text: "Added".to_owned(),
+                style: TextStyle::default(),
+                autofit: None,
+                text_insets: None,
+            },
+        )
+        .unwrap()
+        .shape_id;
+    session
+        .add_comment_draft(&ctx, &slide.id, &draft("On the shape", Some(&shape.id)))
+        .unwrap();
+    session
+        .add_comment_draft(
+            &ctx,
+            &slide.id,
+            &CommentDraft {
+                x_emu: Some(shape.x + 7),
+                y_emu: Some(shape.y + 9),
+                ..draft("Inside the shape", Some(&shape.id))
+            },
+        )
+        .unwrap();
+    session
+        .add_comment_draft(&ctx, &slide.id, &draft("On the new box", Some(&added)))
+        .unwrap();
+    session
+        .add_comment_draft(
+            &ctx,
+            &slide.id,
+            &CommentDraft {
+                x_emu: Some(11),
+                y_emu: Some(22),
+                ..draft("On the slide", None)
+            },
+        )
+        .unwrap();
+    let before = session.comments().unwrap();
+    let saved = session.save().unwrap();
+    let xml = comment_part(&saved);
+    assert_eq!(xml.matches("<ac:deMkLst").count(), 3, "{xml}");
+    assert!(
+        xml.contains(&format!(r#"<ac:spMk id="{}"/>"#, shape.source_id)),
+        "{xml}"
+    );
+    assert!(
+        xml.contains(&format!(r#"<p188:pos x="{}" y="0"/>"#, shape.width)),
+        "{xml}"
+    );
+    assert!(xml.contains(r#"<p188:pos x="7" y="9"/>"#), "{xml}");
+    assert!(xml.contains(r#"<p188:pos x="11" y="22"/>"#), "{xml}");
+    assert_eq!(xml.matches("<pc:sldMkLst").count(), 1, "{xml}");
+
+    let reopened = DeckSession::open(&saved, 7127).unwrap();
+    let slide_after = reopened.snapshot().unwrap().slides[0].clone();
+    let added_after = slide_after
+        .shapes
+        .iter()
+        .find(|candidate| candidate.name == "Added")
+        .unwrap()
+        .id
+        .clone();
+    let expected: Vec<_> = anchored(&before)
+        .into_iter()
+        .map(|(shape_id, x, y, text)| {
+            let shape_id = shape_id.map(|id| if id == added { added_after.clone() } else { id });
+            (shape_id, x, y, text)
+        })
+        .collect();
+    assert_eq!(anchored(&reopened.comments().unwrap()), expected);
+    let again = reopened.save().unwrap();
+    assert_eq!(parts(&again), parts(&saved));
+}
+
+#[test]
+fn a_comment_on_a_grouped_shape_reopens_on_it() {
+    let session = DeckSession::open(NESTED, 7128).unwrap();
+    let ctx = EditCtx::local("test");
+    session
+        .set_comment_flavor(&ctx, CommentFlavor::Modern)
+        .unwrap();
+    let slide = session.snapshot().unwrap().slides[0].clone();
+    let group = slide
+        .shapes
+        .iter()
+        .find(|shape| shape.kind == ShapeKind::Group && !shape.children.is_empty())
+        .unwrap();
+    let child = group.children.last().unwrap();
+    session
+        .add_comment_draft(&ctx, &slide.id, &draft("Inside", Some(&child.id)))
+        .unwrap();
+    let before = session.comments().unwrap();
+    let saved = session.save().unwrap();
+    assert!(comment_part(&saved).contains(&format!(r#"id="{}""#, child.source_id)));
+    let reopened = DeckSession::open(&saved, 7129).unwrap();
+    assert_eq!(anchored(&reopened.comments().unwrap()), anchored(&before));
+}
+
+#[test]
+fn a_shape_anchor_whose_shape_is_removed_saves_on_the_slide() {
+    let session = DeckSession::open(DEMO, 7130).unwrap();
+    let ctx = EditCtx::local("test");
+    session
+        .set_comment_flavor(&ctx, CommentFlavor::Modern)
+        .unwrap();
+    let slide = session.snapshot().unwrap().slides[0].clone();
+    let shape = slide.shapes[1].clone();
+    session
+        .add_comment_draft(&ctx, &slide.id, &draft("On the shape", Some(&shape.id)))
+        .unwrap();
+    let reopened = DeckSession::open(&session.save().unwrap(), 7131).unwrap();
+    let point = reopened.comments().unwrap()[0].clone();
+    assert!(point.shape_id.is_some());
+    reopened
+        .remove_shape(&ctx, &slide.id, point.shape_id.as_deref().unwrap())
+        .unwrap();
+    let saved = reopened.save().unwrap();
+    let xml = comment_part(&saved);
+    assert!(!xml.contains("deMkLst"), "{xml}");
+    assert!(xml.contains("sldMkLst"), "{xml}");
+    let last = DeckSession::open(&saved, 7132).unwrap().comments().unwrap();
+    assert_eq!(
+        (last[0].shape_id.clone(), last[0].x_emu, last[0].y_emu),
+        (None, point.x_emu, point.y_emu)
+    );
+}
+
+#[test]
+fn a_duplicated_slide_anchors_its_copied_comments_to_the_copied_shapes() {
+    let left = DeckSession::open(DEMO, 7133).unwrap();
+    let right = DeckSession::open(DEMO, 7134).unwrap();
+    let ctx = EditCtx::local("test");
+    left.set_comment_flavor(&ctx, CommentFlavor::Modern)
+        .unwrap();
+    let slide = left.snapshot().unwrap().slides[0].clone();
+    let shape = slide.shapes[1].id.clone();
+    left.add_comment_draft(&ctx, &slide.id, &draft("Copied", Some(&shape)))
+        .unwrap();
+    sync(&left, &right);
+    let copy = right.duplicate_slide(&ctx, &slide.id, 1).unwrap().slide_id;
+    sync(&left, &right);
+    assert_eq!(left.comments().unwrap(), right.comments().unwrap());
+    let copied_shape = left
+        .snapshot()
+        .unwrap()
+        .slides
+        .iter()
+        .find(|candidate| candidate.id == copy)
+        .unwrap()
+        .shapes[1]
+        .id
+        .clone();
+    let copied = left
+        .comments()
+        .unwrap()
+        .into_iter()
+        .find(|comment| comment.slide_id == copy)
+        .unwrap();
+    assert_eq!(copied.shape_id.as_deref(), Some(copied_shape.as_str()));
+    let reopened = DeckSession::open(&left.save().unwrap(), 7135).unwrap();
+    let snapshot = reopened.snapshot().unwrap();
+    for (index, comment) in reopened.comments().unwrap().iter().enumerate() {
+        let on = snapshot
+            .slides
+            .iter()
+            .find(|candidate| candidate.id == comment.slide_id)
+            .unwrap();
+        assert_eq!(
+            comment.shape_id.as_deref(),
+            Some(on.shapes[1].id.as_str()),
+            "{index}"
+        );
+    }
+    assert_eq!(left.save().unwrap(), right.save().unwrap());
+}
+
+#[test]
+fn a_comment_naming_a_shape_of_another_slide_reads_as_a_point() {
+    let session = DeckSession::open(DEMO, 7136).unwrap();
+    let ctx = EditCtx::local("test");
+    let slides = session.snapshot().unwrap().slides;
+    let comment = session
+        .add_comment_draft(
+            &ctx,
+            &slides[0].id,
+            &draft("Here", Some(&slides[0].shapes[1].id)),
+        )
+        .unwrap()
+        .comment_id;
+    let doc = yrs::Doc::with_client_id(7137);
+    doc.transact_mut()
+        .apply_update(Update::decode_v1(&session.encode_state_as_update_v1()).unwrap())
+        .unwrap();
+    let state = doc.transact().state_vector();
+    {
+        let mut txn = doc.transact_mut();
+        let comments = txn.get_map("pptx:comments").unwrap();
+        let entry: MapRef = comments.get(&txn, &comment).unwrap().cast().unwrap();
+        entry.insert(&mut txn, "shapeId", slides[1].shapes[0].id.as_str());
+    }
+    session
+        .apply_update_v1(&doc.transact().encode_diff_v1(&state))
+        .unwrap();
+    let read = session.comments().unwrap();
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].shape_id, None);
 }

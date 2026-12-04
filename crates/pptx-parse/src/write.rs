@@ -734,6 +734,7 @@ pub fn write_pptx_with_edits(
         patch_comment_parts(
             package,
             comments,
+            &deck.slides,
             &MintedSlides {
                 slides: &minted,
                 by_slide_index: &minted_by_slide,
@@ -1228,9 +1229,11 @@ impl MintedSlides<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn patch_comment_parts(
     package: &PptxPackage,
     write: &CommentsWrite,
+    slides: &[SlideWrite],
     minted: &MintedSlides<'_>,
     replacements: &mut HashMap<String, Vec<u8>>,
     new_parts: &mut Vec<(String, Vec<u8>)>,
@@ -1305,14 +1308,28 @@ fn patch_comment_parts(
                 let path = existing_comment_part(package, slide, write)?;
                 package.part_bytes(&path)
             });
+        let shapes = match (write.flavor, sink.current(&slide_part_path)) {
+            (CommentFlavor::Modern, Some(slide_bytes)) => {
+                let elements = match slide {
+                    CommentSlide::Added(index)
+                        if matches!(slides.get(*index), Some(SlideWrite::Add { .. })) =>
+                    {
+                        ShapeElements::WithConnectors
+                    }
+                    _ => package.shape_elements,
+                };
+                comment_shapes(&slide_bytes, &slide_part_path, comments, elements, budget)?
+            }
+            _ => crate::comments::SlideShapes::default(),
+        };
         let bytes = match (sink.current(&part_path), template) {
             (Some(bytes), _) => crate::comment_patch::patch_comments_xml(
-                &bytes, &part_path, write, comments, slide_id, false, budget,
+                &bytes, &part_path, write, comments, slide_id, false, &shapes, budget,
             )?,
             (None, Some(bytes)) => crate::comment_patch::patch_comments_xml(
-                bytes, &part_path, write, comments, slide_id, true, budget,
+                bytes, &part_path, write, comments, slide_id, true, &shapes, budget,
             )?,
-            (None, None) => comments_xml(write, comments, slide_id),
+            (None, None) => comments_xml(write, comments, slide_id, &shapes),
         };
         sink.store(&part_path, bytes);
         if !is_existing {
@@ -2435,19 +2452,60 @@ fn written_shapes(parent: &XmlElement, elements: ShapeElements) -> Vec<&XmlEleme
 
 /// `p:cNvPr/@id` of the shape at `path` in a written shape tree.
 fn written_shape_id(parent: &XmlElement, path: &[usize], elements: ShapeElements) -> Option<u32> {
+    written_shape(parent, path, elements)?
+        .descendants_named("cNvPr")
+        .first()?
+        .attribute("id")?
+        .parse()
+        .ok()
+}
+
+/// The shape element at `path` in a written shape tree.
+fn written_shape<'a>(
+    parent: &'a XmlElement,
+    path: &[usize],
+    elements: ShapeElements,
+) -> Option<&'a XmlElement> {
     let (first, rest) = path.split_first()?;
     let shape = *written_shapes(parent, elements).get(*first)?;
     if rest.is_empty() {
-        return shape
-            .descendants_named("cNvPr")
-            .first()?
-            .attribute("id")?
-            .parse()
-            .ok();
+        return Some(shape);
     }
     (shape.local_name() == "grpSp")
-        .then(|| written_shape_id(shape, rest, elements))
+        .then(|| written_shape(shape, rest, elements))
         .flatten()
+}
+
+/// The shapes of a written slide that its modern comments are anchored to, and every shape id
+/// it holds.
+fn comment_shapes(
+    slide: &[u8],
+    part: &str,
+    comments: &[crate::comments::CommentWrite],
+    elements: ShapeElements,
+    budget: &mut ParseBudget<'_>,
+) -> Result<crate::comments::SlideShapes, PptxError> {
+    let root = parse_xml(slide, part, budget)?;
+    let mut shapes = crate::comments::SlideShapes::default();
+    let Some(tree) = root.child("cSld").and_then(|common| common.child("spTree")) else {
+        return Ok(shapes);
+    };
+    shapes.ids = tree
+        .descendants_named("cNvPr")
+        .into_iter()
+        .filter_map(|properties| properties.attribute("id")?.parse().ok())
+        .collect();
+    for comment in comments {
+        let Some(anchor) = &comment.shape else {
+            continue;
+        };
+        if let Some(resolved) =
+            written_shape(tree, &anchor.path, elements).and_then(crate::comments::ResolvedShape::of)
+        {
+            shapes.anchors.insert(comment.id.clone(), resolved);
+        }
+    }
+    Ok(shapes)
 }
 
 /// `p:sld/@show`: absent for a shown slide, `0` for a hidden one.

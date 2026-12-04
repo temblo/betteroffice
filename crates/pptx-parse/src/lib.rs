@@ -26,8 +26,8 @@ mod xml;
 
 pub use builtin_table_styles::builtin_table_style;
 pub use comments::{
-    Comment, CommentAuthor, CommentAuthorWrite, CommentFlavor, CommentSlide, CommentWrite,
-    CommentsWrite,
+    Comment, CommentAuthor, CommentAuthorWrite, CommentFlavor, CommentShapeWrite, CommentSlide,
+    CommentWrite, CommentsWrite,
 };
 pub use drawing::text_paragraph_properties;
 pub use error::PptxError;

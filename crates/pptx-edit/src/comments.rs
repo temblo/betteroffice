@@ -6,7 +6,8 @@ use yrs::{Map, MapPrelim, MapRef, ReadTxn, Transact, TransactionMut, WriteTxn};
 use crate::deck::{SourceImport, map_bool, map_number, map_string, required_map};
 use crate::{
     BOOTSTRAP_CLIENT_ID, COMMENTS, CommentDraft, CommentReceipt, CommentSnapshot, DeckSession,
-    EditCtx, EditError, EditResult, META, MIGRATE_ORIGIN, doc_with_client_id, hydrate_doc,
+    EditCtx, EditError, EditResult, META, MIGRATE_ORIGIN, ShapeRect, ShapeSnapshot,
+    doc_with_client_id, hydrate_doc,
 };
 
 /// The current UTC time as `YYYY-MM-DDTHH:MM:SS.mmmZ`, or `None` without a clock.
@@ -80,8 +81,17 @@ pub(crate) fn seed_comments(
         if let Some(created) = &comment.created {
             entry.insert(txn, "created", created.as_str());
         }
-        entry.insert(txn, "x", comment.x_emu as f64);
-        entry.insert(txn, "y", comment.y_emu as f64);
+        let anchor = source_anchor(package, &slide_id, comment);
+        let (x, y) = anchor
+            .as_ref()
+            .map_or((comment.x_emu, comment.y_emu), |anchor| {
+                (anchor.1, anchor.2)
+            });
+        entry.insert(txn, "x", x as f64);
+        entry.insert(txn, "y", y as f64);
+        if let Some((shape_id, _, _)) = &anchor {
+            entry.insert(txn, "shapeId", shape_id.as_str());
+        }
         if let Some(parent) = &comment.parent_id {
             let parent_index = package.comments.iter().position(|candidate| {
                 &candidate.id == parent && candidate.slide_part_path == comment.slide_part_path
@@ -157,9 +167,25 @@ pub(crate) fn import_source_comments(
 
 pub(crate) fn snapshot_comments<T: ReadTxn>(txn: &T) -> EditResult<Vec<CommentSnapshot>> {
     let comments = required_map(txn, COMMENTS)?;
+    let mut trees: std::collections::HashMap<String, crate::deck::ShapeTree> =
+        std::collections::HashMap::new();
     comment_keys(txn)?
         .iter()
-        .map(|key| snapshot_comment(&comments, txn, &key.id))
+        .map(|key| {
+            let mut comment = snapshot_comment(&comments, txn, &key.id)?;
+            if let Some(shape_id) = &comment.shape_id {
+                let tree = match trees.entry(comment.slide_id.clone()) {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        entry.insert(crate::deck::slide_shape_tree(txn, &comment.slide_id)?)
+                    }
+                };
+                if !tree.contains(shape_id) {
+                    comment.shape_id = None;
+                }
+            }
+            Ok(comment)
+        })
         .collect()
 }
 
@@ -305,6 +331,12 @@ pub(crate) fn baseline_comments(
                 .map(|parent_index| seeded_comment_id(parent_index, parent))
         });
         parents.insert(id.clone(), parent_id.clone());
+        let anchor = source_anchor(package, &slide_id, comment);
+        let (x, y) = anchor
+            .as_ref()
+            .map_or((comment.x_emu, comment.y_emu), |anchor| {
+                (anchor.1, anchor.2)
+            });
         comments.push(CommentSnapshot {
             id,
             slide_id,
@@ -314,11 +346,11 @@ pub(crate) fn baseline_comments(
                 .unwrap_or_default(),
             text: comment.text.clone(),
             created: comment.created.clone(),
-            x_emu: comment.x_emu as f64 as i64,
-            y_emu: comment.y_emu as f64 as i64,
+            x_emu: x as f64 as i64,
+            y_emu: y as f64 as i64,
             parent_id,
             resolved: comment.status.as_deref() == Some("resolved"),
-            shape_id: None,
+            shape_id: anchor.map(|(shape_id, _, _)| shape_id),
         });
     }
     for comment in &mut comments {
@@ -387,6 +419,15 @@ pub(crate) fn duplicate_comments<T: ReadTxn>(
         } else {
             copy.remove("parentId");
         }
+        match &comment.shape_id {
+            Some(shape_id) => {
+                let copied = crate::deck::duplicated_shape_id(slide_id, new_slide_id, shape_id);
+                copy.insert("shapeId".into(), copied.into());
+            }
+            None => {
+                copy.remove("shapeId");
+            }
+        }
         copies.push((id, copy));
     }
     Ok(copies)
@@ -423,6 +464,138 @@ pub(crate) fn flavor_key(flavor: CommentFlavor) -> &'static str {
         CommentFlavor::Legacy => "legacy",
         CommentFlavor::Modern => "modern",
     }
+}
+
+/// A shape's box in its parent's space and, for a group, the child space its box maps.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AnchorBox {
+    pub rect: ShapeRect,
+    pub child: Option<ShapeRect>,
+}
+
+/// The slide-space top-left corner of the last of `chain`, the boxes from a top-level shape down
+/// to a comment's shape, each group's child space mapped onto its box, rotation aside: where a
+/// modern comment's `pos` on that shape is measured from.
+pub(crate) fn anchor_origin(chain: &[AnchorBox]) -> (i64, i64) {
+    let Some((leaf, groups)) = chain.split_last() else {
+        return (0, 0);
+    };
+    let (mut x, mut y) = (leaf.rect.x as f64, leaf.rect.y as f64);
+    for group in groups.iter().rev() {
+        let child = group.child.unwrap_or(group.rect);
+        let scale = |extent: i64, inner: i64| {
+            if inner > 0 {
+                extent as f64 / inner as f64
+            } else {
+                1.0
+            }
+        };
+        x = group.rect.x as f64 + (x - child.x as f64) * scale(group.rect.width, child.width);
+        y = group.rect.y as f64 + (y - child.y as f64) * scale(group.rect.height, child.height);
+    }
+    (x.round() as i64, y.round() as i64)
+}
+
+/// The path of `shape_id` in a slide's shapes, as save writes them, and its anchor boxes.
+pub(crate) fn snapshot_anchor(
+    shapes: &[ShapeSnapshot],
+    shape_id: &str,
+) -> Option<(Vec<usize>, Vec<AnchorBox>)> {
+    for (index, shape) in shapes.iter().enumerate() {
+        let own = match &shape.inherited {
+            Some(inherited) => ShapeRect {
+                x: inherited.x,
+                y: inherited.y,
+                width: inherited.width,
+                height: inherited.height,
+            },
+            None => ShapeRect {
+                x: shape.x,
+                y: shape.y,
+                width: shape.width,
+                height: shape.height,
+            },
+        };
+        let anchor = AnchorBox {
+            rect: own,
+            child: shape.child_rect,
+        };
+        if shape.id == shape_id {
+            return Some((vec![index], vec![anchor]));
+        }
+        if let Some((mut path, mut chain)) = snapshot_anchor(&shape.children, shape_id) {
+            path.insert(0, index);
+            chain.insert(0, anchor);
+            return Some((path, chain));
+        }
+    }
+    None
+}
+
+/// The seeded shape a modern source comment is anchored to, and the comment's point on the slide.
+fn source_anchor(
+    package: &PptxPackage,
+    slide_id: &str,
+    comment: &pptx_parse::Comment,
+) -> Option<(String, i64, i64)> {
+    let target = comment.shape_id.filter(|_| comment.parent_id.is_none())?;
+    let slide = package
+        .slides
+        .iter()
+        .find(|slide| slide.part_path == comment.slide_part_path)?;
+    let context = crate::inherit::SlideContext::new(
+        package,
+        Some(&slide.part_path),
+        slide.layout_part_path.as_deref(),
+    );
+    let (path, chain) = node_anchor(&slide.shapes, target, &context)?;
+    let (x, y) = anchor_origin(&chain);
+    Some((
+        crate::deck::seeded_shape_id(slide_id, &path),
+        x.saturating_add(comment.x_emu),
+        y.saturating_add(comment.y_emu),
+    ))
+}
+
+/// [`snapshot_anchor`] over a slide's source shapes, by `cNvPr/@id`, with a seeded path.
+fn node_anchor(
+    nodes: &[pptx_parse::ShapeNode],
+    target: u32,
+    context: &crate::inherit::SlideContext<'_>,
+) -> Option<(String, Vec<AnchorBox>)> {
+    for (index, node) in nodes.iter().enumerate() {
+        let base = crate::deck::shape_base(node);
+        let transform = &base.transform;
+        let inherited = (transform.width <= 0 || transform.height <= 0)
+            .then(|| {
+                crate::inherit::inherited_transform(context, base.id, base.placeholder.as_ref())
+            })
+            .flatten()
+            .unwrap_or(transform);
+        let child = match node {
+            pptx_parse::ShapeNode::Group(_) => Some(crate::deck::group_child_rect(transform)),
+            _ => None,
+        };
+        let anchor = AnchorBox {
+            rect: ShapeRect {
+                x: inherited.x,
+                y: inherited.y,
+                width: inherited.width,
+                height: inherited.height,
+            },
+            child,
+        };
+        if base.id == target {
+            return Some((index.to_string(), vec![anchor]));
+        }
+        if let pptx_parse::ShapeNode::Group(group) = node
+            && let Some((path, mut chain)) = node_anchor(&group.children, target, context)
+        {
+            chain.insert(0, anchor);
+            return Some((format!("{index}.{path}"), chain));
+        }
+    }
+    None
 }
 
 pub(crate) fn derived_guid(seed: &str) -> String {

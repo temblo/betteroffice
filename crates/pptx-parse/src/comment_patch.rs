@@ -5,9 +5,9 @@ use quick_xml::{Reader, events::Event};
 
 use crate::PptxError;
 use crate::comments::{
-    CommentFlavor, CommentWrite, CommentsWrite, NS_A, NS_P, NS_P188, NS_PC, THREADING_EXT,
-    authors_xml, emu_to_master, legacy_comment_element, modern_body_element,
-    modern_comment_element, text_body,
+    CommentFlavor, CommentWrite, CommentsWrite, NS_A, NS_P, NS_P188, NS_PC, ResolvedShape,
+    SlideShapes, THREADING_EXT, anchored_element, authors_xml, emu_to_master,
+    legacy_comment_element, modern_body_element, modern_comment_element, slide_anchor, text_body,
 };
 use crate::xml::{ParseBudget, XmlElement, parse_xml, serialize_xml_fragment};
 
@@ -153,6 +153,7 @@ pub(crate) fn spans(bytes: &[u8], part: &str) -> Result<Span, PptxError> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn patch_comments_xml(
     bytes: &[u8],
     part: &str,
@@ -160,6 +161,7 @@ pub(crate) fn patch_comments_xml(
     comments: &[CommentWrite],
     slide_id: u32,
     copying: bool,
+    shapes: &SlideShapes,
     budget: &mut ParseBudget<'_>,
 ) -> Result<Vec<u8>, PptxError> {
     let root = parse_xml(bytes, part, budget)?;
@@ -176,10 +178,12 @@ pub(crate) fn patch_comments_xml(
         comments,
         Some(slide_id),
         copying,
+        shapes,
     );
     Ok(source.finish())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn patch_list(
     source: &mut Source<'_>,
     root: &XmlElement,
@@ -188,6 +192,7 @@ fn patch_list(
     comments: &[CommentWrite],
     slide_id: Option<u32>,
     copying: bool,
+    shapes: &SlideShapes,
 ) {
     let entries: Vec<_> = comments
         .iter()
@@ -247,12 +252,16 @@ fn patch_list(
                 }
             }
         }
+        let anchor = shapes.anchors.get(&comment.id);
+        if let (CommentFlavor::Modern, Some(slide_id)) = (flavor, slide_id) {
+            patch_anchor(source, element, child_span, slide_id, anchor, shapes);
+        }
         if slide_id.is_some() {
             let (x, y) = match flavor {
                 CommentFlavor::Legacy => {
                     (emu_to_master(comment.x_emu), emu_to_master(comment.y_emu))
                 }
-                CommentFlavor::Modern => (comment.x_emu, comment.y_emu),
+                CommentFlavor::Modern => comment.modern_position(anchor),
             };
             if let Some((position, position_span)) = element
                 .child_elements()
@@ -315,12 +324,13 @@ fn patch_list(
                     &comment.replies,
                     None,
                     copying,
+                    shapes,
                 );
             } else if !comment.replies.is_empty() {
                 let mut replies =
                     XmlElement::new("p188:replyLst").with_attribute("xmlns:p188", NS_P188);
                 for reply in &comment.replies {
-                    replies = replies.with_child(new_comment(reply, flavor, None, None));
+                    replies = replies.with_child(new_comment(reply, flavor, None, None, None));
                 }
                 let bytes = serialize_xml_fragment(&replies);
                 if let Some((_, body)) = element
@@ -341,7 +351,11 @@ fn patch_list(
         .filter(|(comment, _)| !existing.contains(&comment.id))
     {
         added.extend(serialize_xml_fragment(&new_comment(
-            comment, flavor, slide_id, parent,
+            comment,
+            flavor,
+            slide_id,
+            parent,
+            shapes.anchors.get(&comment.id),
         )));
     }
     source.append(root, span, added);
@@ -409,7 +423,7 @@ fn patch_slide_marker(source: &mut Source<'_>, element: &XmlElement, span: &Span
     let Some((markers, markers_span)) = element
         .child_elements()
         .zip(&span.children)
-        .find(|(child, _)| child.local_name() == "sldMkLst")
+        .find(|(child, _)| matches!(child.local_name(), "sldMkLst" | "deMkLst" | "txMkLst"))
     else {
         return;
     };
@@ -420,18 +434,58 @@ fn patch_slide_marker(source: &mut Source<'_>, element: &XmlElement, span: &Span
     }
 }
 
+/// Points a modern comment's anchor at `anchor`, the shape the session keeps it on, or at its
+/// slide once the shape its file names is gone from the slide.
+fn patch_anchor(
+    source: &mut Source<'_>,
+    element: &XmlElement,
+    span: &Span,
+    slide_id: u32,
+    anchor: Option<&ResolvedShape>,
+    shapes: &SlideShapes,
+) {
+    let Some((list, list_span)) =
+        element
+            .child_elements()
+            .zip(&span.children)
+            .find(|(child, _)| {
+                matches!(
+                    child.local_name(),
+                    "sldMkLst" | "deMkLst" | "txMkLst" | "unknownAnchor"
+                )
+            })
+    else {
+        return;
+    };
+    let named = anchored_element(element);
+    let replacement = match anchor {
+        Some(anchor) if named == Some(anchor.id) => return,
+        Some(anchor) if list.local_name() != "txMkLst" => anchor.element(slide_id),
+        Some(_) => return,
+        None if named.is_some_and(|id| !shapes.ids.contains(&id)) => {
+            slide_anchor(slide_id).with_attribute("xmlns:pc", NS_PC)
+        }
+        None => return,
+    };
+    source.replace(
+        list_span.range.clone(),
+        serialize_xml_fragment(&replacement),
+    );
+}
+
 fn new_comment(
     comment: &CommentWrite,
     flavor: CommentFlavor,
     slide_id: Option<u32>,
     parent: Option<&CommentWrite>,
+    anchor: Option<&ResolvedShape>,
 ) -> XmlElement {
     match flavor {
         CommentFlavor::Legacy => {
             legacy_comment_element(comment, parent).with_attribute("xmlns:p", NS_P)
         }
         CommentFlavor::Modern => match slide_id {
-            Some(slide_id) => modern_comment_element(comment, slide_id),
+            Some(slide_id) => modern_comment_element(comment, slide_id, anchor),
             None => modern_body_element("p188:reply", comment).with_child(text_body(&comment.text)),
         }
         .with_attribute("xmlns:p188", NS_P188)
