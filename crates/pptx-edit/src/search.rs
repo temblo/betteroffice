@@ -47,12 +47,7 @@ impl Needle {
         self.matches(text, false)
     }
 
-    /// Like [`Needle::find_all`], but every occurrence counts, overlapping ones included.
-    pub(crate) fn find_overlapping<'a>(&'a self, text: &'a str) -> Matches<'a> {
-        self.matches(text, true)
-    }
-
-    fn matches<'a>(&'a self, text: &'a str, overlapping: bool) -> Matches<'a> {
+    pub(crate) fn matches<'a>(&'a self, text: &'a str, overlapping: bool) -> Matches<'a> {
         let (haystack, origins) = if self.case_sensitive {
             (Cow::Borrowed(text), Vec::new())
         } else {
@@ -73,6 +68,13 @@ impl Needle {
             overlapping,
         }
     }
+}
+
+/// Whether `text[from..to]` stands alone as a word: no letter, digit or underscore touches it.
+pub(crate) fn whole_word(text: &str, from: usize, to: usize) -> bool {
+    let word = |ch: char| ch.is_alphanumeric() || ch == '_';
+    !text[..from].chars().next_back().is_some_and(word)
+        && !text[to..].chars().next().is_some_and(word)
 }
 
 fn fold_char(ch: char) -> char {
@@ -319,12 +321,12 @@ mod tests {
         let needle = Needle::new("aa", true);
         assert_eq!(needle.find_all("aaa").collect::<Vec<_>>(), [(0, 2)]);
         assert_eq!(
-            needle.find_overlapping("aaa").collect::<Vec<_>>(),
+            needle.matches("aaa", true).collect::<Vec<_>>(),
             [(0, 2), (1, 3)]
         );
         let emoji = Needle::new("😀😀", true);
         assert_eq!(
-            emoji.find_overlapping("😀😀😀").collect::<Vec<_>>(),
+            emoji.matches("😀😀😀", true).collect::<Vec<_>>(),
             [(0, 8), (4, 12)]
         );
     }

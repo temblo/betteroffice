@@ -172,6 +172,23 @@ struct SearchTextArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FindAllTextArgs {
+    query: crate::TextQuery,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReplaceAllTextArgs {
+    query: crate::TextQuery,
+    replacement: String,
+    #[serde(default)]
+    source: crate::EditSource,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct StoryArgs {
     story_id: String,
@@ -1005,6 +1022,31 @@ impl Document {
                 )
                 .map_err(message_error)?,
         )
+    }
+
+    /// Every occurrence of a query in the slides' text, tables and notes:
+    /// `{"query":{"text","matchCase"?,"wholeWord"?,"includeNotes"?},"limit"?}` ->
+    /// `{"matches","truncated"}`. Nothing changes.
+    pub fn find_all_text_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: FindAllTextArgs = parse_args(args)?;
+        json(
+            self.session
+                .find_all_text(&args.query, args.limit.map(|value| value as usize))
+                .map_err(message_error)?,
+        )
+    }
+
+    /// Replaces every replaceable occurrence as one change:
+    /// `{"query","replacement","source"?}` -> `{"ok":true,"replaced","skipped",...}` or a refusal.
+    pub fn replace_all_text_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: ReplaceAllTextArgs = parse_args(args)?;
+        outcome_json(
+            &self
+                .session
+                .replace_all_text(&args.query, &args.replacement, args.source)
+                .map_err(message_error)?,
+        )
+        .map_err(message_error)
     }
 
     pub fn story_json(&self, args: &str) -> Result<String, EngineError> {

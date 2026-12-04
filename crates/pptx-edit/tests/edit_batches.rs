@@ -452,6 +452,7 @@ fn surrogates_and_overlapping_occurrences_are_never_split_or_guessed() {
                 text: "aa".into(),
                 within,
                 limit,
+                ..FindRequest::default()
             })
             .unwrap()
             .unwrap()
@@ -481,6 +482,7 @@ fn surrogates_and_overlapping_occurrences_are_never_split_or_guessed() {
             text: "review\nRevenue".into(),
             within: None,
             limit: None,
+            ..FindRequest::default()
         })
         .unwrap()
         .unwrap();
@@ -494,6 +496,7 @@ fn surrogates_and_overlapping_occurrences_are_never_split_or_guessed() {
                 story_id: Some(echo.story_id.clone()),
             }),
             limit: None,
+            ..FindRequest::default()
         })
         .unwrap()
         .unwrap_err();
@@ -784,6 +787,7 @@ fn refusals_stay_small_whatever_the_text_they_describe() {
             text: quotes.clone(),
             within: None,
             limit: None,
+            ..FindRequest::default()
         })
         .unwrap();
     assert_eq!(

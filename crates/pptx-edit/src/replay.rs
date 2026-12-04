@@ -151,6 +151,7 @@ enum Op {
     AcceptProposal(String, bool),
     RejectProposal(String),
     ApplyEdits(EditRequest),
+    ReplaceAllText(crate::TextQuery, String),
     AddUndoBoundary,
     Undo,
     Redo,
@@ -737,6 +738,10 @@ impl WireOp {
                 let (flavor,) = tuple(a, 1, 1)?;
                 Op::SetCommentFlavor(flavor)
             }
+            "replaceAllText" => {
+                let (query, replacement) = tuple(a, 2, 2)?;
+                Op::ReplaceAllText(query, replacement)
+            }
             "propose" => {
                 let (agent_id, note, edits): (String, Option<String>, Vec<ProposalEdit>) =
                     tuple(a, 3, 3)?;
@@ -982,6 +987,11 @@ impl Op {
             Self::ApplyEdits(request) => Ok(serde_json::from_str(&crate::outcome_json(
                 &session.apply_edits(request)?,
             )?)?),
+            Self::ReplaceAllText(query, replacement) => {
+                Ok(serde_json::from_str(&crate::outcome_json(
+                    &session.replace_all_text(query, replacement, crate::EditSource::Host)?,
+                )?)?)
+            }
             Self::AddUndoBoundary => {
                 session.add_undo_barrier();
                 Ok(Value::Null)
@@ -1807,6 +1817,31 @@ mod tests {
         assert_eq!(comments[0].shape_id.as_deref(), Some(shape.as_str()));
         assert_observable(&worker, &peer, "shape comment and text edit");
         history_paths(&worker, &peer, "shape comment and text edit");
+    }
+
+    #[test]
+    fn replace_all_replays_alike() {
+        let (worker, peer) = pair();
+        let snapshot = worker.snapshot().unwrap();
+        let slide = snapshot.slides[0].id.clone();
+        apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"setSlideNotes","args":[slide,"Notes say a and A"]}),
+        );
+        let replaced = apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"replaceAllText","args":[{"text":"a","wholeWord":true},"the"]}),
+        );
+        assert_eq!(replaced["outcome"]["result"]["ok"], true);
+        assert!(replaced["outcome"]["result"]["replaced"].as_u64().unwrap() >= 2);
+        assert_eq!(
+            worker.snapshot().unwrap().slides[0].notes,
+            "Notes say the and the"
+        );
+        assert_observable(&worker, &peer, "replace all");
+        history_paths(&worker, &peer, "replace all");
     }
 
     #[test]

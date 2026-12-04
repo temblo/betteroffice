@@ -83,10 +83,15 @@ impl TextRange {
 )]
 pub enum TextTarget {
     Range(TextRange),
-    /// The one exact, case-sensitive, paragraph-local occurrence of `text` in the story.
+    /// The one paragraph-local occurrence of `text` in the story: exact and case-sensitive
+    /// unless `match_case` is false, a whole word or not with `whole_word`.
     Search {
         within: StoryTarget,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        match_case: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        whole_word: Option<bool>,
     },
 }
 
@@ -190,7 +195,7 @@ pub struct FindScope {
     pub story_id: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FindRequest {
     pub text: String,
@@ -200,6 +205,12 @@ pub struct FindRequest {
     /// Defaults to 100; at most 10,000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
+    /// Defaults to true; false compares letters without their case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub match_case: Option<bool>,
+    /// Only occurrences no letter, digit or underscore touches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole_word: Option<bool>,
 }
 
 /// One search hit; `range` is reusable as a [`TextTarget::Range`].
@@ -228,6 +239,15 @@ fn missing(message: String, target: &EditTarget) -> EditFailure {
 
 fn invalid(message: impl Into<String>, target: &EditTarget) -> EditFailure {
     failure(EditFailureCode::InvalidStep, message, Some(target))
+}
+
+/// How a search compares text.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Matching {
+    pub case_sensitive: bool,
+    pub whole_word: bool,
+    /// Every occurrence counts, overlapping ones included.
+    pub overlapping: bool,
 }
 
 /// One paragraph of a projected story.
@@ -333,18 +353,25 @@ impl<'a> StoryView<'a> {
         })
     }
 
-    /// Visits exact, case-sensitive, paragraph-local occurrences in order, overlapping ones
-    /// included, until `visit` returns false.
-    fn each_occurrence(&self, text: &str, mut visit: impl FnMut(u32, u32) -> bool) {
-        let needle = Needle::new(text, true);
-        let span = text.encode_utf16().count() as u32;
+    /// Visits paragraph-local occurrences in order until `visit` returns false.
+    pub(crate) fn each_occurrence(
+        &self,
+        text: &str,
+        matching: Matching,
+        mut visit: impl FnMut(u32, u32) -> bool,
+    ) {
+        let needle = Needle::new(text, matching.case_sensitive);
         for paragraph in &self.paragraphs {
             let content = self.slice(paragraph.start, paragraph.end);
             let (mut byte, mut position) = (0, paragraph.start);
-            for (from, _) in needle.find_overlapping(&content) {
+            for (from, to) in needle.matches(&content, matching.overlapping) {
+                if matching.whole_word && !crate::search::whole_word(&content, from, to) {
+                    continue;
+                }
                 position += content[byte..from].encode_utf16().count() as u32;
                 byte = from;
-                if !visit(position, position + span) {
+                let end = position + content[from..to].encode_utf16().count() as u32;
+                if !visit(position, end) {
                     return;
                 }
             }
@@ -886,13 +913,23 @@ impl<'a> Deck<'a> {
                 }
                 Ok(Selection { view, start, end })
             }
-            TextTarget::Search { within, text } => {
+            TextTarget::Search {
+                within,
+                text,
+                match_case,
+                whole_word,
+            } => {
                 if text.is_empty() {
                     return Err(invalid("search text must not be empty", &requested));
                 }
                 let view = self.story(within, &requested)?;
                 let mut hits = Vec::with_capacity(2);
-                view.each_occurrence(text, |start, end| {
+                let matching = Matching {
+                    case_sensitive: match_case.unwrap_or(true),
+                    whole_word: whole_word.unwrap_or(false),
+                    overlapping: true,
+                };
+                view.each_occurrence(text, matching, |start, end| {
                     hits.push((start, end));
                     hits.len() < 2
                 });
@@ -940,7 +977,10 @@ impl<'a> Deck<'a> {
     }
 
     /// The stories a search looks through, in document order.
-    fn scope(&self, within: Option<&FindScope>) -> Result<Vec<StoryView<'a>>, EditFailure> {
+    pub(crate) fn scope(
+        &self,
+        within: Option<&FindScope>,
+    ) -> Result<Vec<StoryView<'a>>, EditFailure> {
         let Some(within) = within else {
             let mut views = Vec::new();
             for slide in &self.snapshot.slides {
@@ -1244,9 +1284,14 @@ impl DeckSession {
             let mut matches = Vec::new();
             let mut truncated = false;
             for view in deck.scope(request.within.as_ref())? {
-                view.each_occurrence(&request.text, |start, end| {
+                let matching = Matching {
+                    case_sensitive: request.match_case.unwrap_or(true),
+                    whole_word: request.whole_word.unwrap_or(false),
+                    overlapping: true,
+                };
+                view.each_occurrence(&request.text, matching, |start, end| {
                     let found = FindMatch {
-                        text: request.text.clone(),
+                        text: view.slice(start, end),
                         range: view.range(start, end),
                     };
                     truncated = matches.len() == limit || !budget.charge(&found);

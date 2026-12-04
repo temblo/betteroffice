@@ -202,6 +202,16 @@ impl PptxDocument {
         self.inner.export_markdown_json(options).map_err(to_js)
     }
 
+    #[wasm_bindgen(js_name = findAllTextJson)]
+    pub fn find_all_text_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.find_all_text_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = replaceAllTextJson)]
+    pub fn replace_all_text_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.replace_all_text_json(args).map_err(to_js)
+    }
+
     #[wasm_bindgen(js_name = searchTextJson)]
     pub fn search_text_json(&self, args: &str) -> Result<String, JsValue> {
         self.inner.search_text_json(args).map_err(to_js)

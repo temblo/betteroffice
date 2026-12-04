@@ -45,6 +45,10 @@ pub use pptx_edit::{
     TransformReceipt, UndoCaptureMode, UpdateEvent, UpdateOrigin, UpdateSubscription,
 };
 pub use pptx_edit::{
+    MAX_TEXT_MATCHES, ReplaceAllOutcome, ReplaceAllReceipt, TextQuery, TextQueryMatch,
+    TextQueryResult,
+};
+pub use pptx_edit::{
     MasterKind, MasterSummary, SectionReceipt, SectionSnapshot, SectionTarget,
     SlideBackgroundDraft, SlideSize, SlideSizeMode, SlideSizeReceipt,
 };

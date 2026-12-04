@@ -32,6 +32,7 @@ use pptx_edit::{
     TextParagraphDraft, TextReceipt, TextSearchMatch, TextStyle, TextStylePatch, TransformReceipt,
     UndoCaptureMode, UpdateEvent, UpdateSubscription, ValidationOutcome,
 };
+use pptx_edit::{EditSource, ReplaceAllOutcome, TextQuery, TextQueryResult};
 use pptx_edit::{
     MasterSummary, SectionReceipt, SectionSnapshot, SlideBackgroundDraft, SlideSize, SlideSizeMode,
     SlideSizeReceipt,
@@ -454,6 +455,25 @@ impl Presentation {
         limit: Option<usize>,
     ) -> Result<Vec<TextSearchMatch>> {
         Ok(self.session.search_text(query, case_sensitive, limit)?)
+    }
+
+    /// Every occurrence of `query` in the slides' text, tables and notes, at most `limit`.
+    pub fn find_all_text(
+        &self,
+        query: &TextQuery,
+        limit: Option<usize>,
+    ) -> Result<TextQueryResult> {
+        Ok(self.session.find_all_text(query, limit)?)
+    }
+
+    /// Replaces every replaceable occurrence of `query` as one change and one undo step.
+    pub fn replace_all_text(
+        &self,
+        query: &TextQuery,
+        replacement: &str,
+        source: EditSource,
+    ) -> Result<ReplaceAllOutcome> {
+        Ok(self.session.replace_all_text(query, replacement, source)?)
     }
 
     pub fn snapshot(&self) -> Result<DeckSnapshot> {

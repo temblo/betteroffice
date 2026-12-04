@@ -20,6 +20,7 @@ mod comments;
 mod deck;
 mod design;
 mod effects;
+mod find;
 mod inherit;
 mod masters;
 mod metafile;
@@ -60,6 +61,10 @@ pub use batch::{
 };
 #[doc(hidden)]
 pub use deck::baseline_snapshot;
+pub use find::{
+    MAX_TEXT_MATCHES, ReplaceAllOutcome, ReplaceAllReceipt, TextQuery, TextQueryMatch,
+    TextQueryResult,
+};
 pub use masters::{MasterKind, MasterSummary};
 #[doc(hidden)]
 pub use metafile::MetafileSvgCache;

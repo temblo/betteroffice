@@ -40,7 +40,7 @@ use crate::{
     TextAutofitMode, TextParagraphDraft, TextStyle, TextStylePatch, ZOrder,
 };
 
-const MAX_STEPS: usize = 128;
+pub(crate) const MAX_STEPS: usize = 128;
 const MAX_INSERTED_UNITS: usize = 1_048_576;
 const MAX_STAGING_BYTES: usize = 256 * 1024 * 1024;
 /// Largest request a read, search or batch accepts, measured as JSON.
@@ -739,6 +739,10 @@ pub enum EditTarget {
     Search {
         within: StoryTarget,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        match_case: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        whole_word: Option<bool>,
     },
     Story(StoryTarget),
     Shape(ShapeTarget),
@@ -754,7 +758,17 @@ impl From<TextTarget> for EditTarget {
     fn from(target: TextTarget) -> Self {
         match target {
             TextTarget::Range(range) => Self::Range(range),
-            TextTarget::Search { within, text } => Self::Search { within, text },
+            TextTarget::Search {
+                within,
+                text,
+                match_case,
+                whole_word,
+            } => Self::Search {
+                within,
+                text,
+                match_case,
+                whole_word,
+            },
         }
     }
 }
@@ -1358,10 +1372,10 @@ fn pending_failure() -> EditFailure {
     )
 }
 
-fn check_budget(request: &EditRequest) -> Result<(), EditFailure> {
+fn check_budget(request: &EditRequest, max_steps: usize) -> Result<(), EditFailure> {
     let limit = |message: String| failure(EditFailureCode::LimitExceeded, message, None);
-    if request.steps.len() > MAX_STEPS {
-        return Err(limit(format!("a batch holds at most {MAX_STEPS} steps")));
+    if request.steps.len() > max_steps {
+        return Err(limit(format!("a batch holds at most {max_steps} steps")));
     }
     if !ByteBudget::new(MAX_REQUEST_BYTES).charge(request) {
         return Err(request_limit());
@@ -4001,13 +4015,21 @@ fn receipts(steps: &[Planned], applied: bool, created: &BTreeMap<u32, Made>) -> 
 
 impl DeckSession {
     fn plan(&self, request: &EditRequest) -> EditResult<Result<Plan, EditRefusal>> {
+        self.plan_within(request, MAX_STEPS)
+    }
+
+    fn plan_within(
+        &self,
+        request: &EditRequest,
+        max_steps: usize,
+    ) -> EditResult<Result<Plan, EditRefusal>> {
         let nonce = self.version_nonce.load(Ordering::Relaxed);
         let epoch = self.epoch();
         let version = version_token(nonce, epoch);
         let refuse = |failure: EditFailure| -> EditResult<Result<Plan, EditRefusal>> {
             Ok(Err(refusal(version.clone(), failure)))
         };
-        if let Err(failure) = check_budget(request) {
+        if let Err(failure) = check_budget(request, max_steps) {
             return refuse(failure);
         }
         if request.expect_version != version {
@@ -4269,7 +4291,16 @@ impl DeckSession {
     /// failures come back as an [`EditRefusal`] with the deck, history and id allocation
     /// untouched; `Err` means an internal failure. An applied batch commits one transaction.
     pub fn apply_edits(&self, request: &EditRequest) -> EditResult<EditOutcome> {
-        let plan = match self.plan(request)? {
+        self.apply_edits_within(request, MAX_STEPS)
+    }
+
+    /// [`DeckSession::apply_edits`] taking up to `max_steps` steps.
+    pub(crate) fn apply_edits_within(
+        &self,
+        request: &EditRequest,
+        max_steps: usize,
+    ) -> EditResult<EditOutcome> {
+        let plan = match self.plan_within(request, max_steps)? {
             Ok(plan) => plan,
             Err(refusal) => return Ok(Err(refusal)),
         };

@@ -37,6 +37,8 @@ export declare class PptxDocument {
   applyEditsJson(request: string): string
   exportStructuredJson(options: string): string
   exportMarkdownJson(options: string): string
+  findAllTextJson(args: string): string
+  replaceAllTextJson(args: string): string
   searchTextJson(args: string): string
   storyJson(args: string): string
   storyFormattingJson(args: string): string
