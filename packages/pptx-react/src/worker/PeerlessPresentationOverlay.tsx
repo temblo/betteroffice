@@ -5,6 +5,8 @@ import { PresentationShell, type PresentationShellProps } from '../components/Pr
 import { createSlideshowSession, type SlideshowSession } from '../slideshow/session';
 import { slideLinkOptions } from './slideMirror';
 import { slideLinkHotspots, type SlideLinkHotspot } from './slideLinkHotspots';
+import { slideMediaSpots, type SlideMediaSpot } from '../slideshow/media';
+import { PeerlessSlideMedia, type SlideMediaSource } from './PeerlessSlideMedia';
 
 type FrameSource = (index: number) => Promise<{ frame: SlideDisplayList; resolveImage: CanvasImageResolver; release(): void }>;
 
@@ -16,6 +18,9 @@ export function PeerlessPresentationOverlay({
   slideIndex = noSlide,
   session: shared,
   onError,
+  mediaSource,
+  playLabel = 'Play',
+  pauseLabel = 'Pause',
   ...shell
 }: PresentationShellProps & {
   frameSource: FrameSource;
@@ -27,6 +32,10 @@ export function PeerlessPresentationOverlay({
   /** The editor's slideshow, which plays transitions and effects; one without them over `frameSource` when absent. */
   session?: SlideshowSession;
   onError: (error: unknown) => void;
+  /** Where the slides' video and audio play from; without it they show their posters only. */
+  mediaSource?: SlideMediaSource;
+  playLabel?: string;
+  pauseLabel?: string;
 }) {
   const latest = useRef({ frameSource, slideCount: shell.slideCount, revision, onError, onExit: shell.onExit });
   latest.current = { frameSource, slideCount: shell.slideCount, revision, onError, onExit: shell.onExit };
@@ -64,6 +73,9 @@ export function PeerlessPresentationOverlay({
     <PresentationShell {...shell} navigation={navigation}>
       {(index, viewport, exit, go) => (
         <PeerlessSlide
+          mediaSource={mediaSource}
+          playLabel={playLabel}
+          pauseLabel={pauseLabel}
           go={go}
           slideIndex={slideIndex}
           session={session}
@@ -79,6 +91,9 @@ export function PeerlessPresentationOverlay({
 }
 
 function PeerlessSlide({
+  mediaSource,
+  playLabel,
+  pauseLabel,
   go,
   slideIndex,
   session,
@@ -88,6 +103,9 @@ function PeerlessSlide({
   slideCount,
   onExit,
 }: {
+  mediaSource: SlideMediaSource | undefined;
+  playLabel: string;
+  pauseLabel: string;
   go: (index: number) => void;
   slideIndex: (slideId: string) => number | null;
   session: SlideshowSession;
@@ -98,16 +116,20 @@ function PeerlessSlide({
   onExit: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [links, setLinks] = useState<{ slideId: string | null; scale: number; hotspots: SlideLinkHotspot[] }>(
-    { slideId: null, scale: 1, hotspots: [] });
+  const [links, setLinks] = useState<{ slideId: string | null; scale: number; hotspots: SlideLinkHotspot[];
+    media: SlideMediaSpot[] }>({ slideId: null, scale: 1, hotspots: [], media: [] });
   const box = useRef(viewport);
   box.current = viewport;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || slideCount === 0 || viewport.width <= 0 || viewport.height <= 0) return;
-    return session.attach(canvas, () => box.current, (painted, frame, scale) =>
-      setLinks({ slideId: painted, scale, hotspots: slideLinkHotspots(frame) }));
+    return session.attach(canvas, () => box.current, (painted, frame, scale) => setLinks((current) => {
+      const media = slideMediaSpots(frame);
+      const same = current.slideId === painted && current.scale === scale &&
+        JSON.stringify(current.media) === JSON.stringify(media);
+      return { slideId: painted, scale, hotspots: slideLinkHotspots(frame), media: same ? current.media : media };
+    }));
   }, [session, slideCount, viewport.width > 0 && viewport.height > 0]);
   useEffect(() => { session.repaint(); }, [session, viewport]);
 
@@ -130,6 +152,9 @@ function PeerlessSlide({
   void onExit;
   return <div style={{ position: 'relative' }}>
     <canvas ref={canvasRef} style={{ display: 'block', pointerEvents: 'none' }} />
+    {mediaSource && links.slideId !== null && links.slideId === slideId && links.media.length > 0 &&
+      <PeerlessSlideMedia key={links.slideId} spots={links.media} scale={links.scale} source={mediaSource}
+        playLabel={playLabel} pauseLabel={pauseLabel} />}
     {links.slideId !== null && links.slideId === slideId && links.hotspots.map((hotspot, position) => {
       const href = hotspot.target.kind === 'url' ? sanitizeHref(hotspot.target.href, slideLinkOptions) : '#';
       if (!href) return null;

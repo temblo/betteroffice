@@ -57,6 +57,8 @@ export const PPTX_COMMAND_DESCRIPTORS: DescriptorTable = Object.freeze({
   resetPicture: descriptor('resetPicture', 'toolbar.resetPicture', true),
   altText: descriptor('altText', 'toolbar.altText', true),
   chartData: descriptor('chartData', 'toolbar.chartData', true),
+  insertMedia: descriptor('insertMedia', 'toolbar.insertMedia', true),
+  mediaOptions: descriptor('mediaOptions', 'toolbar.mediaOptions', true),
   theme: descriptor('theme', 'toolbar.theme', true),
   themeColor: descriptor('themeColor', 'toolbar.themeColor', true),
   themeFont: descriptor('themeFont', 'toolbar.themeFont', true),

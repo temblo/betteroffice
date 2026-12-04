@@ -190,6 +190,8 @@
     "resetPictureAndSize": "Afbeelding en grootte opnieuw instellen",
     "altText": "Alternatieve tekst",
     "chartData": "Edit chart data",
+    "insertMedia": "Video or audio",
+    "mediaOptions": "Playback",
     "theme": "Theme",
     "themeColor": "Theme color",
     "themeFont": "Theme font",
@@ -285,7 +287,9 @@
     "exit": "Presentatie afsluiten (Esc)",
     "slideCounter": "{current} / {total}",
     "previousSlide": "Vorige dia",
-    "nextSlide": "Volgende dia"
+    "nextSlide": "Volgende dia",
+    "playMedia": "Play",
+    "pauseMedia": "Pause"
   },
   "notes": {
     "panelLabel": "Sprekersnotities",
@@ -400,6 +404,8 @@
       "pictureRequired": "Selecteer eerst een afbeelding.",
       "chartRequired": "Select a chart first.",
       "chartNotEditable": "This chart's data can't be edited here.",
+      "mediaRequired": "Select a video or audio first.",
+      "mediaUnavailable": "This media isn't in the editor, so it can't play here.",
       "masterView": "Dit geldt niet tijdens het bewerken van de master.",
       "sectionRequired": "Selecteer eerst een dia in een sectie.",
       "animationRequired": "Select an animation first.",

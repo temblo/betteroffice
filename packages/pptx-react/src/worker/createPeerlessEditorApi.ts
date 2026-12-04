@@ -1,5 +1,6 @@
 import { PRESENTATION_COMMAND_MUTATIONS, hitGeometry, indexGeometry, PptxWorkerUnsupportedError } from '@betteroffice/pptx/worker';
-import type { AnimationSnapshot, BuiltinTheme, ChartDataSnapshot, ChartTable, DeckTheme, PptxEditRefusal, ThemeColorSlot,
+import type { AnimationSnapshot, BuiltinTheme, ChartDataSnapshot, ChartTable, DeckTheme, MediaOptionsPatch, MediaSnapshot,
+  PptxEditRefusal, ShapeRect, ThemeColorSlot,
   ThemeDefinition, ThemeFontSlot, PptxFontFace, PptxTextQuery, PptxTextQueryMatch,
   PptxTextQueryResult } from '@betteroffice/pptx';
 import { loadPeerlessComments, setPeerlessCommentSelection } from './peerlessComments';
@@ -8,6 +9,7 @@ import type {
   PresentationCommandAccessMethod,
 } from '@betteroffice/pptx/worker';
 import { invokePeerless } from './peerlessObjectCommands';
+import { bytesToBase64 } from './peerlessCellCommands';
 import { peerlessGestureActive } from './peerlessViewStore';
 import { loadPeerlessSlideMotion } from './peerlessMotion';
 import { peerlessSlideshowApi, type PptxSlideshow } from './peerlessSlideshow';
@@ -196,7 +198,46 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
    * @experimental
    */
   setThemeFont(slot: ThemeFontSlot, typeface: string): Promise<void>;
+  /**
+   * Inserts a video or audio file on a slide, the current one by default, as a picture that plays
+   * it: MP4, WebM, M4V or MOV video, or MP3, M4A, WAV or Ogg audio, of at most `MAX_MEDIA_BYTES`
+   * (32 MiB), which the file then holds. `poster` is the image it shows while it does not play (a
+   * neutral frame with a play or sound glyph when absent); without `rect` it is centered, at the
+   * poster's proportions for a video. One change; resolves the new shape's id. Types the editor
+   * does not add and files too large reject with `invalid-arguments`.
+   * @experimental
+   */
+  insertMedia(media: PptxMediaFile, slideId?: string): Promise<string>;
+  /**
+   * Changes how the slideshow plays a media shape: on a click on it or with the slide, looping,
+   * hidden while stopped, its volume and mute, and milliseconds trimmed from its start and end.
+   * One change. A shape that plays no media rejects with `invalid-arguments`.
+   * @experimental
+   */
+  setMediaOptions(slideId: string, shapeId: string, options: MediaOptionsPatch): Promise<void>;
+  /**
+   * A media shape's file, how it plays and its bytes, for a player a host draws. Rejects with
+   * `invalid-arguments` for a shape that plays no media and with `media-unavailable` when the session
+   * does not hold the bytes, as for a file linked outside the deck.
+   * @experimental
+   */
+  mediaFile(slideId: string, shapeId: string): Promise<{ media: MediaSnapshot; bytes: Uint8Array }>;
 };
+
+/**
+ * A video or audio file to insert, and what it shows and how it plays.
+ * @experimental
+ */
+export interface PptxMediaFile {
+  bytes: Uint8Array | ArrayBuffer;
+  contentType: string;
+  poster?: { bytes: Uint8Array | ArrayBuffer; contentType: string };
+  name?: string;
+  /** EMU. */
+  rect?: ShapeRect;
+  options?: MediaOptionsPatch;
+  durationMs?: number;
+}
 
 const caller = { reportRefusal: false } as const;
 
@@ -363,6 +404,45 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
       }
     },
     setChartData: async (slideId, shapeId, table) => { await mutations.setChartData(slideId, shapeId, table); },
+    insertMedia: async (media, slideId) => {
+      run.require();
+      if (!media || typeof media !== 'object' || typeof media.contentType !== 'string' ||
+        !(media.bytes instanceof Uint8Array || media.bytes instanceof ArrayBuffer)) {
+        throw new PptxCommandAdmissionError('invalid-arguments');
+      }
+      const target = slideId ?? run.store.getSnapshot().confirmed?.frame.slideId ?? run.client.state.slides[0]?.id;
+      if (!target || !run.client.state.slides.some((slide) => slide.id === target)) {
+        throw new PptxCommandAdmissionError('target-changed');
+      }
+      const buffer = (bytes: Uint8Array | ArrayBuffer) => bytes instanceof ArrayBuffer ? bytes
+        : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      const receipt = await mutations.addMedia(target, {
+        contentType: media.contentType.toLowerCase(), mediaBase64: bytesToBase64(buffer(media.bytes)),
+        ...(media.poster ? { poster: { contentType: media.poster.contentType === 'image/jpg' ? 'image/jpeg'
+          : media.poster.contentType, mediaBase64: bytesToBase64(buffer(media.poster.bytes)) } } : {}),
+        ...(media.name !== undefined ? { name: media.name } : {}),
+        ...(media.rect ? { rect: media.rect } : {}),
+        ...(media.options ? { options: media.options } : {}),
+        ...(media.durationMs !== undefined ? { durationMs: media.durationMs } : {}),
+      });
+      return (receipt as { shapeId: string }).shapeId;
+    },
+    setMediaOptions: async (slideId, shapeId, options) => { await mutations.setMediaOptions(slideId, shapeId, options); },
+    mediaFile: async (slideId, shapeId) => {
+      if (typeof slideId !== 'string' || typeof shapeId !== 'string') throw new PptxCommandAdmissionError('invalid-arguments');
+      let media: MediaSnapshot;
+      try { media = await read('shapeMedia', slideId, shapeId); }
+      catch (error) {
+        run.require();
+        throw error instanceof PptxCommandAdmissionError ? error : new PptxCommandAdmissionError('invalid-arguments');
+      }
+      if (!media.asset) throw new PptxCommandAdmissionError('media-unavailable');
+      try { return { media, bytes: await read('mediaFile', media.asset) }; }
+      catch (error) {
+        run.require();
+        throw error instanceof PptxCommandAdmissionError ? error : new PptxCommandAdmissionError('media-unavailable');
+      }
+    },
     theme: () => read('theme'),
     builtinThemes: () => read('builtinThemes'),
     themeFromFile: async (bytes) => {
@@ -469,6 +549,8 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
     theme: () => read('theme'),
     builtinThemes: () => read('builtinThemes'),
     themeFromFile: (bytes) => read('themeFromFile', bytes),
+    shapeMedia: (slideId, shapeId) => read('shapeMedia', slideId, shapeId),
+    mediaFile: (asset) => read('mediaFile', asset),
     findAllText: (query, options) => read('findAllText', query, options),
     commentFlavor: () => read('commentFlavor'),
     layoutProposalSlide: (id, index) => read('layoutProposalSlide', id, index), layoutProposalDiffSlide: (id, index) => read('layoutProposalDiffSlide', id, index),

@@ -190,6 +190,8 @@
     "resetPictureAndSize": "Đặt lại hình ảnh và kích cỡ",
     "altText": "Văn bản thay thế",
     "chartData": "Edit chart data",
+    "insertMedia": "Video or audio",
+    "mediaOptions": "Playback",
     "theme": "Theme",
     "themeColor": "Theme color",
     "themeFont": "Theme font",
@@ -285,7 +287,9 @@
     "exit": "Thoát bản trình bày (Esc)",
     "slideCounter": "{current} / {total}",
     "previousSlide": "Trang chiếu trước",
-    "nextSlide": "Trang chiếu tiếp theo"
+    "nextSlide": "Trang chiếu tiếp theo",
+    "playMedia": "Play",
+    "pauseMedia": "Pause"
   },
   "notes": {
     "panelLabel": "Ghi chú của người thuyết trình",
@@ -400,6 +404,8 @@
       "pictureRequired": "Hãy chọn một hình ảnh trước.",
       "chartRequired": "Select a chart first.",
       "chartNotEditable": "This chart's data can't be edited here.",
+      "mediaRequired": "Select a video or audio first.",
+      "mediaUnavailable": "This media isn't in the editor, so it can't play here.",
       "masterView": "Không áp dụng khi đang chỉnh sửa trang cái.",
       "sectionRequired": "Trước tiên hãy chọn một trang chiếu trong một phần.",
       "animationRequired": "Select an animation first.",

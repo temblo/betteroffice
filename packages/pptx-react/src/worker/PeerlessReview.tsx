@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { paintSlide, sizeCanvasForSlide } from '@betteroffice/pptx';
@@ -11,6 +11,7 @@ import { useProposalTranslation } from '../i18n/useProposalTranslation';
 import { proposalsPanelStyles as styles } from '../components/proposalsPanelStyles';
 import { PeerlessPresentationOverlay } from './PeerlessPresentationOverlay';
 import { peerlessShow } from './peerlessSlideshow';
+import { peerlessMediaSource } from './peerlessMedia';
 import type { RenderPresentationControls } from '../components/PresentationShell';
 import type { PeerlessPresentation } from './usePeerlessPresentation';
 import { peerlessFrameSource, peerlessProposalFrameSource } from './peerlessFrameSource';
@@ -186,6 +187,8 @@ export function PeerlessReview({ run, diffHost, state, proposals, commands, pres
     show.setErrors((error) => { onError(error instanceof Error ? error : new Error(String(error))); exit(false); });
     return () => show.setErrors(null);
   }, [show, onError, exit]);
+  const media = useMemo(() => state.presenting ? peerlessMediaSource(run) : null, [run, state.presenting]);
+  useEffect(() => () => media?.release(), [media]);
   return <>
     {state.open && <aside data-testid="pptx-proposals-panel" aria-label={t('proposals.title')} style={styles.panel}>
       <header style={styles.header}>
@@ -221,7 +224,8 @@ export function PeerlessReview({ run, diffHost, state, proposals, commands, pres
     </aside>}
     {state.diff && state.selectedId && diffHost.current && createPortal(<Diff key={previewGeneration} run={run} id={state.selectedId} slideId={state.slideVersion && state.slideVersion !== run.client.state.version ? null : state.slideId} onPreview={onPreview} onError={onError} onTarget={() => { void commands.execute('proposalsPanel', { open: true }); }} />, diffHost.current)}
     {state.presenting && <PeerlessPresentationOverlay frameSource={frameSource} fontCoverage={run.fontCoverage}
-      session={show.session}
+      session={show.session} mediaSource={media?.source} playLabel={t('presentation.playMedia')}
+      pauseLabel={t('presentation.pauseMedia')}
       subscribeRevision={subscribeRevision} revision={revision}
       slideIndex={(slideId) => { const index = shown.current.indexOf(run.client.state.slides.findIndex((slide) => slide.id === slideId)); return index < 0 ? null : index; }}
       slideCount={shown.current.length} startIndex={shown.current.indexOf(run.client.state.slides.findIndex((slide) => slide.id === run.client.state.activeSlideId))}

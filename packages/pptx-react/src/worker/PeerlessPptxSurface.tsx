@@ -36,6 +36,7 @@ import { PeerlessReview, type PeerlessReviewState } from './PeerlessReview';
 import { peerlessExportPng } from './peerlessFrameSource';
 import { PeerlessPresence } from './PeerlessPresence';
 import { PeerlessCommentPins } from './PeerlessCommentPins';
+import { PeerlessMediaBadges } from './PeerlessMediaBadges';
 import { pastePeerlessClipboard } from './peerlessPaste';
 import { createPeerlessReplica, retirePeerlessReplica } from './peerlessCollaboration';
 import { navigatePeerlessSlide } from './peerlessNavigation';
@@ -639,6 +640,7 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
         {plugins.managed && <PluginOverlays host={plugins.host} activations={plugins.activations} layerRef={plugins.layerRef} claimPointerEvents />}
         {presentation && !failure && props.collaboration?.presence && <PeerlessPresence run={presentation} presence={props.collaboration.presence}
           list={props.presenceList !== false} />}
+        {presentation && !failure && <PeerlessMediaBadges run={presentation} />}
         {presentation && !failure && props.commentPins !== false && <PeerlessCommentPins run={presentation} />}
         {presentation && !review.diff && <Overlays run={presentation} commands={commands} inputRef={inputRef} canvas={canvas} preview={shapes.preview} arrange={arrange.preview}
           insertion={insertion.echo?.rect ?? null} editor={editor} cropping={cropping} onCropEnd={endCrop}

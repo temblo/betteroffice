@@ -190,6 +190,8 @@
     "resetPictureAndSize": "그림 및 크기 원래대로",
     "altText": "대체 텍스트",
     "chartData": "Edit chart data",
+    "insertMedia": "Video or audio",
+    "mediaOptions": "Playback",
     "theme": "Theme",
     "themeColor": "Theme color",
     "themeFont": "Theme font",
@@ -285,7 +287,9 @@
     "exit": "프레젠테이션 종료 (Esc)",
     "slideCounter": "{current} / {total}",
     "previousSlide": "이전 슬라이드",
-    "nextSlide": "다음 슬라이드"
+    "nextSlide": "다음 슬라이드",
+    "playMedia": "Play",
+    "pauseMedia": "Pause"
   },
   "notes": {
     "panelLabel": "발표자 노트",
@@ -400,6 +404,8 @@
       "pictureRequired": "먼저 그림을 선택하세요.",
       "chartRequired": "Select a chart first.",
       "chartNotEditable": "This chart's data can't be edited here.",
+      "mediaRequired": "Select a video or audio first.",
+      "mediaUnavailable": "This media isn't in the editor, so it can't play here.",
       "masterView": "마스터를 편집하는 동안에는 적용되지 않습니다.",
       "sectionRequired": "먼저 구역 안의 슬라이드를 선택하세요.",
       "animationRequired": "Select an animation first.",

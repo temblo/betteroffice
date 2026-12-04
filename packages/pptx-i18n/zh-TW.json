@@ -190,6 +190,8 @@
     "resetPictureAndSize": "重設圖片和大小",
     "altText": "替代文字",
     "chartData": "Edit chart data",
+    "insertMedia": "Video or audio",
+    "mediaOptions": "Playback",
     "theme": "Theme",
     "themeColor": "Theme color",
     "themeFont": "Theme font",
@@ -285,7 +287,9 @@
     "exit": "結束放映 (Esc)",
     "slideCounter": "{current} / {total}",
     "previousSlide": "上一張投影片",
-    "nextSlide": "下一張投影片"
+    "nextSlide": "下一張投影片",
+    "playMedia": "Play",
+    "pauseMedia": "Pause"
   },
   "notes": {
     "panelLabel": "演講者備忘稿",
@@ -400,6 +404,8 @@
       "pictureRequired": "請先選取一張圖片。",
       "chartRequired": "Select a chart first.",
       "chartNotEditable": "This chart's data can't be edited here.",
+      "mediaRequired": "Select a video or audio first.",
+      "mediaUnavailable": "This media isn't in the editor, so it can't play here.",
       "masterView": "編輯母片時不適用。",
       "sectionRequired": "請先選取章節中的投影片。",
       "animationRequired": "Select an animation first.",

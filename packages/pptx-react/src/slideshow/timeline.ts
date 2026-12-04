@@ -317,6 +317,10 @@ export function paintStates(timeline: SlideTimeline, list: SlideDisplayList, ste
       }
     }
   }
+  for (const shapeId of Object.entries(list.media ?? {})
+    .filter(([, media]) => media.options.hideWhenStopped).map(([shapeId]) => shapeId)) {
+    shapes.set(shapeId, { hidden: true });
+  }
   return { shapes, paragraphs };
 }
 

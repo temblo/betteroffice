@@ -1,6 +1,6 @@
 import type {
   AnimationDirection, AnimationEffectName, AnimationPatch, AnimationTrigger, ArrangeMode, ChartDataRefusal, ChartTable,
-  ChartWorkbook, HyperlinkTarget, ThemeColorSlot, ThemeDefinition, ThemeFontSlot,
+  ChartWorkbook, HyperlinkTarget, MediaOptionsPatch, ThemeColorSlot, ThemeDefinition, ThemeFontSlot,
   LineDash, LineEndType, ParagraphAlignment, PptxEditRefusal, PptxTextQuery, PptxTextQueryMatch, SlideTransitionPatch,
   TableAxis, TableBorderEdges,
 } from '@betteroffice/pptx';
@@ -99,6 +99,21 @@ export type PptxPictureCrop = {
   top: number;
   right: number;
   bottom: number;
+};
+
+/**
+ * A selected media shape's kind and how the slideshow plays it.
+ * @experimental
+ */
+export type PptxMediaValue = {
+  kind: 'video' | 'audio';
+  play: 'onClick' | 'auto';
+  loop: boolean;
+  hideWhenStopped: boolean;
+  volume: number;
+  muted: boolean;
+  trimStartMs: number;
+  trimEndMs: number;
 };
 
 /**
@@ -217,6 +232,20 @@ export interface PptxCommandArgs {
   altText: Partial<PptxAltText>;
   /** Replaces the selected chart's data as one change; `api.chartData` reads the table to start from. */
   chartData: { table: ChartTable };
+  /**
+   * Inserts a video or audio file on the current slide as a picture that plays it, with `poster`
+   * or a neutral poster frame; the inserted shape is selected. One change.
+   */
+  insertMedia: {
+    contentType: string;
+    bytes: ArrayBuffer;
+    poster?: { contentType: string; bytes: ArrayBuffer };
+    options?: MediaOptionsPatch;
+    durationMs?: number;
+    name?: string;
+  };
+  /** Changes how the slideshow plays the selected video or audio. */
+  mediaOptions: MediaOptionsPatch;
   /** Gives every master a built-in theme by id, or `theme` in full: colours, fonts and name. One change. */
   theme: { builtin: string; theme?: never } | { theme: ThemeDefinition; builtin?: never };
   /** Sets one colour of the deck's theme. */
@@ -446,6 +475,9 @@ export interface PptxCommandValues {
   altText: PptxAltText | null;
   /** Where the selected chart's data lives and why it cannot be edited, if it cannot. */
   chartData: PptxChartDataValue | null;
+  insertMedia: null;
+  /** The selected media shape's kind and playback. */
+  mediaOptions: PptxMediaValue | null;
   /** The deck's theme; the options are the built-in themes. */
   theme: ThemeDefinition | null;
   /** The deck theme's colours by slot. */
@@ -590,6 +622,10 @@ export type PptxCommandDisabledCode =
   | 'merged-cell-required'
   /** Cropping, replacing and resetting need one selected picture. */
   | 'picture-required'
+  /** Media commands need one selected video or audio. */
+  | 'media-required'
+  /** The session does not hold a media shape's bytes, as for a file linked outside the deck. */
+  | 'media-unavailable'
   /** Chart data commands need one selected chart. */
   | 'chart-required'
   /** The selected chart's data cannot be edited: see `PptxChartDataValue.refusal`. */

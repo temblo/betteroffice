@@ -1,3 +1,4 @@
+import type { SlideDisplayList } from '@betteroffice/pptx';
 import { PptxCommandAdmissionError } from '../commands/createPptxCommandStore';
 import { clickSteps, paragraphGroups, slideTimeline } from '../slideshow/timeline';
 import type { PptxSlideshowSnapshot } from '../slideshow/controller';
@@ -35,9 +36,12 @@ export interface PptxSlideshow {
    * Plays the show into `canvas`, transitions and effects included, fitted in `box` CSS pixels at
    * the pixel ratio of the canvas's window, until the returned function is called. Several canvases
    * play at once, such as a presenter's and an audience window's; a canvas whose window closed stops
-   * playing. Call `repaint` after `box` changes.
+   * playing. Call `repaint` after `box` changes. `onPaint` hears each slide painted, at `scale` CSS
+   * pixels per display list pixel, so a host can lay players over the video and audio
+   * `slideMediaSpots(frame)` finds; the bytes come from `api.mediaFile`.
    */
-  attach(canvas: HTMLCanvasElement, box: () => { width: number; height: number }): () => void;
+  attach(canvas: HTMLCanvasElement, box: () => { width: number; height: number },
+    onPaint?: (slideId: string, frame: SlideDisplayList, scale: number) => void): () => void;
   repaint(): void;
   /** Paints a slide as it is at the end of click step `step` into `canvas`, `cssWidth` CSS pixels wide. */
   paintSlide(slideId: string, step: number, canvas: HTMLCanvasElement, cssWidth: number): Promise<void>;
@@ -174,12 +178,13 @@ export function peerlessSlideshowApi(run: PeerlessPresentation): PptxSlideshow {
       if (index < 0) throw new PptxCommandAdmissionError('target-changed');
       controller.goTo(index, step(at));
     },
-    attach(canvas, box) {
+    attach(canvas, box, onPaint) {
       run.require();
-      if (!canvas || typeof canvas.getContext !== 'function' || typeof box !== 'function') {
+      if (!canvas || typeof canvas.getContext !== 'function' || typeof box !== 'function' ||
+        onPaint !== undefined && typeof onPaint !== 'function') {
         throw new PptxCommandAdmissionError('invalid-arguments');
       }
-      return show.session.attach(canvas, box);
+      return show.session.attach(canvas, box, onPaint);
     },
     repaint() { show.session.repaint(); },
     async paintSlide(slideId, at, canvas, cssWidth) {

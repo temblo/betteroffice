@@ -6,6 +6,7 @@ import { pptxMenuGates } from './menuGates';
 import { pptxCellGates } from './cellGates';
 import { pptxDesignGates } from './designGates';
 import { pptxThemeGates } from './themeGates';
+import { pptxMediaGates } from './mediaGates';
 import { pptxMotionGates } from './motionGates';
 import { pptxReviewGates } from './reviewGates';
 import type { PptxCommandArgs, PptxCommandId, PptxCommandResult } from './types';
@@ -27,7 +28,7 @@ export function testEnvironment(
     clipboardWrite: true,
     gates: (id, args, env) => pptxDesignGates(id, args, env) ?? pptxMotionGates(id, args, env) ??
       pptxReviewGates(id, args, env) ?? pptxMenuGates(id, args, env) ?? pptxCellGates(id, args, env) ??
-      pptxThemeGates(id, args, env),
+      pptxThemeGates(id, args, env) ?? pptxMediaGates(id, args, env),
     slide: { id: 'slide:0:256', layoutPartPath: 'ppt/slideLayouts/slideLayout1.xml' },
     layouts: [
       { args: { layoutPartPath: 'ppt/slideLayouts/slideLayout1.xml' }, label: 'Layout 1' },

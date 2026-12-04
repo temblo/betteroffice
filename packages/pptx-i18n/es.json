@@ -190,6 +190,8 @@
     "resetPictureAndSize": "Restablecer imagen y tamaño",
     "altText": "Texto alternativo",
     "chartData": "Editar datos del gráfico",
+    "insertMedia": "Video o audio",
+    "mediaOptions": "Reproducción",
     "theme": "Tema",
     "themeColor": "Color del tema",
     "themeFont": "Fuente del tema",
@@ -285,7 +287,9 @@
     "exit": "Salir de la presentación (Esc)",
     "slideCounter": "{current} / {total}",
     "previousSlide": "Diapositiva anterior",
-    "nextSlide": "Diapositiva siguiente"
+    "nextSlide": "Diapositiva siguiente",
+    "playMedia": "Reproducir",
+    "pauseMedia": "Pausar"
   },
   "notes": {
     "panelLabel": "Notas del orador",
@@ -400,6 +404,8 @@
       "pictureRequired": "Selecciona una imagen primero.",
       "chartRequired": "Selecciona un gráfico primero.",
       "chartNotEditable": "Los datos de este gráfico no se pueden editar aquí.",
+      "mediaRequired": "Selecciona primero un video o un audio.",
+      "mediaUnavailable": "Este archivo multimedia no está en el editor, así que no se puede reproducir aquí.",
       "masterView": "Esto no se aplica mientras se edita el patrón.",
       "sectionRequired": "Seleccione primero una diapositiva de una sección.",
       "animationRequired": "Primero selecciona una animación.",

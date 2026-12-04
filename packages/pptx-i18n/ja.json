@@ -190,6 +190,8 @@
     "resetPictureAndSize": "図と大きさのリセット",
     "altText": "代替テキスト",
     "chartData": "Edit chart data",
+    "insertMedia": "Video or audio",
+    "mediaOptions": "Playback",
     "theme": "Theme",
     "themeColor": "Theme color",
     "themeFont": "Theme font",
@@ -285,7 +287,9 @@
     "exit": "プレゼンテーションを終了 (Esc)",
     "slideCounter": "{current} / {total}",
     "previousSlide": "前のスライド",
-    "nextSlide": "次のスライド"
+    "nextSlide": "次のスライド",
+    "playMedia": "Play",
+    "pauseMedia": "Pause"
   },
   "notes": {
     "panelLabel": "ノート",
@@ -400,6 +404,8 @@
       "pictureRequired": "先に図を選択してください。",
       "chartRequired": "Select a chart first.",
       "chartNotEditable": "This chart's data can't be edited here.",
+      "mediaRequired": "Select a video or audio first.",
+      "mediaUnavailable": "This media isn't in the editor, so it can't play here.",
       "masterView": "マスターの編集中は適用されません。",
       "sectionRequired": "先にセクション内のスライドを選択してください。",
       "animationRequired": "Select an animation first.",

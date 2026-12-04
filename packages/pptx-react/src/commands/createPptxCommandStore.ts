@@ -37,6 +37,7 @@ export type PptxCommandAdmissionCode = Extract<
   | 'read-only'
   | 'invalid-arguments'
   | 'last-slide'
+  | 'media-unavailable'
 >;
 
 /** Raised when an admitted command cannot run against its originating input or target. */

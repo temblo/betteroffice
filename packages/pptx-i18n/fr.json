@@ -190,6 +190,8 @@
     "resetPictureAndSize": "Réinitialiser l’image et la taille",
     "altText": "Texte de remplacement",
     "chartData": "Edit chart data",
+    "insertMedia": "Video or audio",
+    "mediaOptions": "Playback",
     "theme": "Theme",
     "themeColor": "Theme color",
     "themeFont": "Theme font",
@@ -285,7 +287,9 @@
     "exit": "Quitter la présentation (Échap)",
     "slideCounter": "{current} / {total}",
     "previousSlide": "Diapositive précédente",
-    "nextSlide": "Diapositive suivante"
+    "nextSlide": "Diapositive suivante",
+    "playMedia": "Play",
+    "pauseMedia": "Pause"
   },
   "notes": {
     "panelLabel": "Notes du présentateur",
@@ -400,6 +404,8 @@
       "pictureRequired": "Sélectionnez d’abord une image.",
       "chartRequired": "Select a chart first.",
       "chartNotEditable": "This chart's data can't be edited here.",
+      "mediaRequired": "Select a video or audio first.",
+      "mediaUnavailable": "This media isn't in the editor, so it can't play here.",
       "masterView": "Cela ne s'applique pas pendant la modification du masque.",
       "sectionRequired": "Sélectionnez d'abord une diapositive dans une section.",
       "animationRequired": "Select an animation first.",

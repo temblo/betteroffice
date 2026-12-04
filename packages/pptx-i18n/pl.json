@@ -190,6 +190,8 @@
     "resetPictureAndSize": "Resetuj obraz i rozmiar",
     "altText": "Tekst alternatywny",
     "chartData": "Edit chart data",
+    "insertMedia": "Video or audio",
+    "mediaOptions": "Playback",
     "theme": "Theme",
     "themeColor": "Theme color",
     "themeFont": "Theme font",
@@ -285,7 +287,9 @@
     "exit": "Zakończ prezentację (Esc)",
     "slideCounter": "{current} / {total}",
     "previousSlide": "Poprzedni slajd",
-    "nextSlide": "Następny slajd"
+    "nextSlide": "Następny slajd",
+    "playMedia": "Play",
+    "pauseMedia": "Pause"
   },
   "notes": {
     "panelLabel": "Notatki prelegenta",
@@ -400,6 +404,8 @@
       "pictureRequired": "Najpierw zaznacz obraz.",
       "chartRequired": "Select a chart first.",
       "chartNotEditable": "This chart's data can't be edited here.",
+      "mediaRequired": "Select a video or audio first.",
+      "mediaUnavailable": "This media isn't in the editor, so it can't play here.",
       "masterView": "To nie ma zastosowania podczas edytowania wzorca.",
       "sectionRequired": "Najpierw zaznacz slajd w sekcji.",
       "animationRequired": "Select an animation first.",

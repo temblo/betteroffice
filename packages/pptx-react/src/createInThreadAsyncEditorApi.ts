@@ -35,7 +35,7 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
   }
   const accessMethods = ['snapshot', 'story', 'searchText', 'listProposals', 'comments', 'previewProposal',
     'layoutSlide', 'layoutProposalSlide', 'layoutProposalDiffSlide', 'layoutProposalDiffSlideById', 'proposalSlideStrip', 'encodeStateVector', 'encodeStateAsUpdate',
-    'exportStructured', 'exportMarkdown', 'findAllText', 'commentFlavor', 'chartData', 'theme', 'builtinThemes', 'themeFromFile'] as const;
+    'exportStructured', 'exportMarkdown', 'findAllText', 'commentFlavor', 'chartData', 'theme', 'builtinThemes', 'themeFromFile', 'shapeMedia', 'mediaFile'] as const;
   const operations = Object.fromEntries([...accessMethods, ...PRESENTATION_COMMAND_MUTATIONS].map((method) => [
     method, (...args: unknown[]) => {
       const invoke = () => Reflect.apply(handle[method], handle, args);
@@ -90,6 +90,13 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
       else handle.applyTheme(theme);
     }),
     setThemeColor: (slot, color) => mutate(() => { handle.setThemeColor(slot, color); }),
+    insertMedia: () => Promise.reject(workerOnly('insertMedia')),
+    setMediaOptions: (slideId, shapeId, options) => mutate(() => { handle.setMediaOptions(slideId, shapeId, options); }),
+    mediaFile: (slideId, shapeId) => read(() => {
+      const media = handle.shapeMedia(slideId, shapeId);
+      if (!media.asset) throw new PptxCommandAdmissionError('media-unavailable');
+      return { media, bytes: handle.mediaFile(media.asset) };
+    }),
     setThemeFont: (slot, typeface) => mutate(() => { handle.setThemeFont(slot, typeface); }),
     commands: api.commands,
     get hydrated() { return true; },

@@ -28,6 +28,7 @@ import { clipboardRefusal, pptxMenuGates } from './menuGates';
 import { pptxCellGates } from './cellGates';
 import { pptxDesignGates } from './designGates';
 import { pptxThemeGates } from './themeGates';
+import { pptxMediaGates } from './mediaGates';
 import { pptxMotionGates } from './motionGates';
 import { pptxReviewGates, type PptxCommentAuthor } from './reviewGates';
 import { peerlessCommentCommand, peerlessReviewEnvironment, subscribePeerlessComments } from '../worker/peerlessComments';
@@ -36,7 +37,7 @@ import { peerlessSelectedShapes } from '../worker/peerlessMotion';
 import { peerlessMotionCommand, peerlessMotionEnvironment, subscribePeerlessMotion } from '../worker/peerlessMotion';
 import { peerlessDesignCommand, peerlessDesignEnvironment } from '../worker/peerlessDesignCommands';
 import { subscribePeerlessSlideSelection } from '../worker/peerlessSlideSelection';
-import { peerlessCellFormat, peerlessPictureCommand, peerlessTableCommand } from '../worker/peerlessCellCommands';
+import { bytesToBase64, peerlessCellFormat, peerlessPictureCommand, peerlessTableCommand } from '../worker/peerlessCellCommands';
 import type { PptxCommandArgs, PptxCommandFailureCode, PptxCommandId, PptxCommandResult } from './types';
 
 interface Origin extends PptxCommandOrigin { run: PeerlessPresentation; slideId: string | null; target: string | null; id: PptxCommandId }
@@ -47,7 +48,7 @@ const supported = new Set<PptxCommandId>(['bold', 'italic', 'underline', 'strike
   'highlight', 'link', 'tool', 'insertImage', 'save', 'undo', 'redo', 'shapeFill', 'shapeStrokeColor', 'shapeStrokeWidth', 'shapeAdjustment', 'zOrder', 'insertSlide',
   'rotate', 'flip', 'align', 'group', 'ungroup', 'shapeGeometry', 'duplicate', 'shapeStrokeDash', 'shapeArrows', 'zoom', 'proposalsPanel', 'proposalSelect', 'proposalDiff', 'proposalAccept', 'proposalReject', 'slideshow', 'exportPng',
   'insertTable', 'tableCellFill', 'tableBorders', 'mergeCells', 'splitCell', 'tableDistribute', 'tableStyleOptions',
-  'cropPicture', 'replaceImage', 'resetPicture', 'altText', 'chartData', 'theme', 'themeColor', 'themeFont', 'slideLayout', 'slideBackground', 'hideSlide', 'addSection',
+  'cropPicture', 'replaceImage', 'resetPicture', 'altText', 'chartData', 'theme', 'themeColor', 'themeFont', 'insertMedia', 'mediaOptions', 'slideLayout', 'slideBackground', 'hideSlide', 'addSection',
   'renameSection', 'removeSection', 'moveSection', 'slideSize', 'editMaster', 'slideTransition', 'addAnimation', 'animation',
   'removeAnimation', 'moveAnimation', 'addComment', 'replyComment', 'editComment', 'resolveComment', 'deleteComment',
   'replaceText', 'replaceAll']);
@@ -128,7 +129,7 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
         hostDisabled: (id) => !supported.has(id),
         gates: (id, args, current) => pptxDesignGates(id, args, current) ?? pptxMotionGates(id, args, current) ??
           pptxReviewGates(id, args, current) ?? pptxMenuGates(id, args, current) ?? pptxCellGates(id, args, current) ??
-          pptxThemeGates(id, args, current),
+          pptxThemeGates(id, args, current) ?? pptxMediaGates(id, args, current),
         translate: t };
     };
     const value: PptxCommandBinding = {
@@ -272,6 +273,25 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
             operation = 'builtin' in themeArgs && themeArgs.builtin !== undefined
               ? invokePeerless(run, { method: 'applyBuiltinTheme', args: [themeArgs.builtin] })
               : invokePeerless(run, { method: 'applyTheme', args: [(themeArgs as { theme: ThemeDefinition }).theme] });
+            break;
+          }
+          case 'insertMedia': {
+            const media = args as PptxCommandArgs['insertMedia'];
+            operation = invokePeerless(run, { method: 'addMedia', args: [env.slide!.id, {
+              contentType: media.contentType.toLowerCase(), mediaBase64: bytesToBase64(media.bytes),
+              ...(media.poster ? { poster: { contentType: media.poster.contentType === 'image/jpg' ? 'image/jpeg'
+                : media.poster.contentType, mediaBase64: bytesToBase64(media.poster.bytes) } } : {}),
+              ...(media.options ? { options: media.options } : {}),
+              ...(media.durationMs !== undefined ? { durationMs: media.durationMs } : {}),
+              ...(media.name !== undefined ? { name: media.name } : {}),
+            }] });
+            break;
+          }
+          case 'mediaOptions': {
+            const selected = run.store.getSnapshot().selection;
+            if (selected?.kind !== 'object') return { ok: false, failure: commandReason('media-required', env) };
+            operation = invokePeerless(run, { method: 'setMediaOptions',
+              args: [selected.slideId, selected.shapeId, args as PptxCommandArgs['mediaOptions']] });
             break;
           }
           case 'themeColor': {

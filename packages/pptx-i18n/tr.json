@@ -190,6 +190,8 @@
     "resetPictureAndSize": "Resmi ve boyutu sıfırla",
     "altText": "Alternatif metin",
     "chartData": "Edit chart data",
+    "insertMedia": "Video or audio",
+    "mediaOptions": "Playback",
     "theme": "Theme",
     "themeColor": "Theme color",
     "themeFont": "Theme font",
@@ -285,7 +287,9 @@
     "exit": "Sunudan çık (Esc)",
     "slideCounter": "{current} / {total}",
     "previousSlide": "Önceki slayt",
-    "nextSlide": "Sonraki slayt"
+    "nextSlide": "Sonraki slayt",
+    "playMedia": "Play",
+    "pauseMedia": "Pause"
   },
   "notes": {
     "panelLabel": "Konuşmacı notları",
@@ -400,6 +404,8 @@
       "pictureRequired": "Önce bir resim seçin.",
       "chartRequired": "Select a chart first.",
       "chartNotEditable": "This chart's data can't be edited here.",
+      "mediaRequired": "Select a video or audio first.",
+      "mediaUnavailable": "This media isn't in the editor, so it can't play here.",
       "masterView": "Bu, asıl slayt düzenlenirken geçerli değildir.",
       "sectionRequired": "Önce bir bölümdeki slaydı seçin.",
       "animationRequired": "Select an animation first.",

@@ -190,6 +190,8 @@
     "resetPictureAndSize": "Reset picture and size",
     "altText": "Alt text",
     "chartData": "Edit chart data",
+    "insertMedia": "Video or audio",
+    "mediaOptions": "Playback",
     "theme": "Theme",
     "themeColor": "Theme color",
     "themeFont": "Theme font",
@@ -285,7 +287,9 @@
     "exit": "Exit presentation (Esc)",
     "slideCounter": "{current} / {total}",
     "previousSlide": "Previous slide",
-    "nextSlide": "Next slide"
+    "nextSlide": "Next slide",
+    "playMedia": "Play",
+    "pauseMedia": "Pause"
   },
   "notes": {
     "panelLabel": "Speaker notes",
@@ -356,6 +360,8 @@
       "pictureRequired": "Select a picture first.",
       "chartRequired": "Select a chart first.",
       "chartNotEditable": "This chart's data can't be edited here.",
+      "mediaRequired": "Select a video or audio first.",
+      "mediaUnavailable": "This media isn't in the editor, so it can't play here.",
       "masterView": "This does not apply while editing the master.",
       "sectionRequired": "Select a slide in a section first.",
       "animationRequired": "Select an animation first.",

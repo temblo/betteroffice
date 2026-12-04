@@ -190,6 +190,8 @@
     "resetPictureAndSize": "Сбросить рисунок и размер",
     "altText": "Замещающий текст",
     "chartData": "Edit chart data",
+    "insertMedia": "Video or audio",
+    "mediaOptions": "Playback",
     "theme": "Theme",
     "themeColor": "Theme color",
     "themeFont": "Theme font",
@@ -285,7 +287,9 @@
     "exit": "Выйти из показа (Esc)",
     "slideCounter": "{current} / {total}",
     "previousSlide": "Предыдущий слайд",
-    "nextSlide": "Следующий слайд"
+    "nextSlide": "Следующий слайд",
+    "playMedia": "Play",
+    "pauseMedia": "Pause"
   },
   "notes": {
     "panelLabel": "Заметки докладчика",
@@ -400,6 +404,8 @@
       "pictureRequired": "Сначала выберите рисунок.",
       "chartRequired": "Select a chart first.",
       "chartNotEditable": "This chart's data can't be edited here.",
+      "mediaRequired": "Select a video or audio first.",
+      "mediaUnavailable": "This media isn't in the editor, so it can't play here.",
       "masterView": "Это не применяется при редактировании образца.",
       "sectionRequired": "Сначала выберите слайд в разделе.",
       "animationRequired": "Select an animation first.",

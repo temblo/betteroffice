@@ -89,6 +89,8 @@ export interface PptxShapeEnvironment {
   altText?: PresentationCommandAltTextState | null;
   /** One selected chart. */
   chart?: PresentationCommandChartState | null;
+  /** One selected media shape. */
+  media?: import('@betteroffice/pptx').MediaSnapshot | null;
 }
 
 export interface PptxProposalEnvironment {
@@ -175,6 +177,8 @@ const REASON_KEYS: Record<PptxCommandFailureCode, TranslationKey> = {
   'merged-cell-required': 'commands.reasons.mergedCellRequired',
   'picture-required': 'commands.reasons.pictureRequired',
   'chart-required': 'commands.reasons.chartRequired',
+  'media-required': 'commands.reasons.mediaRequired',
+  'media-unavailable': 'commands.reasons.mediaUnavailable',
   'chart-not-editable': 'commands.reasons.chartNotEditable',
   'master-view': 'commands.reasons.masterView',
   'section-required': 'commands.reasons.sectionRequired',

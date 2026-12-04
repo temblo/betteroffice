@@ -137,7 +137,7 @@ test('async editor parity types', () => {
   assertType<Equal<Awaited<ReturnType<PptxAsyncEditorApi['exportMarkdown']>>, ReturnType<PresentationHandle['exportMarkdown']>>>();
   assertType<Equal<PptxAsyncEditorApi['exportStructured'], PptxAsyncEditorAccess['exportStructured']>>();
   assertType<Equal<PptxCommandAdmissionCode, 'input-failed' | 'document-replaced' | 'target-changed' | 'gesture-active'
-    | 'editor-unavailable' | 'read-only' | 'invalid-arguments' | 'last-slide'>>();
+    | 'editor-unavailable' | 'read-only' | 'invalid-arguments' | 'last-slide' | 'media-unavailable'>>();
   expect(check).toBeFunction();
 });
 

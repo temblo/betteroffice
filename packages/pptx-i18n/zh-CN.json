@@ -190,6 +190,8 @@
     "resetPictureAndSize": "重置图片和大小",
     "altText": "替换文字",
     "chartData": "Edit chart data",
+    "insertMedia": "Video or audio",
+    "mediaOptions": "Playback",
     "theme": "Theme",
     "themeColor": "Theme color",
     "themeFont": "Theme font",
@@ -285,7 +287,9 @@
     "exit": "退出放映(Esc)",
     "slideCounter": "{current} / {total}",
     "previousSlide": "上一张幻灯片",
-    "nextSlide": "下一张幻灯片"
+    "nextSlide": "下一张幻灯片",
+    "playMedia": "Play",
+    "pauseMedia": "Pause"
   },
   "notes": {
     "panelLabel": "演讲者备注",
@@ -400,6 +404,8 @@
       "pictureRequired": "请先选择一张图片。",
       "chartRequired": "Select a chart first.",
       "chartNotEditable": "This chart's data can't be edited here.",
+      "mediaRequired": "Select a video or audio first.",
+      "mediaUnavailable": "This media isn't in the editor, so it can't play here.",
       "masterView": "编辑母版时此操作不适用。",
       "sectionRequired": "请先选择某个节中的幻灯片。",
       "animationRequired": "Select an animation first.",

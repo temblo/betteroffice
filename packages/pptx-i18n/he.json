@@ -190,6 +190,8 @@
     "resetPictureAndSize": "איפוס תמונה וגודל",
     "altText": "טקסט חלופי",
     "chartData": "Edit chart data",
+    "insertMedia": "Video or audio",
+    "mediaOptions": "Playback",
     "theme": "Theme",
     "themeColor": "Theme color",
     "themeFont": "Theme font",
@@ -285,7 +287,9 @@
     "exit": "צא מההצגה (Esc)",
     "slideCounter": "{current} / {total}",
     "previousSlide": "השקופית הקודמת",
-    "nextSlide": "השקופית הבאה"
+    "nextSlide": "השקופית הבאה",
+    "playMedia": "Play",
+    "pauseMedia": "Pause"
   },
   "notes": {
     "panelLabel": "הערות הדובר",
@@ -400,6 +404,8 @@
       "pictureRequired": "בחרו תחילה תמונה.",
       "chartRequired": "Select a chart first.",
       "chartNotEditable": "This chart's data can't be edited here.",
+      "mediaRequired": "Select a video or audio first.",
+      "mediaUnavailable": "This media isn't in the editor, so it can't play here.",
       "masterView": "פעולה זו אינה חלה בזמן עריכת תבנית הבסיס.",
       "sectionRequired": "בחר תחילה שקופית במקטע.",
       "animationRequired": "Select an animation first.",

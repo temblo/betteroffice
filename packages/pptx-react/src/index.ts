@@ -7,6 +7,9 @@ export type { PptxAsyncEditorApi, PptxAsyncEditorAccess } from './worker/createP
 export type { PptxView, PptxViewPeer, PptxViewSelection, PptxViewSlide, PptxViewSnapshot } from './worker/peerlessHostView';
 export type { PptxSlideshow } from './worker/peerlessSlideshow';
 export type { PptxSlideshowSnapshot } from './slideshow/controller';
+/** @experimental */
+export { slideMediaSpots, type SlideMediaSpot } from './slideshow/media';
+export type { PptxMediaFile } from './worker/createPeerlessEditorApi';
 export type { PptxWorkerEditorApi } from './worker/createWorkerEditorApi';
 export type { PptxWorkerEditorProps } from './worker/PptxWorkerEditor';
 export type {
