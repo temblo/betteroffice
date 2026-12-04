@@ -421,7 +421,8 @@
       "white": "Wit",
       "black": "Zwart"
     },
-    "untitledSection": "Sectie zonder titel"
+    "untitledSection": "Sectie zonder titel",
+    "defaultSection": "Standaardsectie"
   },
   "plugins": {
     "toolbarGroup": "Plug-ins",

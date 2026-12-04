@@ -12,7 +12,7 @@ import type { PeerlessPresentation } from './usePeerlessPresentation';
 export function peerlessDesignEnvironment(run: PeerlessPresentation): PptxDesignEnvironment {
   const state = run.client.state;
   const masterView = state.masterView ?? false;
-  const all = masterView ? [] : (state.slides ?? []).map((slide) => ({ id: slide.id, layoutPartPath: slide.layoutPartPath,
+  const all = (state.slides ?? []).map((slide) => ({ id: slide.id, layoutPartPath: slide.layoutPartPath,
     hidden: slide.hidden ?? false, sectionId: slide.sectionId ?? null, background: slide.background ?? null }));
   const selected = peerlessSlideSelection(run).map((id) => all.find((slide) => slide.id === id)).filter(Boolean);
   const active = run.store.getSnapshot().confirmed?.frame.slideId;
@@ -67,7 +67,7 @@ export function peerlessDesignCommand<K extends DesignCommand>(run: PeerlessPres
       const value = args as PptxCommandArgs['addSection'];
       const slideId = value.slideId ?? design.slides[0]?.id;
       return slideId ? invokePeerless(run, { method: 'addSection',
-        args: [slideId, value.name ?? t('commands.untitledSection')] }) : null;
+        args: [slideId, value.name ?? t('commands.untitledSection'), t('commands.defaultSection')] }) : null;
     }
     case 'renameSection': {
       const value = args as PptxCommandArgs['renameSection'];

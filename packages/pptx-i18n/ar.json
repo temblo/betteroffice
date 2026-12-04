@@ -421,7 +421,8 @@
       "white": "أبيض",
       "black": "أسود"
     },
-    "untitledSection": "قسم بلا عنوان"
+    "untitledSection": "قسم بلا عنوان",
+    "defaultSection": "المقطع الافتراضي"
   },
   "plugins": {
     "toolbarGroup": "المكونات الإضافية",

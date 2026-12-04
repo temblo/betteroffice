@@ -421,7 +421,8 @@
       "white": "Branco",
       "black": "Preto"
     },
-    "untitledSection": "Seção sem título"
+    "untitledSection": "Seção sem título",
+    "defaultSection": "Seção Padrão"
   },
   "plugins": {
     "toolbarGroup": "Plugins",

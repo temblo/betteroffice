@@ -421,7 +421,8 @@
       "white": "白色",
       "black": "黑色"
     },
-    "untitledSection": "无标题节"
+    "untitledSection": "无标题节",
+    "defaultSection": "默认节"
   },
   "plugins": {
     "toolbarGroup": "插件",

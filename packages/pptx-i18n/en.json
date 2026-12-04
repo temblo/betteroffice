@@ -377,7 +377,8 @@
       "white": "White",
       "black": "Black"
     },
-    "untitledSection": "Untitled Section"
+    "untitledSection": "Untitled Section",
+    "defaultSection": "Default Section"
   },
   "plugins": {
     "toolbarGroup": "Plugins",

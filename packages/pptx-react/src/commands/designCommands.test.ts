@@ -67,6 +67,11 @@ describe('slide design commands', () => {
     expect(state('hideSlide', undefined, { slides: design().all.slice(0, 2) }).active).toBe('mixed');
     expect(state('hideSlide', { hidden: true, slideIds: ['a', 'b', 'c'] }).disabledReason?.code).toBe('last-slide');
     expect(state('hideSlide', { hidden: false, slideIds: ['a', 'b', 'c'] }).enabled).toBe(true);
+    expect(state('hideSlide', null, { slides: [design().all[0]!, design().all[2]!] }).disabledReason?.code,
+      'a toggle that would hide the last shown slides').toBe('last-slide');
+    expect(state('hideSlide', { hidden: true, slideIds: ['a', 'c'] }).disabledReason?.code).toBe('last-slide');
+    expect(state('hideSlide', null).enabled).toBe(true);
+    expect(state('hideSlide', null, { slides: [design().all[1]!] }).enabled, 'showing a hidden slide').toBe(true);
   });
 
   test('section commands read the first selected slide and need one in a section', () => {
@@ -90,12 +95,16 @@ describe('slide design commands', () => {
     expect(state('slideSize', { size: { widthPt: 10, heightPt: 540 } }).disabledReason?.code).toBe('invalid-arguments');
   });
 
-  test('the master view turns off the slide commands and reports itself', () => {
+  test('the master view turns off the slide commands but the background and reports itself', () => {
     const masters = { masterView: true };
     for (const id of ['slideLayout', 'hideSlide', 'insertSlide', 'deleteSlide', 'duplicateSlide', 'slideshow'] as const) {
       expect(state(id, undefined, masters).disabledReason?.code).toBe('master-view');
     }
     expect(state('editMaster', undefined, masters)).toMatchObject({ enabled: true, value: true, active: true });
+    const layout = slide('layout:1', { sectionId: null });
+    expect(state('slideBackground', { background: { kind: 'color', color: '#00ff00' } },
+      { masterView: true, slides: [layout], all: [layout] }).enabled, 'a layout background is set in the master view')
+      .toBe(true);
     expect(state('editMaster')).toMatchObject({ enabled: true, value: false, active: false });
   });
 

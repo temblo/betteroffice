@@ -52,8 +52,10 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
   }) as PptxAsyncEditorAccess;
   const navigate = (slide: number) => read(() => api.goToSlide(slide));
   const slideGroup = <T,>(action: 'move' | 'duplicate' | 'delete', slideIds: readonly string[], operation: () => T,
-    toIndex?: number) => mutate(() => {
-    const code = slideGroupRefusal(handle.snapshot().slides.map((slide) => slide.id), slideIds, action, toIndex);
+    toIndex?: number, sectionId?: string) => mutate(() => {
+    const snapshot = handle.snapshot();
+    const code = slideGroupRefusal(snapshot.slides.map((slide) => slide.id), slideIds, action, toIndex,
+      { id: sectionId, sections: snapshot.sections ?? [] });
     if (code) throw new PptxCommandAdmissionError(code);
     return operation();
   });
@@ -65,7 +67,9 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
     paintLayout: () => Promise.reject(workerOnly('paintLayout')),
     selectSlides: () => { throw workerOnly('selectSlides'); },
     selectShapes: () => Promise.reject(workerOnly('selectShapes')),
-    moveSlides: (slideIds, toIndex) => slideGroup('move', slideIds, () => { handle.moveSlides(slideIds, toIndex); }, toIndex),
+    moveSlides: (slideIds, toIndex, sectionId) => slideGroup('move', slideIds, () => {
+      handle.moveSlides(slideIds, toIndex, sectionId);
+    }, toIndex, sectionId),
     duplicateSlides: (slideIds) => slideGroup('duplicate', slideIds,
       () => handle.duplicateSlides(slideIds).map((receipt) => receipt.slideId)),
     deleteSlides: (slideIds) => slideGroup('delete', slideIds, () => { handle.deleteSlides(slideIds); }),

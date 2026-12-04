@@ -421,7 +421,8 @@
       "white": "सफेद",
       "black": "काला"
     },
-    "untitledSection": "बिना शीर्षक का अनुभाग"
+    "untitledSection": "बिना शीर्षक का अनुभाग",
+    "defaultSection": "डिफ़ॉल्ट अनुभाग"
   },
   "plugins": {
     "toolbarGroup": "प्लगइन",

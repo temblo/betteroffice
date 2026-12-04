@@ -75,9 +75,13 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
   /**
    * Moves the slides as one block, in deck order, so the first lands at `toIndex` of the resulting
    * deck. One change and one undo step. Slides that no longer exist reject with `target-changed`.
+   * With `sectionId` they land in that section, `toIndex` lying within it once they have left
+   * their places, its start included, so a drop can open a later section or fill an empty one; a
+   * section that no longer exists rejects with `target-changed`, an index outside it with
+   * `invalid-arguments`. Without it the slides join the section of the slide before them.
    * @experimental
    */
-  moveSlides(slideIds: readonly string[], toIndex: number): Promise<void>;
+  moveSlides(slideIds: readonly string[], toIndex: number, sectionId?: string): Promise<void>;
   /**
    * Copies the slides, in deck order, right after the last of them, and shows the first copy.
    * One change and one undo step. Resolves the copies' ids.
@@ -200,9 +204,10 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
     await installed();
   };
   const slideGroup = async <T>(action: 'move' | 'duplicate' | 'delete', slideIds: readonly string[],
-    operation: () => Promise<T>, toIndex?: number): Promise<T> => {
+    operation: () => Promise<T>, toIndex?: number, sectionId?: string): Promise<T> => {
     run.require();
-    const refusal = () => slideGroupRefusal(run.client.state.slides.map((slide) => slide.id), slideIds, action, toIndex);
+    const refusal = () => slideGroupRefusal(run.client.state.slides.map((slide) => slide.id), slideIds, action, toIndex,
+      { id: sectionId, sections: run.client.state.sections ?? [] });
     const code = refusal();
     if (code) throw new PptxCommandAdmissionError(code);
     try { return await operation(); }
@@ -219,9 +224,9 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
       : Promise.reject(new PptxWorkerUnsupportedError('paintLayout')),
     selectSlides: (slideIds) => host ? host.selectSlides(slideIds) : unsupported('selectSlides'),
     selectShapes,
-    moveSlides: (slideIds, toIndex) => slideGroup('move', slideIds, async () => {
-      await mutations.moveSlides(slideIds, toIndex);
-    }, toIndex),
+    moveSlides: (slideIds, toIndex, sectionId) => slideGroup('move', slideIds, async () => {
+      await (sectionId === undefined ? mutations.moveSlides(slideIds, toIndex) : mutations.moveSlides(slideIds, toIndex, sectionId));
+    }, toIndex, sectionId),
     duplicateSlides: (slideIds) => slideGroup('duplicate', slideIds, async () =>
       (await mutations.duplicateSlides(slideIds)).map((receipt) => receipt.slideId)),
     deleteSlides: (slideIds) => slideGroup('delete', slideIds, async () => { await mutations.deleteSlides(slideIds); }),

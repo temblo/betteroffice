@@ -421,7 +421,8 @@
       "white": "Білий",
       "black": "Чорний"
     },
-    "untitledSection": "Розділ без назви"
+    "untitledSection": "Розділ без назви",
+    "defaultSection": "Розділ за замовчуванням"
   },
   "plugins": {
     "toolbarGroup": "Плагіни",

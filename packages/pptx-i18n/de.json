@@ -421,7 +421,8 @@
       "white": "Weiß",
       "black": "Schwarz"
     },
-    "untitledSection": "Abschnitt ohne Titel"
+    "untitledSection": "Abschnitt ohne Titel",
+    "defaultSection": "Standardabschnitt"
   },
   "plugins": {
     "toolbarGroup": "Plugins",

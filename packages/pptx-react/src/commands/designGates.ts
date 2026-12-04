@@ -149,13 +149,14 @@ function sectionOf(design: PptxDesignEnvironment, sectionId: string | undefined)
 
 /**
  * @internal Gates, values and options of the slide design commands, and `master-view` for the
- * slide commands while the masters are shown; other ids are left to the built-in gate.
+ * slide commands while the masters are shown, the background aside, which there sets the shown
+ * master's or layout's; other ids are left to the built-in gate.
  */
 export function pptxDesignGates(id: PptxCommandId, args: unknown,
   env: PptxCommandEnvironment): PptxCommandEvaluation | undefined {
   const design = env.design;
   if (!SLIDE_COMMANDS.has(id) || !design) return undefined;
-  if (design.masterView && id !== 'editMaster') return { gate: documentGate(env) ?? 'master-view' };
+  if (design.masterView && id !== 'editMaster' && id !== 'slideBackground') return { gate: documentGate(env) ?? 'master-view' };
   if (!DESIGN_COMMANDS.has(id)) return undefined;
   if (!validArgs(id, args)) return { gate: documentGate(env) ?? 'invalid-arguments' };
   const write = writeGate(env) ?? reviewGate(env);
@@ -194,9 +195,11 @@ export function pptxDesignGates(id: PptxCommandId, args: unknown,
       const targets = designTargets(design, hideArgs?.slideIds);
       const hidden = targets?.map((slide) => slide.hidden) ?? [];
       const value = same(hidden);
+      const hiding = hideArgs?.hidden ?? !hidden.every(Boolean);
+      const targeted = new Set(targets?.map((slide) => slide.id));
+      const hidesEvery = hiding && design.all.every((slide) => slide.hidden || targeted.has(slide.id));
       return result<'hideSlide'>({ gate: write ?? (targets?.length ? null : 'slide-required') ??
-        (hideArgs?.hidden === false || !hideArgs ? null : targets!.length >= design.all.length ? 'last-slide' : null),
-      value, active: value === null ? hidden.length ? 'mixed' : false : value });
+        (hidesEvery ? 'last-slide' : null), value, active: value === null ? hidden.length ? 'mixed' : false : value });
     }
     case 'addSection': {
       const sectionArgs = args as PptxCommandArgs['addSection'] | undefined;

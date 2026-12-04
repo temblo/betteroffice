@@ -421,7 +421,8 @@
       "white": "Putih",
       "black": "Hitam"
     },
-    "untitledSection": "Bagian Tanpa Judul"
+    "untitledSection": "Bagian Tanpa Judul",
+    "defaultSection": "Bagian Default"
   },
   "plugins": {
     "toolbarGroup": "Plugin",

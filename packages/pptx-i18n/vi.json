@@ -421,7 +421,8 @@
       "white": "Trắng",
       "black": "Đen"
     },
-    "untitledSection": "Phần không có tiêu đề"
+    "untitledSection": "Phần không có tiêu đề",
+    "defaultSection": "Phần mặc định"
   },
   "plugins": {
     "toolbarGroup": "Plugin",

@@ -421,7 +421,8 @@
       "white": "Белый",
       "black": "Чёрный"
     },
-    "untitledSection": "Раздел без названия"
+    "untitledSection": "Раздел без названия",
+    "defaultSection": "Раздел по умолчанию"
   },
   "plugins": {
     "toolbarGroup": "Плагины",

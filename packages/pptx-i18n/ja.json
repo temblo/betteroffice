@@ -421,7 +421,8 @@
       "white": "白",
       "black": "黒"
     },
-    "untitledSection": "タイトルなしのセクション"
+    "untitledSection": "タイトルなしのセクション",
+    "defaultSection": "既定のセクション"
   },
   "plugins": {
     "toolbarGroup": "プラグイン",

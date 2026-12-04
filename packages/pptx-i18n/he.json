@@ -421,7 +421,8 @@
       "white": "לבן",
       "black": "שחור"
     },
-    "untitledSection": "מקטע ללא כותרת"
+    "untitledSection": "מקטע ללא כותרת",
+    "defaultSection": "מקטע ברירת מחדל"
   },
   "plugins": {
     "toolbarGroup": "תוספים",

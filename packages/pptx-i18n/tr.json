@@ -421,7 +421,8 @@
       "white": "Beyaz",
       "black": "Siyah"
     },
-    "untitledSection": "Başlıksız Bölüm"
+    "untitledSection": "Başlıksız Bölüm",
+    "defaultSection": "Varsayılan Bölüm"
   },
   "plugins": {
     "toolbarGroup": "Eklentiler",

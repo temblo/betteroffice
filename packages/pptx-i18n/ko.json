@@ -421,7 +421,8 @@
       "white": "흰색",
       "black": "검은색"
     },
-    "untitledSection": "제목 없는 구역"
+    "untitledSection": "제목 없는 구역",
+    "defaultSection": "기본 구역"
   },
   "plugins": {
     "toolbarGroup": "추가 기능",

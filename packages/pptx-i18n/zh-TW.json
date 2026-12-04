@@ -421,7 +421,8 @@
       "white": "白色",
       "black": "黑色"
     },
-    "untitledSection": "無標題章節"
+    "untitledSection": "無標題章節",
+    "defaultSection": "預設章節"
   },
   "plugins": {
     "toolbarGroup": "外掛程式",
