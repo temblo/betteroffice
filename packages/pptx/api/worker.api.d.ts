@@ -2218,6 +2218,8 @@ export interface PresentationSlideSummary {
     transition?: SlideTransition;
     /** How many effects it plays; absent without any. */
     animations?: number;
+    /** Changes whenever its effects or the shapes inside its animated groups change; absent without effects. */
+    animationsStamp?: string;
 }
 export interface PresentationSlideLayoutSummary {
     partPath: string;

@@ -49,6 +49,11 @@ const MAX_ADVANCE_MS = 86_400_000;
 const MAX_EFFECT_MS = 600_000;
 const MAX_DELAY_MS = 3_600_000;
 
+/** `table`'s own entry at `key`, never one its prototype holds. */
+function entry<T>(table: Readonly<Record<string, T>>, key: unknown): T | undefined {
+  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+}
+
 function record(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value) &&
     Object.keys(value).every((key) => keys.includes(key)));
@@ -64,9 +69,9 @@ const TRIGGERS = ['onClick', 'withPrevious', 'afterPrevious'];
 export function validTransitionPatch(value: unknown, current: string): value is SlideTransitionPatch {
   if (!record(value, ['kind', 'direction', 'throughBlack', 'durationMs', 'advanceOnClick', 'advanceAfterMs'])) return false;
   if (Object.keys(value).length === 0) return false;
-  if (value.kind !== undefined && !(typeof value.kind === 'string' && value.kind in TRANSITION_DIRECTIONS)) return false;
+  if (value.kind !== undefined && !entry(TRANSITION_DIRECTIONS, value.kind)) return false;
   const kind = (value.kind as string | undefined) ?? current;
-  const directions = TRANSITION_DIRECTIONS[kind];
+  const directions = entry(TRANSITION_DIRECTIONS, kind);
   if (value.direction !== undefined && !(typeof value.direction === 'string' && directions?.includes(value.direction))) return false;
   if (value.throughBlack !== undefined && (typeof value.throughBlack !== 'boolean' ||
     value.throughBlack && !TRANSITION_BLACK.includes(kind))) return false;
@@ -83,8 +88,10 @@ function holdsText(shape: ShapeSnapshot): boolean {
 function checkedEffect(className: unknown, effect: unknown, direction: unknown, amount: unknown): boolean {
   if (className !== 'entrance' && className !== 'exit' && className !== 'emphasis') return false;
   if (typeof effect !== 'string' || !ANIMATION_EFFECTS[className].includes(effect)) return false;
-  if (direction !== undefined && !(typeof direction === 'string' && (ANIMATION_DIRECTIONS[effect] ?? []).includes(direction))) return false;
-  const range = ANIMATION_AMOUNTS[effect];
+  if (direction !== undefined && !(typeof direction === 'string' && (entry(ANIMATION_DIRECTIONS, effect) ?? []).includes(direction))) {
+    return false;
+  }
+  const range = entry(ANIMATION_AMOUNTS, effect);
   if (amount === undefined) return true;
   return Boolean(range) && typeof amount === 'number' && Number.isFinite(amount) && amount >= range![0] && amount <= range![1];
 }
@@ -128,7 +135,7 @@ export function validAnimationPatch(value: unknown, effect: AnimationSnapshot, s
   const kept = effect.effect && ANIMATION_EFFECTS[className].includes(effect.effect) ? effect.effect : undefined;
   const name = value.effect ?? kept ?? (value.class !== undefined ? ANIMATION_EFFECTS[className][0] : undefined);
   if (name === undefined) return false;
-  const direction = value.direction ?? ((effect.direction && (ANIMATION_DIRECTIONS[name as string] ?? []).includes(effect.direction))
+  const direction = value.direction ?? ((effect.direction && (entry(ANIMATION_DIRECTIONS, name) ?? []).includes(effect.direction))
     ? effect.direction : undefined);
   const amount = value.amount ?? (effect.effect === name ? effect.amount : undefined);
   if (!checkedEffect(className, name, direction, amount)) return false;
