@@ -71,6 +71,7 @@ export declare class PptxDocument {
   addCommentJson(args: string): string
   replyToCommentJson(args: string): string
   setCommentPositionJson(args: string): string
+  setCommentTextJson(args: string): string
   setCommentStatusJson(args: string): string
   removeCommentJson(args: string): string
   setCommentFlavorJson(args: string): string

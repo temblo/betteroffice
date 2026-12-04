@@ -298,6 +298,9 @@ fn patch_list(
         if let Some(status) = &comment.status {
             source.attribute(element, child_span, "status", status);
         }
+        if comment.replace_text {
+            patch_text(source, element, child_span, flavor, &comment.text);
+        }
         if flavor == CommentFlavor::Modern && slide_id.is_some() {
             if let Some((replies, replies_span)) = element
                 .child_elements()
@@ -342,6 +345,38 @@ fn patch_list(
         )));
     }
     source.append(root, span, added);
+}
+
+fn patch_text(
+    source: &mut Source<'_>,
+    element: &XmlElement,
+    span: &Span,
+    flavor: CommentFlavor,
+    text: &str,
+) {
+    let name = match flavor {
+        CommentFlavor::Legacy => "text",
+        CommentFlavor::Modern => "txBody",
+    };
+    let Some((body, body_span)) = element
+        .child_elements()
+        .zip(&span.children)
+        .find(|(child, _)| child.local_name() == name)
+    else {
+        return;
+    };
+    let bytes = match flavor {
+        CommentFlavor::Legacy => {
+            let replacement = XmlElement::new(body.name.clone()).with_text(text.to_owned());
+            serialize_xml_fragment(&replacement)
+        }
+        CommentFlavor::Modern => serialize_xml_fragment(
+            &text_body(text)
+                .with_attribute("xmlns:p188", NS_P188)
+                .with_attribute("xmlns:a", NS_A),
+        ),
+    };
+    source.replace(body_span.range.clone(), bytes);
 }
 
 fn patch_parent(source: &mut Source<'_>, element: &XmlElement, span: &Span, parent: &CommentWrite) {

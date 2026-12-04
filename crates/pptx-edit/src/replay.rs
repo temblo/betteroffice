@@ -143,6 +143,7 @@ enum Op {
     AddComment(String, CommentDraft),
     ReplyToComment(String, ReplyDraft),
     SetCommentStatus(String, bool),
+    SetCommentText(String, String),
     SetCommentPosition(String, Position),
     RemoveComment(String),
     SetCommentFlavor(CommentFlavor),
@@ -164,9 +165,11 @@ struct CommentDraft {
     text: String,
     created: String,
     #[serde(default)]
-    x_emu: i64,
+    x_emu: Option<i64>,
     #[serde(default)]
-    y_emu: i64,
+    y_emu: Option<i64>,
+    #[serde(default)]
+    shape_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -718,6 +721,10 @@ impl WireOp {
                 let (id, resolved) = tuple(a, 2, 2)?;
                 Op::SetCommentStatus(id, resolved)
             }
+            "setCommentText" => {
+                let (id, text) = tuple(a, 2, 2)?;
+                Op::SetCommentText(id, text)
+            }
             "setCommentPosition" => {
                 let (id, pos) = tuple(a, 2, 2)?;
                 Op::SetCommentPosition(id, pos)
@@ -932,16 +939,20 @@ impl Op {
             Self::SendShapeBackward(slide, shape) => {
                 value(session.send_backward(&ctx, slide, shape)?)
             }
-            Self::AddComment(slide, d) => value(session.add_comment(
+            Self::AddComment(slide, d) => value(session.add_comment_draft(
                 &ctx,
                 slide,
-                &d.author,
-                &d.initials,
-                &d.text,
-                &d.created,
-                d.x_emu,
-                d.y_emu,
+                &crate::CommentDraft {
+                    author: d.author.clone(),
+                    initials: d.initials.clone(),
+                    text: d.text.clone(),
+                    created: d.created.clone(),
+                    x_emu: d.x_emu,
+                    y_emu: d.y_emu,
+                    shape_id: d.shape_id.clone(),
+                },
             )?),
+            Self::SetCommentText(id, text) => value(session.set_comment_text(&ctx, id, text)?),
             Self::ReplyToComment(id, d) => value(session.reply_to_comment(
                 &ctx,
                 id,
@@ -1771,6 +1782,31 @@ mod tests {
         );
         assert!(worker.comments().unwrap().is_empty());
         history_paths(&worker, &peer, "comment removal with replies");
+    }
+
+    #[test]
+    fn shape_comments_and_text_edits_replay_alike() {
+        let (worker, peer) = pair();
+        let snapshot = worker.snapshot().unwrap();
+        let slide = snapshot.slides[0].id.clone();
+        let shape = snapshot.slides[0].shapes[0].id.clone();
+        let created = "2026-12-04T10:00:00.000Z";
+        let comment = apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"addComment","args":[slide,{"author":"Ana","text":"On a shape","created":created,"shapeId":shape}]}),
+        );
+        let id = comment["outcome"]["result"]["commentId"].as_str().unwrap();
+        apply_pair(
+            &worker,
+            &peer,
+            &json!({"method":"setCommentText","args":[id,"Edited"]}),
+        );
+        let comments = worker.comments().unwrap();
+        assert_eq!(comments[0].text, "Edited");
+        assert_eq!(comments[0].shape_id.as_deref(), Some(shape.as_str()));
+        assert_observable(&worker, &peer, "shape comment and text edit");
+        history_paths(&worker, &peer, "shape comment and text edit");
     }
 
     #[test]

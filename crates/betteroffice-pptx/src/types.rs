@@ -14,7 +14,8 @@ pub use pptx_edit::{
 };
 pub use pptx_edit::{
     AnimationClass, AnimationDraft, AnimationPatch, AnimationReceipt, AnimationSnapshot,
-    AnimationTarget, AnimationTrigger, SlideMotion, SlideTransition, TransitionPatch,
+    AnimationTarget, AnimationTrigger, CommentDraft, CommentTarget, SlideMotion, SlideTransition,
+    TransitionPatch,
 };
 pub use pptx_edit::{
     ArrangeMode, ArrangeRelative, LineDraft, LinePoint, MAX_ARRANGED_SHAPES, ShapeGeometry,

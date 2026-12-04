@@ -105,6 +105,9 @@ pub struct ReadResponse {
     pub slides: Vec<SlideSnapshot>,
     /// Every story of the read slides, in document order.
     pub stories: Vec<StoryText>,
+    /// The comments and replies on the read slides, oldest first.
+    #[serde(default)]
+    pub comments: Vec<crate::CommentSnapshot>,
 }
 
 #[cfg(any(feature = "engine", test))]
@@ -713,6 +716,10 @@ impl<'a> Deck<'a> {
         (self.snapshot.width_emu, self.snapshot.height_emu)
     }
 
+    pub fn comments(&self) -> &'a [crate::CommentSnapshot] {
+        &self.snapshot.comments
+    }
+
     pub fn sections(&self) -> &[crate::SectionSnapshot] {
         &self.snapshot.sections
     }
@@ -1016,7 +1023,12 @@ impl DeckSession {
             snapshot
         } else {
             match &request.slide_ids {
-                Some(ids) => crate::deck::snapshot_selected_slides(&self.doc, &self.package, ids)?,
+                Some(ids) => {
+                    let mut snapshot =
+                        crate::deck::snapshot_selected_slides(&self.doc, &self.package, ids)?;
+                    snapshot.comments = self.comments()?;
+                    snapshot
+                }
                 None => self.snapshot()?,
             }
         };
@@ -1195,6 +1207,12 @@ impl DeckSession {
         Ok(match read() {
             Ok((slides, stories)) => Ok(ReadResponse {
                 version,
+                comments: snapshot
+                    .comments
+                    .iter()
+                    .filter(|comment| slides.iter().any(|slide| slide.id == comment.slide_id))
+                    .cloned()
+                    .collect(),
                 slides,
                 stories,
             }),

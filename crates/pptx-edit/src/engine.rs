@@ -263,15 +263,15 @@ struct SetTextLinkArgs {
 #[serde(rename_all = "camelCase")]
 struct AddCommentArgs {
     slide_id: String,
-    author: String,
-    #[serde(default)]
-    initials: String,
+    #[serde(flatten)]
+    draft: crate::CommentDraft,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CommentTextArgs {
+    comment_id: String,
     text: String,
-    created: String,
-    #[serde(default)]
-    x_emu: i64,
-    #[serde(default)]
-    y_emu: i64,
 }
 
 #[derive(Deserialize)]
@@ -1211,16 +1211,16 @@ impl Document {
         let args: AddCommentArgs = parse_args(args)?;
         json(
             self.session
-                .add_comment(
-                    &local_context(),
-                    &args.slide_id,
-                    &args.author,
-                    &args.initials,
-                    &args.text,
-                    &args.created,
-                    args.x_emu,
-                    args.y_emu,
-                )
+                .add_comment_draft(&local_context(), &args.slide_id, &args.draft)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_comment_text_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: CommentTextArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_comment_text(&local_context(), &args.comment_id, &args.text)
                 .map_err(message_error)?,
         )
     }

@@ -303,6 +303,8 @@ pub struct CommentWrite {
     pub replies: Vec<CommentWrite>,
     /// Source slide part and comment ID for a copy.
     pub source: Option<(String, String)>,
+    /// An existing comment whose text changed, written again as plain text.
+    pub replace_text: bool,
 }
 
 impl CommentsWrite {
@@ -638,6 +640,7 @@ mod tests {
             status: None,
             replies: Vec::new(),
             source: None,
+            replace_text: false,
         };
         let xml = String::from_utf8(comments_xml(&write, &[comment], 256)).unwrap();
         assert!(xml.contains("&lt;script&gt; &amp; \"quotes\""));

@@ -369,6 +369,11 @@ impl PptxDocument {
         self.inner.add_comment_json(args).map_err(to_js)
     }
 
+    #[wasm_bindgen(js_name = setCommentTextJson)]
+    pub fn set_comment_text_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_comment_text_json(args).map_err(to_js)
+    }
+
     #[wasm_bindgen(js_name = replyToCommentJson)]
     pub fn reply_to_comment_json(&self, args: &str) -> Result<String, JsValue> {
         self.inner.reply_to_comment_json(args).map_err(to_js)

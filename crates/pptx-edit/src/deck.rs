@@ -44,9 +44,10 @@ use crate::{
 /// 3.2 adds slide transitions and animation effects; a 3.1 engine would drop edits to them. 3.3
 /// imports a migrated deck's effects outside the slide's effect order and plays them first, and
 /// starts that order from a client derived from the slide; a 3.2 engine would order them by id.
-const SCHEMA_VERSION: f64 = 3.3;
+/// 3.4 anchors comments to shapes; a 3.3 engine would show them at their point only.
+const SCHEMA_VERSION: f64 = 3.4;
 /// Versions [`migrate_doc`] can carry forward. Anything else is unreadable.
-const MIGRATABLE_SCHEMA_VERSIONS: [f64; 15] = [
+const MIGRATABLE_SCHEMA_VERSIONS: [f64; 16] = [
     1.0,
     2.0,
     2.1,
@@ -61,6 +62,7 @@ const MIGRATABLE_SCHEMA_VERSIONS: [f64; 15] = [
     3.0,
     3.1,
     3.2,
+    3.3,
     SCHEMA_VERSION,
 ];
 const MAX_GEOMETRY: i64 = 1_000_000_000_000_000;
@@ -93,6 +95,9 @@ pub(crate) struct SlideMetadata {
     /// Changes whenever the slide's effects or the shapes inside its animated groups change.
     #[serde(skip_serializing_if = "Option::is_none")]
     animations_stamp: Option<String>,
+    /// How many comment threads the slide has, resolved ones included.
+    #[serde(skip_serializing_if = "is_zero")]
+    comments: usize,
 }
 
 #[cfg(any(feature = "engine", test))]
@@ -133,6 +138,9 @@ pub(crate) struct DeckMetadata {
     /// `slides` lists the masters and layouts.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     master_view: bool,
+    /// Changes whenever a comment or reply is added, edited, moved, resolved or removed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comments_stamp: Option<String>,
 }
 
 pub(crate) fn seed_doc(doc: &Doc, package: &PptxPackage, fingerprint: &str) -> EditResult<()> {
@@ -418,6 +426,7 @@ impl DeckSession {
                     .map(|slide| (slide.as_str(), section.id.as_str()))
             })
             .collect();
+        let comments = crate::comments::snapshot_comments(&txn)?;
         let mut summaries = Vec::new();
         if self.master_view() {
             for master in &masters {
@@ -438,6 +447,7 @@ impl DeckSession {
                     transition: None,
                     animations: 0,
                     animations_stamp: None,
+                    comments: 0,
                 });
             }
         }
@@ -461,6 +471,10 @@ impl DeckSession {
                 transition: crate::motion::slide_transition(&slide, &txn, &self.package),
                 animations: animations.len(),
                 animations_stamp: crate::motion::animations_stamp(&animations, &tree),
+                comments: comments
+                    .iter()
+                    .filter(|comment| comment.slide_id == slide_id && comment.parent_id.is_none())
+                    .count(),
                 id: slide_id,
             });
         }
@@ -486,6 +500,7 @@ impl DeckSession {
             sections,
             masters,
             master_view: self.master_view(),
+            comments_stamp: crate::comments::comments_stamp(&comments),
         })
     }
 
@@ -5374,6 +5389,14 @@ mod tests {
                 {
                     entry["sectionId"] = section.id.clone().into();
                 }
+                let threads = snapshot
+                    .comments
+                    .iter()
+                    .filter(|comment| comment.slide_id == slide.id && comment.parent_id.is_none())
+                    .count();
+                if threads > 0 {
+                    entry["comments"] = threads.into();
+                }
                 entry
             })
             .collect();
@@ -5398,6 +5421,9 @@ mod tests {
         });
         if let Some(kind) = session.slide_size().unwrap().size_type {
             expected["sizeType"] = kind.into();
+        }
+        if let Some(stamp) = crate::comments::comments_stamp(&snapshot.comments) {
+            expected["commentsStamp"] = stamp.into();
         }
         assert_eq!(
             serde_json::to_value(session.session_metadata().unwrap()).unwrap(),

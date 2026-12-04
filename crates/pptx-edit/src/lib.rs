@@ -52,7 +52,7 @@ mod undo;
 
 pub use arrange::MAX_ARRANGED_SHAPES;
 pub use batch::{
-    AnimationTarget, BackgroundGuard, DocumentVersion, EditApplication, EditFailure,
+    AnimationTarget, BackgroundGuard, CommentTarget, DocumentVersion, EditApplication, EditFailure,
     EditFailureCode, EditHistory, EditOutcome, EditPreview, EditReceipt, EditRefusal, EditRequest,
     EditSource, EditStep, EditTarget, EditValidation, FillGuard, MAX_REQUEST_BYTES, OutlineGuard,
     RectGuard, SectionTarget, SlideTarget, TargetEdge, TextGuard, ValidationOutcome, outcome_json,

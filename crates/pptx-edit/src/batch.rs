@@ -27,7 +27,7 @@ use crate::target::{
     Deck, ParagraphView, Selection, ShapeTarget, StoryTarget, TextRange, TextTarget, keeps_fields,
 };
 use crate::{
-    AltTextDraft, AnimationClass, AnimationDraft, AnimationPatch, AnimationTrigger,
+    AltTextDraft, AnimationClass, AnimationDraft, AnimationPatch, AnimationTrigger, CommentDraft,
     PictureCropFractions, PictureMedia, TableAxis, TableBorderDraft, TableCellRange,
     TableColumnWidth, TableDraft, TableEdit, TableInsertPosition, TableStyleOptions,
     TransitionPatch,
@@ -627,6 +627,40 @@ pub enum EditStep {
         target: AnimationTarget,
         index: u32,
     },
+    /// Adds a comment at a point of the slide, in EMU, or on a shape of it, whose top right it
+    /// takes without a point; the receipt names it in `commentIds`. `created` defaults to now.
+    AddComment {
+        target: SlideTarget,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shape_id: Option<String>,
+        author: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        initials: Option<String>,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x_emu: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y_emu: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        created: Option<String>,
+    },
+    /// Replies to a comment that is not a reply; the receipt names the reply in `commentIds`.
+    ReplyToComment {
+        target: CommentTarget,
+        author: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        initials: Option<String>,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        created: Option<String>,
+    },
+}
+
+/// A comment or reply of the deck.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CommentTarget {
+    pub comment_id: String,
 }
 
 /// One effect of a slide's sequence.
@@ -713,6 +747,7 @@ pub enum EditTarget {
     /// The whole deck, as its slide size.
     Deck,
     Animation(AnimationTarget),
+    Comment(CommentTarget),
 }
 
 impl From<TextTarget> for EditTarget {
@@ -827,6 +862,9 @@ pub struct EditReceipt {
     /// The effect `addAnimation` made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub animation_ids: Vec<String>,
+    /// The comment or reply `addComment` or `replyToComment` made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comment_ids: Vec<String>,
 }
 
 /// What one step would do at its resolved pre-batch target. It reserves nothing.
@@ -1008,6 +1046,8 @@ enum Effect {
     SetAnimation(String, AnimationPatch),
     RemoveAnimation(String),
     MoveAnimation(String, u32),
+    AddComment(Box<CommentDraft>),
+    Reply(String, Box<CommentDraft>),
 }
 
 /// What a step made: slides, shapes and sections its receipt names.
@@ -1017,6 +1057,7 @@ struct Made {
     shapes: Vec<String>,
     sections: Vec<String>,
     animations: Vec<String>,
+    comments: Vec<String>,
 }
 
 impl Effect {
@@ -2455,6 +2496,149 @@ fn plan_step(
         | EditStep::SetAnimation { .. }
         | EditStep::RemoveAnimation { .. }
         | EditStep::MoveAnimation { .. } => plan_motion(deck, index, step, order),
+        EditStep::AddComment { .. } | EditStep::ReplyToComment { .. } => {
+            plan_comment(deck, index, step, order)
+        }
+    }
+}
+
+/// The time a comment is stamped with when its step names none.
+fn comment_time(created: Option<&String>, requested: &EditTarget) -> Result<String, EditFailure> {
+    if let Some(created) = created {
+        return Ok(created.clone());
+    }
+    crate::comments::now_iso8601().ok_or_else(|| {
+        invalid(
+            "this engine has no clock; give the comment's created time",
+            requested,
+        )
+    })
+}
+
+fn plan_comment(
+    deck: &Deck<'_>,
+    index: u32,
+    step: &EditStep,
+    order: &[String],
+) -> Result<Planned, EditFailure> {
+    let check =
+        |author: &str, initials: &str, text: &str, created: &str, requested: &EditTarget| {
+            for value in [author, initials, text, created] {
+                validate_xml_text(value).map_err(|error| invalid(error, requested))?;
+            }
+            if text.is_empty() {
+                return Err(invalid("comment text is empty", requested));
+            }
+            if author.trim().is_empty() {
+                return Err(invalid("a comment needs an author", requested));
+            }
+            Ok(())
+        };
+    match step {
+        EditStep::AddComment {
+            target,
+            shape_id,
+            author,
+            initials,
+            text,
+            x_emu,
+            y_emu,
+            created,
+        } => {
+            let requested = EditTarget::Slide(target.clone());
+            deck.deck_slide(&target.slide_id, &requested)?;
+            if !order.contains(&target.slide_id) {
+                return Err(failure(
+                    EditFailureCode::MissingTarget,
+                    format!("slide {} is not in the deck", quoted(&target.slide_id)),
+                    Some(&requested),
+                ));
+            }
+            if let Some(shape_id) = shape_id {
+                let shape = ShapeTarget {
+                    slide_id: target.slide_id.clone(),
+                    shape_id: shape_id.clone(),
+                };
+                deck.shape(&shape, &EditTarget::Shape(shape.clone()))?;
+            }
+            const MAX_COORDINATE: u64 = (1_u64 << 53) - 1;
+            if [x_emu, y_emu]
+                .into_iter()
+                .flatten()
+                .any(|value| value.unsigned_abs() > MAX_COORDINATE)
+            {
+                return Err(invalid(
+                    "comment coordinates exceed the safe integer range",
+                    &requested,
+                ));
+            }
+            let created = comment_time(created.as_ref(), &requested)?;
+            let initials = initials.clone().unwrap_or_default();
+            check(author, &initials, text, &created, &requested)?;
+            Ok(Planned::structural(
+                index,
+                target,
+                Vec::new(),
+                Some(Effect::AddComment(Box::new(CommentDraft {
+                    author: author.clone(),
+                    initials,
+                    text: text.clone(),
+                    created,
+                    x_emu: *x_emu,
+                    y_emu: *y_emu,
+                    shape_id: shape_id.clone(),
+                }))),
+            ))
+        }
+        EditStep::ReplyToComment {
+            target,
+            author,
+            initials,
+            text,
+            created,
+        } => {
+            let requested = EditTarget::Comment(target.clone());
+            let comment = deck
+                .comments()
+                .iter()
+                .find(|comment| comment.id == target.comment_id)
+                .ok_or_else(|| {
+                    failure(
+                        EditFailureCode::MissingTarget,
+                        format!("comment {} was not found", quoted(&target.comment_id)),
+                        Some(&requested),
+                    )
+                })?;
+            if comment.parent_id.is_some() {
+                return Err(invalid(
+                    "replies go to the comment that starts a thread, not to a reply",
+                    &requested,
+                ));
+            }
+            let created = comment_time(created.as_ref(), &requested)?;
+            let initials = initials.clone().unwrap_or_default();
+            check(author, &initials, text, &created, &requested)?;
+            let mut planned = Planned::structural(
+                index,
+                &SlideTarget {
+                    slide_id: comment.slide_id.clone(),
+                },
+                Vec::new(),
+                Some(Effect::Reply(
+                    comment.id.clone(),
+                    Box::new(CommentDraft {
+                        author: author.clone(),
+                        initials,
+                        text: text.clone(),
+                        created,
+                        ..CommentDraft::default()
+                    }),
+                )),
+            );
+            planned.target = requested;
+            Ok(planned)
+        }
+        _ => unreachable!("plan_comment takes comment steps"),
     }
 }
 
@@ -2498,6 +2682,8 @@ fn target_slide(step: &EditStep) -> Option<&str> {
         EditStep::SetAnimation { target, .. }
         | EditStep::RemoveAnimation { target }
         | EditStep::MoveAnimation { target, .. } => target.slide_id.as_str(),
+        EditStep::AddComment { target, .. } => target.slide_id.as_str(),
+        EditStep::ReplyToComment { .. } => return None,
         EditStep::SetShapeRect { target, .. }
         | EditStep::SetShapeFill { target, .. }
         | EditStep::SetShapeStroke { target, .. }
@@ -3711,6 +3897,27 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
                 let count = stage.slide_animations(slide)?.len() as u32;
                 stage.move_animation(&context, slide, id, (*to).min(count.saturating_sub(1)))?;
             }
+            Some(Effect::AddComment(draft)) => {
+                let receipt = stage.add_comment_draft(&context, slide, draft)?;
+                return Ok(Made {
+                    comments: vec![receipt.comment_id],
+                    ..Made::default()
+                });
+            }
+            Some(Effect::Reply(parent, draft)) => {
+                let receipt = stage.reply_to_comment(
+                    &context,
+                    parent,
+                    &draft.author,
+                    &draft.initials,
+                    &draft.text,
+                    &draft.created,
+                )?;
+                return Ok(Made {
+                    comments: vec![receipt.comment_id],
+                    ..Made::default()
+                });
+            }
         }
         Ok(Made::default())
     };
@@ -3728,6 +3935,7 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
             || !made.shapes.is_empty()
             || !made.sections.is_empty()
             || !made.animations.is_empty()
+            || !made.comments.is_empty()
         {
             created.insert(planned.index, made);
         }
@@ -3785,6 +3993,7 @@ fn receipts(steps: &[Planned], applied: bool, created: &BTreeMap<u32, Made>) -> 
                 slide_ids: made.map(|made| made.slides.clone()).unwrap_or_default(),
                 section_ids: made.map(|made| made.sections.clone()).unwrap_or_default(),
                 animation_ids: made.map(|made| made.animations.clone()).unwrap_or_default(),
+                comment_ids: made.map(|made| made.comments.clone()).unwrap_or_default(),
             }
         })
         .collect()

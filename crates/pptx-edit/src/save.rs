@@ -756,6 +756,7 @@ fn preserved_comment(
         let mut write = charge_author(authors, flavor, comment);
         if let Some(original) = copied_sources.get(&comment.id) {
             write.source = Some((original.slide_part_path.clone(), original.id.clone()));
+            write.replace_text = comment.text != original.text;
             if !comment.resolved && original.status.as_deref() == Some("resolved") {
                 write.status = Some("active".to_owned());
             }
@@ -769,6 +770,7 @@ fn preserved_comment(
         .unwrap_or(0);
     let mut write = comment_write(comment, original.author_id.clone(), index);
     write.id = original.id.clone();
+    write.replace_text = comment.text != original.text;
     if comment.resolved == (original.status.as_deref() == Some("resolved")) {
         write.status = original.status.clone();
     } else if !comment.resolved {
@@ -828,6 +830,7 @@ fn comment_write(comment: &CommentSnapshot, author_id: String, index: u32) -> Co
         status: comment.resolved.then(|| "resolved".to_owned()),
         replies: Vec::new(),
         source: None,
+        replace_text: false,
     }
 }
 

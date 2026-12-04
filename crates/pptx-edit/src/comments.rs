@@ -5,9 +5,44 @@ use yrs::{Map, MapPrelim, MapRef, ReadTxn, Transact, TransactionMut, WriteTxn};
 
 use crate::deck::{SourceImport, map_bool, map_number, map_string, required_map};
 use crate::{
-    BOOTSTRAP_CLIENT_ID, COMMENTS, CommentReceipt, CommentSnapshot, DeckSession, EditCtx,
-    EditError, EditResult, META, MIGRATE_ORIGIN, doc_with_client_id, hydrate_doc,
+    BOOTSTRAP_CLIENT_ID, COMMENTS, CommentDraft, CommentReceipt, CommentSnapshot, DeckSession,
+    EditCtx, EditError, EditResult, META, MIGRATE_ORIGIN, doc_with_client_id, hydrate_doc,
 };
+
+/// The current UTC time as `YYYY-MM-DDTHH:MM:SS.mmmZ`, or `None` without a clock.
+pub(crate) fn now_iso8601() -> Option<String> {
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis() as i64;
+    #[cfg(all(target_family = "wasm", target_os = "unknown", feature = "wasm"))]
+    let millis = js_sys::Date::now() as i64;
+    #[cfg(all(target_family = "wasm", target_os = "unknown", not(feature = "wasm")))]
+    let millis: i64 = return None;
+    Some(iso8601(millis))
+}
+
+pub(crate) fn iso8601(millis: i64) -> String {
+    let days = millis.div_euclid(86_400_000);
+    let rest = millis.rem_euclid(86_400_000);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        rest / 3_600_000,
+        rest / 60_000 % 60,
+        rest / 1000 % 60,
+        rest % 1000
+    )
+}
 
 pub(crate) fn seeded_comment_id(index: usize, source_id: &str) -> String {
     format!("comment:{index}:{source_id}")
@@ -128,6 +163,21 @@ pub(crate) fn snapshot_comments<T: ReadTxn>(txn: &T) -> EditResult<Vec<CommentSn
         .collect()
 }
 
+/// A digest of every comment, so a host can tell when they change; `None` without any.
+#[cfg(any(feature = "engine", test))]
+pub(crate) fn comments_stamp(comments: &[CommentSnapshot]) -> Option<String> {
+    if comments.is_empty() {
+        return None;
+    }
+    let digest = Sha256::digest(serde_json::to_vec(comments).ok()?);
+    Some(
+        digest[..12]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+    )
+}
+
 /// A live comment's place in [`snapshot_comments`] order.
 pub(crate) struct CommentKey {
     pub id: String,
@@ -177,6 +227,8 @@ pub(crate) fn snapshot_comment<T: ReadTxn>(
         y_emu: map_number(&entry, txn, "y").unwrap_or(0.0) as i64,
         parent_id: live_parent(comments, &entry, txn),
         resolved: map_bool(&entry, txn, "resolved").unwrap_or(false),
+        shape_id: map_string(&entry, txn, "shapeId")
+            .filter(|shape| crate::deck::shape_ref(txn, shape).is_ok()),
     })
 }
 
@@ -243,6 +295,7 @@ pub(crate) fn baseline_comments(
             y_emu: comment.y_emu as f64 as i64,
             parent_id,
             resolved: comment.status.as_deref() == Some("resolved"),
+            shape_id: None,
         });
     }
     for comment in &mut comments {
@@ -379,27 +432,44 @@ impl DeckSession {
         x_emu: i64,
         y_emu: i64,
     ) -> EditResult<CommentReceipt> {
-        validate_fields(author, initials, text, created)?;
-        if text.is_empty() {
-            return Err(EditError::InvalidComment("comment text is empty".into()));
-        }
-        let comments = {
-            let txn = self.doc.transact();
-            crate::deck::deck_slide_ref(&txn, slide_id)?;
-            required_map(&txn, COMMENTS)?
-        };
+        self.add_comment_draft(
+            context,
+            slide_id,
+            &CommentDraft {
+                author: author.to_owned(),
+                initials: initials.to_owned(),
+                text: text.to_owned(),
+                created: created.to_owned(),
+                x_emu: Some(x_emu),
+                y_emu: Some(y_emu),
+                shape_id: None,
+            },
+        )
+    }
+
+    /// Adds a root comment at a point of the slide or on one of its shapes.
+    pub fn add_comment_draft(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        draft: &CommentDraft,
+    ) -> EditResult<CommentReceipt> {
+        let (comments, x_emu, y_emu) = self.check_comment_draft(slide_id, draft)?;
         self.automatic_undo_barrier();
         let comment_id = self.next_id("comment");
         let mut txn = self.transact_for(context);
         let entry = comments.insert(&mut txn, comment_id.as_str(), MapPrelim::default());
         entry.insert(&mut txn, "id", comment_id.as_str());
         entry.insert(&mut txn, "slideId", slide_id);
-        entry.insert(&mut txn, "author", author);
-        entry.insert(&mut txn, "initials", initials);
-        entry.insert(&mut txn, "text", text);
-        entry.insert(&mut txn, "created", created);
+        entry.insert(&mut txn, "author", draft.author.as_str());
+        entry.insert(&mut txn, "initials", draft.initials.as_str());
+        entry.insert(&mut txn, "text", draft.text.as_str());
+        entry.insert(&mut txn, "created", draft.created.as_str());
         entry.insert(&mut txn, "x", x_emu as f64);
         entry.insert(&mut txn, "y", y_emu as f64);
+        if let Some(shape_id) = &draft.shape_id {
+            entry.insert(&mut txn, "shapeId", shape_id.as_str());
+        }
         entry.insert(&mut txn, "resolved", false);
         drop(txn);
         self.automatic_undo_barrier();
@@ -409,6 +479,87 @@ impl DeckSession {
             parent_id: None,
             resolved: false,
         })
+    }
+
+    /// The comments map and the point a draft lands on, or why it cannot be added.
+    pub(crate) fn check_comment_draft(
+        &self,
+        slide_id: &str,
+        draft: &CommentDraft,
+    ) -> EditResult<(MapRef, i64, i64)> {
+        validate_fields(&draft.author, &draft.initials, &draft.text, &draft.created)?;
+        if draft.text.is_empty() {
+            return Err(EditError::InvalidComment("comment text is empty".into()));
+        }
+        for value in [draft.x_emu, draft.y_emu].into_iter().flatten() {
+            check_coordinate(value)?;
+        }
+        let txn = self.doc.transact();
+        crate::deck::deck_slide_ref(&txn, slide_id)?;
+        let (x_emu, y_emu) = match &draft.shape_id {
+            None => (draft.x_emu.unwrap_or(0), draft.y_emu.unwrap_or(0)),
+            Some(shape_id) => {
+                let tree = crate::deck::slide_shape_tree(&txn, slide_id)?;
+                if !tree.contains(shape_id) {
+                    return Err(EditError::ShapeNotFound(shape_id.clone()));
+                }
+                let mut top = shape_id.clone();
+                while let Some(Some(parent)) = tree.parents.get(&top) {
+                    top = parent.clone();
+                }
+                let rect = crate::deck::shape_rect(&crate::deck::shape_ref(&txn, &top)?, &txn)?;
+                (
+                    draft
+                        .x_emu
+                        .unwrap_or_else(|| rect.x.saturating_add(rect.width)),
+                    draft.y_emu.unwrap_or(rect.y),
+                )
+            }
+        };
+        check_coordinate(x_emu)?;
+        check_coordinate(y_emu)?;
+        Ok((required_map(&txn, COMMENTS)?, x_emu, y_emu))
+    }
+
+    /// Replaces a comment's or reply's text.
+    pub fn set_comment_text(
+        &self,
+        context: &EditCtx,
+        comment_id: &str,
+        text: &str,
+    ) -> EditResult<CommentReceipt> {
+        let (entry, receipt, unchanged) = self.check_comment_text(comment_id, text)?;
+        if unchanged {
+            return Ok(receipt);
+        }
+        self.automatic_undo_barrier();
+        let mut txn = self.transact_for(context);
+        entry.insert(&mut txn, "text", text);
+        drop(txn);
+        self.automatic_undo_barrier();
+        Ok(receipt)
+    }
+
+    pub(crate) fn check_comment_text(
+        &self,
+        comment_id: &str,
+        text: &str,
+    ) -> EditResult<(MapRef, CommentReceipt, bool)> {
+        crate::model::validate_xml_text(text)?;
+        if text.is_empty() {
+            return Err(EditError::InvalidComment("comment text is empty".into()));
+        }
+        let txn = self.doc.transact();
+        let comments = required_map(&txn, COMMENTS)?;
+        let entry = comment_ref(&comments, &txn, comment_id)?;
+        let receipt = CommentReceipt {
+            comment_id: comment_id.to_owned(),
+            slide_id: map_string(&entry, &txn, "slideId").unwrap_or_default(),
+            parent_id: live_parent(&comments, &entry, &txn),
+            resolved: map_bool(&entry, &txn, "resolved").unwrap_or(false),
+        };
+        let unchanged = map_string(&entry, &txn, "text").as_deref() == Some(text);
+        Ok((entry, receipt, unchanged))
     }
 
     pub fn reply_to_comment(
@@ -467,12 +618,8 @@ impl DeckSession {
         x_emu: i64,
         y_emu: i64,
     ) -> EditResult<CommentReceipt> {
-        const MAX_COORDINATE: u64 = (1_u64 << 53) - 1;
-        if x_emu.unsigned_abs() > MAX_COORDINATE || y_emu.unsigned_abs() > MAX_COORDINATE {
-            return Err(EditError::InvalidComment(
-                "coordinates exceed safe integer range".into(),
-            ));
-        }
+        check_coordinate(x_emu)?;
+        check_coordinate(y_emu)?;
         let (entry, slide_id, resolved) = {
             let txn = self.doc.transact();
             let comments = required_map(&txn, COMMENTS)?;
@@ -595,6 +742,16 @@ impl DeckSession {
     pub fn comment_flavor(&self) -> EditResult<CommentFlavor> {
         snapshot_flavor(&self.doc.transact())
     }
+}
+
+fn check_coordinate(value: i64) -> EditResult<()> {
+    const MAX_COORDINATE: u64 = (1_u64 << 53) - 1;
+    if value.unsigned_abs() > MAX_COORDINATE {
+        return Err(EditError::InvalidComment(
+            "coordinates exceed safe integer range".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn validate_fields(author: &str, initials: &str, text: &str, created: &str) -> EditResult<()> {

@@ -22,15 +22,15 @@ use pptx_edit::{
     ShapesReceipt,
 };
 use pptx_edit::{
-    CaretAnchor, CommandReadResponse, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSession,
-    DeckSnapshot, DocumentVersion, EditCtx, EditError, EditOutcome, EditRefusal, EditRequest,
-    FindOutcome, FindRequest, HistoryReceipt, HyperlinkTarget, ParagraphPropertiesPatch,
-    PictureDraft, PresetShapeDraft, ReadOutcome, ReadRequest, ShapeAdjustReceipt, ShapeDraft,
-    ShapeFill, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt,
-    ShapeZOrderReceipt, SlideBackgroundReceipt, SlideReceipt, SlideScope, StorySnapshot,
-    TableColumnWidth, TableEdit, TableInsertPosition, TableReceipt, TextParagraphDraft,
-    TextReceipt, TextSearchMatch, TextStyle, TextStylePatch, TransformReceipt, UndoCaptureMode,
-    UpdateEvent, UpdateSubscription, ValidationOutcome,
+    CaretAnchor, CommandReadResponse, CommentDraft, CommentFlavor, CommentReceipt, CommentSnapshot,
+    DeckSession, DeckSnapshot, DocumentVersion, EditCtx, EditError, EditOutcome, EditRefusal,
+    EditRequest, FindOutcome, FindRequest, HistoryReceipt, HyperlinkTarget,
+    ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, ReadOutcome, ReadRequest,
+    ShapeAdjustReceipt, ShapeDraft, ShapeFill, ShapeFillReceipt, ShapeReceipt, ShapeRect,
+    ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, SlideBackgroundReceipt, SlideReceipt,
+    SlideScope, StorySnapshot, TableColumnWidth, TableEdit, TableInsertPosition, TableReceipt,
+    TextParagraphDraft, TextReceipt, TextSearchMatch, TextStyle, TextStylePatch, TransformReceipt,
+    UndoCaptureMode, UpdateEvent, UpdateSubscription, ValidationOutcome,
 };
 use pptx_edit::{
     MasterSummary, SectionReceipt, SectionSnapshot, SlideBackgroundDraft, SlideSize, SlideSizeMode,
@@ -1385,6 +1385,26 @@ impl Presentation {
         Ok(self.session.add_comment(
             context, slide_id, author, initials, text, created, x_emu, y_emu,
         )?)
+    }
+
+    /// Adds a root comment at a point of the slide or on one of its shapes.
+    pub fn add_comment_draft(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        draft: &CommentDraft,
+    ) -> Result<CommentReceipt> {
+        Ok(self.session.add_comment_draft(context, slide_id, draft)?)
+    }
+
+    /// Replaces a comment's or reply's text.
+    pub fn set_comment_text(
+        &self,
+        context: &EditCtx,
+        comment_id: &str,
+        text: &str,
+    ) -> Result<CommentReceipt> {
+        Ok(self.session.set_comment_text(context, comment_id, text)?)
     }
 
     pub fn reply_to_comment(

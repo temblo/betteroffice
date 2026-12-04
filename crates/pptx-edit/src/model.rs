@@ -585,6 +585,27 @@ pub struct CommentSnapshot {
     pub y_emu: i64,
     pub parent_id: Option<String>,
     pub resolved: bool,
+    /// The shape a root comment is anchored to while it exists; its pin follows the shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape_id: Option<String>,
+}
+
+/// A new root comment: a point of its slide in EMU, or a shape of it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentDraft {
+    pub author: String,
+    #[serde(default)]
+    pub initials: String,
+    pub text: String,
+    pub created: String,
+    /// Without a point, a shape's comment sits at the top right of the shape's top-level box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_emu: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y_emu: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
