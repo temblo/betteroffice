@@ -332,13 +332,22 @@ export interface PptxCommandArgs {
   addComment: { text: string; shapeId?: string; point?: { xEmu: number; yEmu: number }; author?: PptxCommentAuthor };
   /** Replies to the thread `commentId` names or holds, or to the selected one. */
   replyComment: { text: string; commentId?: string; author?: PptxCommentAuthor };
-  /** Replaces the text of a comment or reply the editor's `commentAuthor` wrote. */
+  /**
+   * Replaces the text of a comment or reply the editor's `commentAuthor` wrote, the same name and
+   * initials; the worker refuses an edit by anyone else.
+   */
   editComment: { commentId: string; text: string };
   /** Resolves a thread, the selected one by default, or reopens it with `resolved: false`. */
   resolveComment: { resolved: boolean; commentId?: string };
-  /** Deletes a comment with its replies, or one reply; the selected one by default. */
+  /**
+   * Deletes a comment with its replies, or one reply; the selected one by default. Anyone can
+   * delete any comment, as in PowerPoint.
+   */
   deleteComment: { commentId?: string } | null;
-  /** Replaces one match `api.findAll` returned, while it still reads the same. One change. */
+  /**
+   * Replaces one match `api.findAll` returned, while it still reads the same; refused with
+   * `match-not-replaceable` for a match inside a field. One change.
+   */
   replaceText: { match: PptxTextQueryMatch; replacement: string };
   /**
    * Replaces every match of `query` a replacement can change, in slides, tables and notes; one
@@ -564,8 +573,10 @@ export type PptxCommandDisabledCode =
   | 'comment-required'
   /** Adding and replying need an author, from the arguments or the editor's `commentAuthor`. */
   | 'comment-author-required'
-  /** Only a comment's author edits its text. */
+  /** Only a comment's author, the same name and initials, edits its text. */
   | 'not-comment-author'
+  /** The match is inside a field, such as a slide number, which a replacement leaves alone. */
+  | 'match-not-replaceable'
   /** Legacy comments cannot be resolved. */
   | 'legacy-comments'
   /** A pasted image is over the editor's 8 MiB picture limit. */

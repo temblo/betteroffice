@@ -400,6 +400,7 @@
       "commentRequired": "Primero selecciona un comentario.",
       "commentAuthorRequired": "Los comentarios necesitan un nombre de autor.",
       "notCommentAuthor": "Solo quien lo escribió puede editar este comentario.",
+      "matchNotReplaceable": "Esta coincidencia está en un campo, que el reemplazo no cambia.",
       "legacyComments": "Los comentarios de esta presentación no se pueden resolver."
     },
     "cut": "Cortar",

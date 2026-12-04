@@ -68,6 +68,7 @@ import type {
 } from '../types';
 import type {
   CommentDraft,
+  CommentEditor,
   CommentFlavor,
   CommentReceipt,
   CommentSnapshot,
@@ -448,8 +449,11 @@ export interface PresentationHandle extends CollaborationReplica {
    * One undo step.
    */
   startCommentThread(slideId: string, comment: CommentDraft): CommentReceipt;
-  /** Replaces a comment's or reply's text. */
-  setCommentText(commentId: string, text: string): CommentReceipt;
+  /**
+   * Replaces a comment's or reply's text; with `editor`, only when the comment names it as its
+   * author, the same name and initials.
+   */
+  setCommentText(commentId: string, text: string, editor?: CommentEditor): CommentReceipt;
   /** Replies to a root comment in either flavor. */
   replyToComment(
     commentId: string,
@@ -1500,7 +1504,13 @@ function openPresentationInternal(
         return handle.addComment(slideId, comment);
       });
     },
-    setCommentText(commentId, text): CommentReceipt {
+    setCommentText(commentId, text, editor): CommentReceipt {
+      if (editor !== undefined) {
+        const comment = handle.comments().find((entry) => entry.id === commentId);
+        if (comment && (comment.author !== editor.name || comment.initials !== (editor.initials ?? ''))) {
+          throw new Error('Only a comment\'s author edits its text');
+        }
+      }
       return jsonWasmCall(() => doc.setCommentTextJson(JSON.stringify({ commentId, text })), true);
     },
     replyToComment(commentId, reply): CommentReceipt {

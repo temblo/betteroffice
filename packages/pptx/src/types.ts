@@ -522,6 +522,12 @@ export interface CommentSnapshot {
   shapeId?: string;
 }
 
+/** Who edits a comment, as comments name their author: initials left out stand for none. */
+export interface CommentEditor {
+  name: string;
+  initials?: string;
+}
+
 /** A new root comment: a point of its slide in EMU, or one of its shapes. */
 export interface CommentDraft {
   author: string;

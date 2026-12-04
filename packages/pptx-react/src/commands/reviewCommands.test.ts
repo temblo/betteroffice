@@ -108,4 +108,26 @@ describe('comment and find commands', () => {
     expect(state('replaceText', { match: { slideIndex: 0, slideId: 'a', start: 3, end: 3, text: '', before: '', after: '',
       replaceable: true }, replacement: 'b' }).disabledReason?.code).toBe('invalid-arguments');
   });
+
+  test('find and replace sizes match what the worker takes', () => {
+    expect(state('replaceAll', { query: { text: 'a'.repeat(4096) }, replacement: 'b' }).enabled).toBe(true);
+    expect(state('replaceAll', { query: { text: 'a'.repeat(4097) }, replacement: 'b' }).disabledReason?.code)
+      .toBe('invalid-arguments');
+    expect(state('replaceAll', { query: { text: 'a' }, replacement: 'b'.repeat(65536) }).enabled).toBe(true);
+    expect(state('replaceAll', { query: { text: 'a' }, replacement: 'b'.repeat(65537) }).disabledReason?.code)
+      .toBe('invalid-arguments');
+    const match = { slideIndex: 0, slideId: 'a', start: 0, end: 1, text: 'a', before: '', after: '', replaceable: true };
+    expect(state('replaceText', { match, replacement: 'b'.repeat(65537) }).disabledReason?.code).toBe('invalid-arguments');
+    expect(state('replaceText', { match: { ...match, replaceable: false }, replacement: 'b' }).disabledReason?.code)
+      .toBe('match-not-replaceable');
+  });
+
+  test('only the author by name and initials edits a comment, and anyone deletes one', () => {
+    expect(state('editComment', { commentId: 'c1', text: 'x' }, { author: { name: 'Ana', initials: 'AN' } })
+      .disabledReason?.code).toBe('not-comment-author');
+    expect(state('editComment', { commentId: 'c1', text: 'x' }, { author: { name: 'Ana' } })
+      .disabledReason?.code).toBe('not-comment-author');
+    expect(state('deleteComment', { commentId: 'r1' }, { author: { name: 'Cy' } }).enabled).toBe(true);
+    expect(state('deleteComment', { commentId: 'r1' }, { author: null }).enabled).toBe(true);
+  });
 });

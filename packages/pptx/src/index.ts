@@ -126,6 +126,7 @@ export type {
   ColorTransform,
   ColorValue,
   CommentDraft,
+  CommentEditor,
   CommentFlavor,
   CommentReceipt,
   CommentSnapshot,

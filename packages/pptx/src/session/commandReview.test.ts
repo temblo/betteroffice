@@ -62,7 +62,7 @@ test('a_first_thread_on_a_shape_turns_the_deck_modern_and_comments_reach_the_sum
     let comments = await session.access<CommentSnapshot[]>(1, 'comments', []);
     expect(comments[0]).toMatchObject({ id: commentId, shapeId, author: 'Ana', resolved: false });
     ack = await session.command(ack, 2, invoke('replyToComment', commentId, { author: 'Ben', text: 'Done', created: CREATED }));
-    ack = await session.command(ack, 3, invoke('setCommentText', commentId, 'Check the title again'));
+    ack = await session.command(ack, 3, invoke('setCommentText', commentId, 'Check the title again', { name: 'Ana', initials: 'A' }));
     expect(ack.outcomes[0]).toMatchObject({ status: 'applied', committed: true });
     ack = await session.command(ack, 4, invoke('setCommentStatus', commentId, true));
     expect(ack.outcomes[0], 'a modern deck resolves').toMatchObject({ status: 'applied', committed: true });
@@ -103,18 +103,28 @@ test('comment_invokes_the_engine_would_refuse_are_refused', async () => {
       invoke('addComment', first, { author: 'Ana', text: 'x', created: CREATED, xEmu: 1.5 }),
       invoke('addComment', first, { author: 'Ana', text: '', created: CREATED }),
       invoke('addComment', first, { author: 'Ana', text: 'x', created: CREATED, extra: true }),
-      invoke('setCommentText', root, ''),
-      invoke('setCommentText', 'comment:none', 'x'),
+      invoke('setCommentText', root, '', { name: 'Ana' }),
+      invoke('setCommentText', 'comment:none', 'x', { name: 'Ana' }),
+      invoke('setCommentText', root, 'x'),
+      invoke('setCommentText', root, 'x', { name: 'Ben' }),
+      invoke('setCommentText', root, 'x', { name: 'Ana', initials: 'A' }),
+      invoke('setCommentText', reply, 'x', { name: 'Ana' }),
       invoke('replyToComment', reply, { author: 'Ana', text: 'nested', created: CREATED }),
       invoke('setCommentStatus', root, true),
       invoke('replaceAllText', { text: '' }, 'x'),
       invoke('replaceAllText', { text: 'a', other: true }, 'x'),
       invoke('replaceAllText', { text: 'a' }, 'two\nlines'),
+      invoke('replaceAllText', { text: 'a'.repeat(4097) }, 'x'),
+      invoke('replaceAllText', { text: 'a' }, 'x'.repeat(65537)),
     ]) {
       const refused = await session.command(ack, seq++, intent);
       expect(refused.outcomes[0], JSON.stringify(intent)).toMatchObject({ status: 'refused', reason: 'invalid-payload' });
       ack = refused;
     }
+    ack = await session.command(ack, seq++, invoke('setCommentText', root, 'Edited by Ana', { name: 'Ana' }));
+    expect(ack.outcomes[0], 'the author edits their comment').toMatchObject({ status: 'applied', committed: true });
+    ack = await session.command(ack, seq++, invoke('removeComment', reply));
+    expect(ack.outcomes[0], 'anyone deletes a comment').toMatchObject({ status: 'applied', committed: true });
   } finally { await session.dispose(); }
 });
 

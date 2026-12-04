@@ -31,15 +31,17 @@ const COMMENT_COMMANDS = new Set<PptxCommandId>(['addComment', 'replyComment', '
   'deleteComment']);
 const FIND_COMMANDS = new Set<PptxCommandId>(['replaceText', 'replaceAll']);
 const MAX_COMMENT_CHARS = 1_000_000;
+/** The longest query and replacement the worker takes, in UTF-16 units. */
+const MAX_QUERY_CHARS = 4096;
+const MAX_REPLACEMENT_CHARS = 65_536;
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/u;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function text(value: unknown, empty = false): boolean {
-  return typeof value === 'string' && (empty || value.length > 0) && value.length <= MAX_COMMENT_CHARS &&
-    !CONTROL.test(value);
+function text(value: unknown, empty = false, limit = MAX_COMMENT_CHARS): boolean {
+  return typeof value === 'string' && (empty || value.length > 0) && value.length <= limit && !CONTROL.test(value);
 }
 
 function author(value: unknown): boolean {
@@ -56,13 +58,13 @@ function point(value: unknown): boolean {
 }
 
 function query(value: unknown): boolean {
-  return isRecord(value) && text(value.text) && !/[\r\n]/u.test(value.text as string) &&
+  return isRecord(value) && text(value.text, false, MAX_QUERY_CHARS) && !/[\r\n]/u.test(value.text as string) &&
     Object.keys(value).every((key) => ['text', 'matchCase', 'wholeWord', 'includeNotes'].includes(key)) &&
     ['matchCase', 'wholeWord', 'includeNotes'].every((key) => value[key] === undefined || typeof value[key] === 'boolean');
 }
 
 function replacement(value: unknown): boolean {
-  return text(value, true) && !/[\r\n]/u.test(value as string);
+  return text(value, true, MAX_REPLACEMENT_CHARS) && !/[\r\n]/u.test(value as string);
 }
 
 function validArgs(id: PptxCommandId, args: unknown): boolean {
@@ -88,6 +90,11 @@ export function commentThread(review: PptxReviewEnvironment, commentId: string |
   const id = commentId ?? review.selectedCommentId;
   if (!id) return null;
   return review.threads.find((thread) => thread.id === id || thread.replies.some((reply) => reply.id === id)) ?? null;
+}
+
+/** Whether `author` wrote `comment`: the same name and initials, none standing for empty ones. */
+function wrote(comment: { author: string; initials: string }, author: PptxCommentAuthor): boolean {
+  return comment.author === author.name && comment.initials === (author.initials ?? '');
 }
 
 /** The comment or reply `commentId` names. */
@@ -127,7 +134,7 @@ export function pptxReviewGates(id: PptxCommandId, args: unknown,
       const value = args as PptxCommandArgs['editComment'] | undefined;
       const found = comment(review, value?.commentId);
       return { gate: write ?? (found ? null : 'comment-required') ?? (review.author ? null : 'comment-author-required') ??
-        (found!.author === review.author!.name ? null : 'not-comment-author') };
+        (wrote(found!, review.author!) ? null : 'not-comment-author') };
     }
     case 'resolveComment': {
       const value = args as PptxCommandArgs['resolveComment'] | undefined;
@@ -143,7 +150,10 @@ export function pptxReviewGates(id: PptxCommandId, args: unknown,
       const value = args as PptxCommandArgs['deleteComment'] | undefined;
       return { gate: write ?? (comment(review, value?.commentId ?? undefined) ? null : 'comment-required') };
     }
-    case 'replaceText':
+    case 'replaceText': {
+      const value = args as PptxCommandArgs['replaceText'] | undefined;
+      return { gate: write ?? (value?.match.replaceable === false ? 'match-not-replaceable' : null) };
+    }
     case 'replaceAll':
       return { gate: write };
     default: return undefined;

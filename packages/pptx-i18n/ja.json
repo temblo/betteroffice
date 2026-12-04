@@ -400,6 +400,7 @@
       "commentRequired": "Select a comment first.",
       "commentAuthorRequired": "Comments need an author name.",
       "notCommentAuthor": "Only its author can edit this comment.",
+      "matchNotReplaceable": "This match is in a field, which a replacement leaves alone.",
       "legacyComments": "This presentation's comments cannot be resolved."
     },
     "cut": "切り取り",

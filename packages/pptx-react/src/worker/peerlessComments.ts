@@ -197,7 +197,9 @@ export function peerlessCommentCommand<K extends ReviewCommand>(run: PeerlessPre
     }
     case 'editComment': {
       const value = args as PptxCommandArgs['editComment'];
-      return invokePeerless(run, { method: 'setCommentText', args: [value.commentId, value.text] });
+      if (!review.author) return null;
+      return invokePeerless(run, { method: 'setCommentText', args: [value.commentId, value.text, {
+        name: review.author.name, ...(review.author.initials ? { initials: review.author.initials } : {}) }] });
     }
     case 'resolveComment': {
       const value = args as PptxCommandArgs['resolveComment'];

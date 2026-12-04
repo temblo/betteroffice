@@ -176,6 +176,7 @@ const REASON_KEYS: Record<PptxCommandFailureCode, TranslationKey> = {
   'comment-required': 'commands.reasons.commentRequired',
   'comment-author-required': 'commands.reasons.commentAuthorRequired',
   'not-comment-author': 'commands.reasons.notCommentAuthor',
+  'match-not-replaceable': 'commands.reasons.matchNotReplaceable',
   'legacy-comments': 'commands.reasons.legacyComments',
   'image-too-large': 'paste.imageTooLarge',
   'image-unsupported': 'paste.imageUnsupported',

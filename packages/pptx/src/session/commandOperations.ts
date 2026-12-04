@@ -59,7 +59,13 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
     const comment = snapshot.comments?.find((comment) => comment.id === args[0]);
     if (!comment) return null;
     switch (method) {
-      case 'setCommentText': return text(args[1]) && args[1].length > 0 ? () => handle.setCommentText(comment.id, args[1]) : null;
+      case 'setCommentText': {
+        const editor = args[2];
+        const wrote = Boolean(editor && typeof editor === 'object' && text(editor.name, 1024) &&
+          (editor.initials === undefined || text(editor.initials, 128)) && comment.author === editor.name &&
+          comment.initials === (editor.initials ?? ''));
+        return wrote && text(args[1]) && args[1].length > 0 ? () => handle.setCommentText(comment.id, args[1], editor) : null;
+      }
       case 'replyToComment': return !comment.parentId && commentDraft(args[1]) ? () => handle.replyToComment(comment.id, args[1]) : null;
       case 'setCommentStatus': return snapshot.commentFlavor === 'modern' && typeof args[1] === 'boolean' ? () => handle.setCommentStatus(comment.id, args[1]) : null;
       case 'setCommentPosition': return !comment.parentId && position(args[1]) ? () => handle.setCommentPosition(comment.id, args[1]) : null;
