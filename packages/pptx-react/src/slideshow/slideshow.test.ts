@@ -203,9 +203,75 @@ describe('slideshow controller', () => {
     expect(controller.getSnapshot().slideId).toBe('b');
   });
 
+  test('a slide advances after its time from when it appeared, whatever its clicks', () => {
+    const timed = [{ id: 'a', transition: { kind: 'none', durationMs: 0, advanceOnClick: true, advanceAfterMs: 1000 } },
+      { id: 'b', transition: null }];
+    const { controller, time } = show(timed, { a: { animations: [effect('a1', 'title'), effect('a2', 'badge')] } });
+    controller.start(0);
+    time.advance(300);
+    controller.next();
+    time.advance(600);
+    controller.next();
+    expect(controller.getSnapshot()).toMatchObject({ slideId: 'a', step: 2, animating: true });
+    time.advance(499);
+    expect(controller.getSnapshot().slideId, 'the last step still plays').toBe('a');
+    time.advance(1);
+    expect(controller.getSnapshot().slideId, 'its time ran out while the step played').toBe('b');
+  });
+
+  test('a slide shown again with Previous at its last step advances after its time again', () => {
+    const timed = [{ id: 'a', transition: { kind: 'none', durationMs: 0, advanceOnClick: true, advanceAfterMs: 500 } },
+      { id: 'b', transition: null }];
+    const { controller, time } = show(timed, { a: { animations: [effect('a1', 'title')] } });
+    controller.start(0);
+    controller.next();
+    time.advance(500);
+    expect(controller.getSnapshot().slideId).toBe('b');
+    controller.previous();
+    expect(controller.getSnapshot()).toMatchObject({ slideId: 'a', step: 1 });
+    time.advance(499);
+    expect(controller.getSnapshot().slideId).toBe('a');
+    time.advance(1);
+    expect(controller.getSnapshot().slideId).toBe('b');
+  });
+
+  test('the show follows its slide when slides are added, moved, hidden or deleted', () => {
+    let slides: SlideshowSlide[] = ['a', 'b', 'c'].map((id) => ({ id, transition: null }));
+    const time = clock();
+    const motions: Record<string, SlideMotion> = { b: { animations: [effect('b1', 'title'), effect('b2', 'badge')] } };
+    const controller = createSlideshowController({
+      slides: () => slides,
+      timeline: (id) => slideTimeline(motions[id] ?? {}, () => []),
+      load: async () => undefined,
+      now: time.now,
+      schedule: time.schedule,
+    });
+    const at = (ids: string[]) => {
+      slides = ids.map((id) => ({ id, transition: null }));
+      controller.refresh();
+      return controller.getSnapshot();
+    };
+    controller.start(1);
+    controller.next();
+    expect(controller.getSnapshot()).toMatchObject({ slideId: 'b', index: 1, step: 1 });
+    expect(at(['x', 'a', 'b', 'c']), 'a slide added before it').toMatchObject({ slideId: 'b', index: 2, step: 1 });
+    expect(at(['b', 'x', 'a', 'c']), 'it moved').toMatchObject({ slideId: 'b', index: 0, step: 1, nextSlideId: 'x' });
+    expect(controller.frame()).toMatchObject({ slideId: 'b', step: 1 });
+    expect(at(['x', 'b', 'c']), 'a slide deleted or hidden, and it moved back').toMatchObject({ slideId: 'b', index: 1, step: 1 });
+    expect(at(['x', 'c']), 'it was deleted: the slide after it takes its place')
+      .toMatchObject({ slideId: 'c', index: 1, step: 0 });
+    expect(at(['x']), 'the last slide went: the one before it').toMatchObject({ slideId: 'x', index: 0, step: 0 });
+    slides = ['x', 'y'].map((id) => ({ id, transition: null }));
+    controller.next();
+    expect(controller.getSnapshot()).toMatchObject({ slideId: 'y', index: 1 });
+  });
+
   test('a cut or an unplayed transition shows the slide at once', () => {
     expect(playedTransition({ kind: 'cut', durationMs: 500, advanceOnClick: true })).toBeNull();
     expect(playedTransition({ kind: 'vortex', durationMs: 1500, advanceOnClick: true })).toBeNull();
+    for (const kind of ['constructor', 'toString', '__proto__']) {
+      expect(playedTransition({ kind, durationMs: 1500, advanceOnClick: true }), kind).toBeNull();
+    }
     expect(playedTransition({ kind: 'cut', throughBlack: true, durationMs: 500, advanceOnClick: true })).not.toBeNull();
     const { controller } = show([{ id: 'a', transition: null }, { id: 'b', transition: { kind: 'vortex', durationMs: 1500,
       advanceOnClick: true } }], {});

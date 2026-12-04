@@ -3,7 +3,7 @@ import type { SlideTransition } from '@betteroffice/pptx';
 
 /** A transition the slideshow plays as it is: a modeled kind with a duration, or a cut. */
 export function playedTransition(transition: SlideTransition | null | undefined): SlideTransition | null {
-  if (!transition || !(transition.kind in TRANSITION_DIRECTIONS)) return null;
+  if (!transition || !Object.hasOwn(TRANSITION_DIRECTIONS, transition.kind)) return null;
   if (transition.kind === 'none' || transition.kind === 'cut' && !transition.throughBlack) return null;
   return transition.durationMs > 0 ? transition : null;
 }
@@ -51,8 +51,9 @@ export function paintTransition(ctx: CanvasRenderingContext2D, from: Image | nul
   transition: SlideTransition, progress: number, width: number, height: number): void {
   const p = Math.max(0, Math.min(1, progress));
   const eased = ease(p);
-  const direction = transition.direction ?? TRANSITION_DIRECTIONS[transition.kind]?.[0] ?? 'left';
-  const [vx, vy] = VECTORS[direction] ?? [-1, 0];
+  const direction = transition.direction ??
+    (Object.hasOwn(TRANSITION_DIRECTIONS, transition.kind) ? TRANSITION_DIRECTIONS[transition.kind]![0] : undefined) ?? 'left';
+  const [vx, vy] = Object.hasOwn(VECTORS, direction) ? VECTORS[direction]! : [-1, 0];
   ctx.clearRect(0, 0, width, height);
   black(ctx, width, height);
   switch (transition.kind) {

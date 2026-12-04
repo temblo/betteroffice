@@ -26,7 +26,10 @@ export interface SlideshowSource {
 /** Plays a slideshow into the canvases attached to it. */
 export interface SlideshowSession {
   readonly controller: SlideshowController;
-  /** Plays the show into `canvas`, fitted in `box()` CSS pixels at its window's pixel ratio. */
+  /**
+   * Plays the show into `canvas`, fitted in `box()` CSS pixels at its window's pixel ratio, with
+   * any other canvases attached; a canvas whose window closed is dropped.
+   */
   attach(canvas: HTMLCanvasElement, box: () => { width: number; height: number },
     onPaint?: (slideId: string, frame: SlideDisplayList, scale: number) => void): () => void;
   /** Repaints the attached canvases, as after a resize. */
@@ -50,7 +53,8 @@ interface Target {
   onPaint?: (slideId: string, frame: SlideDisplayList, scale: number) => void;
   generation: number;
   shown: number;
-  frameRequest: number | null;
+  /** The animation frame requested, in the window that requested it. */
+  frameRequest: { view: Window; id: number } | null;
   /** The still frame painted or being painted, so the same one is not painted again. */
   still: string | null;
 }
@@ -63,9 +67,11 @@ const EMPTY_TIMELINE: SlideTimeline = slideTimeline({}, () => []);
  */
 export async function paintSlideAtStep(lease: SlideshowFrameLease, motion: SlideMotion, step: number,
   canvas: HTMLCanvasElement, cssWidth: number, fontCoverage?: PaintFontCoverage): Promise<void> {
+  const view = windowOf(canvas);
+  if (!view) return;
   const timeline = slideTimeline(motion, (shapeId) => paragraphGroups(lease.frame, shapeId));
   const scale = cssWidth / lease.frame.width;
-  const dpr = windowOf(canvas)?.devicePixelRatio || 1;
+  const dpr = view.devicePixelRatio || 1;
   const states = paintStates(timeline, lease.frame, Math.max(0, Math.min(step, clickSteps(timeline))), Infinity);
   const buffer = canvas.ownerDocument.createElement('canvas');
   const context = buffer.getContext('2d');
@@ -77,8 +83,17 @@ export async function paintSlideAtStep(lease: SlideshowFrameLease, motion: Slide
   canvas.getContext('2d')?.drawImage(buffer, 0, 0);
 }
 
+/** The window a canvas paints in; `null` once that window closed. */
 function windowOf(canvas: HTMLCanvasElement): Window | null {
-  return canvas.ownerDocument?.defaultView ?? (typeof window === 'undefined' ? null : window);
+  const owner = canvas.ownerDocument;
+  if (owner) return owner.defaultView;
+  return typeof window === 'undefined' ? null : window;
+}
+
+function cancelFrame(target: Target): void {
+  const request = target.frameRequest;
+  target.frameRequest = null;
+  try { request?.view.cancelAnimationFrame(request.id); } catch {}
 }
 
 export function createSlideshowSession(source: SlideshowSource): SlideshowSession {
@@ -120,6 +135,22 @@ export function createSlideshowSession(source: SlideshowSource): SlideshowSessio
       return () => clearTimeout(timer);
     },
   });
+
+  /** Stops playing into a canvas. */
+  function detach(target: Target): void {
+    targets.delete(target);
+    cancelFrame(target);
+  }
+
+  /** Asks the canvas's window for a frame; a canvas whose window closed is detached. */
+  function requestFrame(target: Target, callback: () => void): void {
+    const view = windowOf(target.canvas);
+    if (!view) {
+      detach(target);
+      return;
+    }
+    target.frameRequest = { view, id: view.requestAnimationFrame(callback) };
+  }
 
   function fit(target: Target, list: SlideDisplayList): { scale: number; dpr: number } {
     const box = target.box();
@@ -180,14 +211,32 @@ export function createSlideshowSession(source: SlideshowSource): SlideshowSessio
       Boolean(left!.transition) === Boolean(right!.transition);
   }
 
-  /** Reads a slide's effects unless they are known; `null` when there is nothing to wait for. */
+  /**
+   * Reads a slide's effects unless they are known; `null` when there is nothing to wait for. Effects
+   * known from an earlier revision play until the new read lands, so shapes an entrance hides do
+   * not show meanwhile.
+   */
   function ready(index: number): Promise<SlideTimeline> | null {
     const slide = source.slides()[index];
-    return source.motion && slide && slide.animated !== false && !prepared.has(slide.id) ? prepareSlide(index) : null;
+    if (!source.motion || !slide || slide.animated === false) return null;
+    const known = prepared.get(slide.id);
+    if (!known) return prepareSlide(index);
+    if (known.revision !== (source.revision?.(index) ?? null)) {
+      void prepareSlide(index).then(() => {
+        if (disposed) return;
+        controller.refresh();
+        repaint();
+      }, (error) => { if (!disposed) source.onError?.(error); });
+    }
+    return null;
   }
 
   async function render(target: Target): Promise<void> {
     if (disposed || !targets.has(target)) return;
+    if (!windowOf(target.canvas)) {
+      detach(target);
+      return;
+    }
     const generation = ++target.generation;
     const frame = controller.frame();
     if (!frame) return;
@@ -222,12 +271,16 @@ export function createSlideshowSession(source: SlideshowSource): SlideshowSessio
             void render(target);
             return;
           }
+          if (!windowOf(target.canvas)) {
+            detach(target);
+            return;
+          }
           sizeCanvasForSlide(target.canvas, to.list, to.dpr, to.scale);
           const context = target.canvas.getContext('2d');
           if (context) paintTransition(context, from?.canvas ?? null, to.canvas, now.transition.transition, now.transition.progress,
             target.canvas.width, target.canvas.height);
           target.shown = generation;
-          target.frameRequest = windowOf(target.canvas)?.requestAnimationFrame(play) ?? null;
+          requestFrame(target, play);
         };
         play();
         return;
@@ -236,6 +289,10 @@ export function createSlideshowSession(source: SlideshowSource): SlideshowSessio
       const painted = await bitmap(index, frame.step, frame.elapsed, owner, sizing, animating);
       if (!animating && held?.slideId === frame.slideId) unhold();
       if (!painted || disposed || !targets.has(target)) return;
+      if (!windowOf(target.canvas)) {
+        detach(target);
+        return;
+      }
       const now = controller.frame();
       if (generation < target.shown || !same(frame, now)) {
         if (target.still === still && generation === target.generation) target.still = null;
@@ -248,10 +305,10 @@ export function createSlideshowSession(source: SlideshowSource): SlideshowSessio
       const timeline = prepared.get(frame.slideId)?.timeline;
       if (generation === target.generation && timeline && Number.isFinite(frame.elapsed) &&
         frame.elapsed < (timeline.steps[frame.step]?.duration ?? 0)) {
-        target.frameRequest = windowOf(target.canvas)?.requestAnimationFrame(() => {
+        requestFrame(target, () => {
           target.frameRequest = null;
           void render(target);
-        }) ?? null;
+        });
       }
     } catch (error) {
       if (target.still === still) target.still = null;
@@ -260,9 +317,8 @@ export function createSlideshowSession(source: SlideshowSource): SlideshowSessio
   }
 
   function repaint(): void {
-    for (const target of targets) {
-      if (target.frameRequest !== null) windowOf(target.canvas)?.cancelAnimationFrame(target.frameRequest);
-      target.frameRequest = null;
+    for (const target of [...targets]) {
+      cancelFrame(target);
       void render(target);
     }
   }
@@ -284,31 +340,34 @@ export function createSlideshowSession(source: SlideshowSource): SlideshowSessio
         still: null };
       targets.add(target);
       void render(target);
-      return () => {
-        targets.delete(target);
-        if (target.frameRequest !== null) windowOf(canvas)?.cancelAnimationFrame(target.frameRequest);
-      };
+      return () => detach(target);
     },
     repaint() {
       lastFrameKey = '';
-      for (const [id, entry] of prepared) {
-        const index = indexOf(id);
-        if (index < 0) prepared.delete(id);
-        else if ((source.revision?.(index) ?? null) !== entry.revision) prepared.delete(id);
-      }
+      for (const id of [...prepared.keys()]) if (indexOf(id) < 0) prepared.delete(id);
       controller.refresh();
       const frame = controller.frame();
-      if (frame) void prepareSlide(indexOf(frame.slideId)).then(() => { controller.refresh(); repaint(); }, (error) => source.onError?.(error));
+      const reading = frame ? ready(indexOf(frame.slideId)) : null;
+      if (reading) {
+        void reading.then(() => {
+          if (disposed) return;
+          controller.refresh();
+          repaint();
+        }, (error) => { if (!disposed) source.onError?.(error); });
+      }
       repaint();
     },
     async paintStill(index, step, canvas, cssWidth) {
+      if (!windowOf(canvas)) return;
       const reading = ready(index);
       if (reading) await reading;
       const lease = await source.frame(index);
       try {
+        const view = windowOf(canvas);
+        if (!view) return;
         const timeline = prepared.get(source.slides()[index]?.id ?? '')?.timeline ?? EMPTY_TIMELINE;
         const scale = cssWidth / lease.frame.width;
-        const dpr = windowOf(canvas)?.devicePixelRatio || 1;
+        const dpr = view.devicePixelRatio || 1;
         const states = paintStates(timeline, lease.frame, Math.max(0, Math.min(step, clickSteps(timeline))), Infinity);
         const buffer = canvas.ownerDocument.createElement('canvas');
         const context = buffer.getContext('2d');
@@ -327,9 +386,7 @@ export function createSlideshowSession(source: SlideshowSource): SlideshowSessio
       unhold();
       offController();
       controller.dispose();
-      for (const target of targets) {
-        if (target.frameRequest !== null) windowOf(target.canvas)?.cancelAnimationFrame(target.frameRequest);
-      }
+      for (const target of targets) cancelFrame(target);
       targets.clear();
       prepared.clear();
     },

@@ -46,6 +46,7 @@ import { peerlessKnownState, type PeerlessConfirmedFrame } from './peerlessViewS
 import { usePeerlessPresentation, type PeerlessPresentation } from './usePeerlessPresentation';
 import { createPeerlessEditorApi, notifyingSaveApi, type PptxAsyncEditorApi } from './createPeerlessEditorApi';
 import { createPeerlessHostView, type PeerlessHostView } from './peerlessHostView';
+import { disposePeerlessShow } from './peerlessSlideshow';
 import { usePeerlessTextSelection } from './usePeerlessTextSelection';
 import { PeerlessMarquee, PeerlessResizeHandles, PeerlessShapeOverlay } from './PeerlessShapeOverlay';
 import { PeerlessCropOverlay } from './PeerlessCropOverlay';
@@ -412,6 +413,7 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
     suspended: () => review.presenting || Boolean(presentation?.store.getSnapshot().composition),
     shortcuts: props.shortcuts, onShortcutIssue: props.onShortcutIssue });
   const hostView = useRef<PeerlessHostView | null>(null);
+  useEffect(() => presentation ? () => disposePeerlessShow(presentation) : undefined, [presentation]);
   useLayoutEffect(() => {
     api.current = null;
     if (!presentation?.current || !canvas.current) return;

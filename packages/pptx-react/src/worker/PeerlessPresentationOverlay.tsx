@@ -41,12 +41,18 @@ export function PeerlessPresentationOverlay({
   const controller = session.controller;
   useEffect(() => () => own?.dispose(), [own]);
   useLayoutEffect(() => {
-    controller.start(shell.startIndex);
-    return () => controller.stop();
+    if (controller.getSnapshot().running) return;
+    const run = controller.start(shell.startIndex);
+    return () => controller.stop(run);
   }, [controller]);
   useEffect(() => { controller.refresh(); }, [controller, shell.slideCount]);
   useEffect(() => subscribeRevision(() => session.repaint()), [session, subscribeRevision]);
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+  const shown = useRef(false);
+  useEffect(() => {
+    if (snapshot.running) shown.current = true;
+    else if (shown.current) latest.current.onExit(false);
+  }, [snapshot.running]);
   const navigation = {
     index: snapshot.running ? snapshot.index : Math.max(0, Math.min(shell.startIndex, shell.slideCount - 1)),
     count: snapshot.running ? snapshot.count : shell.slideCount,

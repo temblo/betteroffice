@@ -177,7 +177,9 @@ export function PeerlessReview({ run, diffHost, state, proposals, commands, pres
     }
   };
   const show = peerlessShow(run);
-  if (state.presenting && !presented.current) show.setStart(run.client.state.activeSlideId);
+  if (state.presenting && !presented.current && !show.session.controller.getSnapshot().running) {
+    show.setStart(run.client.state.activeSlideId);
+  }
   presented.current = state.presenting;
   shown.current = show.shown();
   useEffect(() => {

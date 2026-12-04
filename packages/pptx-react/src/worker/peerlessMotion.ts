@@ -34,13 +34,11 @@ function notify(current: MotionState): void {
   for (const listener of [...current.listeners]) listener();
 }
 
-/** What a slide's motion read depends on: its summary and, for a painted slide, its revision. */
+/** What a slide's motion read depends on: its transition, and its effects and animated groups by their stamp. */
 function stampOf(run: PeerlessPresentation, slideId: string): string | null {
   const summary = run.client.state.slides.find((slide) => slide.id === slideId);
   if (!summary) return null;
-  const view = run.store.getSnapshot();
-  const frame = view.confirmed?.frame.slideId === slideId ? view.confirmed : view.thumbnails.get(slideId);
-  return `${frame?.frame.slideRevision ?? 'none'}:${summary.animations ?? 0}:${JSON.stringify(summary.transition ?? null)}`;
+  return `${summary.animations ?? 0}:${summary.animationsStamp ?? ''}:${JSON.stringify(summary.transition ?? null)}`;
 }
 
 /** @internal Reads a slide's transition, effects and animated groups, from the cache while it holds. */

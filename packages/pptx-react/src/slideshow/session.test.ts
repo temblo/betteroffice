@@ -82,3 +82,119 @@ test('a still paints at the pixel ratio of the canvas window', async () => {
     recorded.restore();
   }
 });
+
+const clicked: SlideMotion = { animations: [{ id: 'in', shapeId: 'card', class: 'entrance', effect: 'fade', trigger: 'onClick',
+  delayMs: 0, durationMs: 200 }] };
+
+test('a slide whose revision changes keeps its effects until they are read again', async () => {
+  const recorded = canvases();
+  let revision = 'r1';
+  let reads = 0;
+  let release = () => {};
+  const session = createSlideshowSession({
+    slides: () => [{ id: 'a', transition: null }],
+    frame: async () => ({ frame: list, resolveImage: () => null, release: () => {} }),
+    motion: async () => {
+      reads++;
+      if (reads > 1) await new Promise<void>((resolve) => { release = resolve; });
+      return clicked;
+    },
+    revision: () => revision,
+  });
+  try {
+    session.controller.start(0);
+    await session.prepare(0);
+    session.controller.refresh();
+    expect(session.controller.getSnapshot().steps).toBe(1);
+    revision = 'r2';
+    session.repaint();
+    expect(session.controller.getSnapshot().steps, 'the known effects stay while they are read again').toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(reads).toBe(2);
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(session.controller.getSnapshot().steps).toBe(1);
+  } finally {
+    release();
+    session.dispose();
+    recorded.restore();
+  }
+});
+
+/** A canvas that records what is drawn into it; windows share the canvas prototype, so the canvas itself records. */
+function recording(canvas: HTMLCanvasElement): unknown[] {
+  const drawn: unknown[] = [];
+  const context = new Proxy({}, { get: (_target, key) => key === 'drawImage' ? (...args: unknown[]) => drawn.push(args[0]) : () => {} });
+  Object.defineProperty(canvas, 'getContext', { configurable: true, value: () => context });
+  return drawn;
+}
+
+async function popupWindow() {
+  const { Window } = await import('happy-dom');
+  const popup = new Window();
+  const canvas = popup.document.createElement('canvas') as unknown as HTMLCanvasElement;
+  return {
+    canvas,
+    drawn: recording(canvas),
+    close() { Object.defineProperty(popup.document, 'defaultView', { configurable: true, value: null }); },
+    async dispose() { await popup.happyDOM.close(); },
+  };
+}
+
+test('a show plays into canvases of two windows at once', async () => {
+  const recorded = canvases();
+  const popup = await popupWindow();
+  const session = createSlideshowSession({
+    slides: () => [{ id: 'a', transition: null }],
+    frame: async () => ({ frame: list, resolveImage: () => null, release: () => {} }),
+    motion: async () => motion,
+  });
+  try {
+    session.controller.start(0);
+    const presenter = document.createElement('canvas');
+    const drawn = recording(presenter);
+    session.attach(presenter, () => ({ width: 320, height: 180 }));
+    session.attach(popup.canvas, () => ({ width: 640, height: 360 }));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(drawn.length, 'the presenter canvas').toBeGreaterThan(0);
+    expect(popup.drawn.length, 'the audience canvas').toBeGreaterThan(0);
+    expect([presenter.width, popup.canvas.width]).toEqual([320, 640]);
+  } finally {
+    session.dispose();
+    recorded.restore();
+    await popup.dispose();
+  }
+});
+
+test('a canvas whose window closed is dropped and no other window loses a frame to it', async () => {
+  const recorded = canvases();
+  const popup = await popupWindow();
+  const session = createSlideshowSession({
+    slides: () => [{ id: 'a', transition: null }],
+    frame: async () => ({ frame: list, resolveImage: () => null, release: () => {} }),
+    motion: async () => ({ animations: [{ ...motion.animations![0]!, durationMs: 5000 }] }),
+  });
+  const request = spyOn(window, 'requestAnimationFrame');
+  const cancel = spyOn(window, 'cancelAnimationFrame');
+  try {
+    session.controller.start(0);
+    session.attach(popup.canvas, () => ({ width: 640, height: 360 }));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(popup.drawn.length).toBeGreaterThan(0);
+    popup.close();
+    const drawn = popup.drawn.length;
+    session.repaint();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    session.repaint();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(popup.drawn.length, 'nothing paints into the closed window').toBe(drawn);
+    expect(request).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+  } finally {
+    request.mockRestore();
+    cancel.mockRestore();
+    session.dispose();
+    recorded.restore();
+    await popup.dispose();
+  }
+});

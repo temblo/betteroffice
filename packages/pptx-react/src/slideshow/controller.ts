@@ -61,9 +61,13 @@ type Phase =
 export interface SlideshowController {
   subscribe(listener: () => void): () => void;
   getSnapshot(): PptxSlideshowSnapshot;
-  /** Starts at the slide at `index`, playing its transition and its effects as it appears. */
-  start(index: number, step?: number): void;
-  stop(): void;
+  /**
+   * Starts at the slide at `index`, playing its transition and its effects as it appears; returns
+   * the run, which `stop` takes to end only that run.
+   */
+  start(index: number, step?: number): number;
+  /** Ends the show, or only the run `start` returned when given one. */
+  stop(run?: number): void;
   /** The next step, or the next slide after the last one; a click past the last step obeys the slide's advance on click. */
   next(options?: { click?: boolean }): void;
   /** The previous step's end, or the previous slide's last step. */
@@ -71,7 +75,10 @@ export interface SlideshowController {
   /** Shows a slide at a step's end, without its transition. */
   goTo(index: number, step?: number): void;
   frame(): SlideshowFrame | null;
-  /** Reschedules after the slides or their effects changed. */
+  /**
+   * Reschedules after the slides or their effects changed. The show follows its slide by id, and
+   * when it is gone shows the slide that took its place.
+   */
   refresh(): void;
   dispose(): void;
 }
@@ -82,21 +89,53 @@ const STOPPED: PptxSlideshowSnapshot = Object.freeze({ running: false, slideId: 
 export function createSlideshowController(options: SlideshowControllerOptions): SlideshowController {
   const listeners = new Set<() => void>();
   let running = false;
+  let run = 0;
   let index = 0;
+  let slideId: string | null = null;
+  /** The show's slide ids when it last found its slide, to tell which slide took a deleted one's place. */
+  let known: readonly string[] = [];
   let step = 0;
   let lastStep = false;
   let phase: Phase = { kind: 'still' };
+  /** When the slide finished appearing; its advance after a time counts from then. */
+  let appeared = 0;
   let snapshot: PptxSlideshowSnapshot = STOPPED;
   let cancel: (() => void) | null = null;
   let disposed = false;
 
   const slides = () => options.slides();
-  const position = () => Math.max(0, Math.min(index, slides().length - 1));
+  function land(list: readonly SlideshowSlide[], at: number): void {
+    index = at;
+    slideId = list[at]?.id ?? null;
+    known = list.map((slide) => slide.id);
+  }
+  /** The shown slide's place, found by its id; a slide that left the show gives way to the one after it. */
+  function position(): number {
+    const list = slides();
+    if (!list.length) return 0;
+    const at = slideId === null ? -1 : list.findIndex((slide) => slide.id === slideId);
+    if (at >= 0) {
+      land(list, at);
+      return at;
+    }
+    const from = slideId === null ? -1 : known.indexOf(slideId);
+    let next = -1;
+    for (let k = from + 1; from >= 0 && next < 0 && k < known.length; k++) {
+      next = list.findIndex((slide) => slide.id === known[k]);
+    }
+    if (next < 0) next = from >= 0 ? list.length - 1 : Math.max(0, Math.min(index, list.length - 1));
+    land(list, next);
+    step = 0;
+    lastStep = false;
+    phase = { kind: 'still' };
+    appeared = options.now();
+    return next;
+  }
   const current = () => slides()[position()];
-  const stepsOf = (slideId: string | undefined) => {
-    const timeline = slideId ? options.timeline(slideId) : null;
+  const stepsOf = (id: string | undefined) => {
+    const timeline = id ? options.timeline(id) : null;
     if (timeline) return clickSteps(timeline);
-    return slides().find((slide) => slide.id === slideId)?.animated === false ? 0 : null;
+    return slides().find((slide) => slide.id === id)?.animated === false ? 0 : null;
   };
   const transitionMs = () => phase.kind === 'play' && phase.transition ? phase.transition.transition.durationMs : 0;
   const stepDuration = () => {
@@ -141,8 +180,8 @@ export function createSlideshowController(options: SlideshowControllerOptions): 
           step = stepsOf(slide.id) ?? 0;
           lastStep = false;
         }
-        publish();
         reschedule();
+        publish();
       }, () => undefined);
       return;
     }
@@ -159,34 +198,32 @@ export function createSlideshowController(options: SlideshowControllerOptions): 
       waits.push(playEnd - elapsed);
     }
     const after = slide.transition?.advanceAfterMs;
-    const atEnd = step >= clickSteps(timeline);
-    if (after !== undefined && atEnd && phase.kind === 'play' && position() < slides().length - 1) {
-      const advanceAt = Math.max(after + transitionMs(), playEnd);
-      waits.push(Math.max(0, advanceAt - elapsed));
-    }
+    const advanceAt = after !== undefined && step >= clickSteps(timeline) && position() < slides().length - 1
+      ? Math.max(appeared + after, phase.kind === 'play' ? phase.startedAt + playEnd : now) : null;
+    if (advanceAt !== null) waits.push(Math.max(0, advanceAt - now));
     if (!waits.length) return;
-    const wait = Math.min(...waits.filter((value) => value >= 0));
     cancel = options.schedule(() => {
       cancel = null;
-      const later = options.now() - (phase.kind === 'play' ? phase.startedAt : 0);
-      if (after !== undefined && atEnd && phase.kind === 'play' && later >= Math.max(after + transitionMs(), playEnd) &&
-        current()?.id === slide.id && step >= clickSteps(timeline)) {
+      if (advanceAt !== null && options.now() >= advanceAt && current()?.id === slide.id && step >= clickSteps(timeline)) {
         advance(false);
         return;
       }
-      publish();
       reschedule();
-    }, wait);
+      publish();
+    }, Math.min(...waits));
   }
 
-  function play(transition: { from: { slideId: string; step: number } | null; transition: SlideTransition } | null): void {
-    phase = { kind: 'play', startedAt: options.now(), transition };
+  /** Plays the current step, the slide's transition first when it enters. */
+  function play(transition: { from: { slideId: string; step: number } | null; transition: SlideTransition } | null,
+    entering: boolean): void {
+    const now = options.now();
+    phase = { kind: 'play', startedAt: now, transition };
+    if (entering) appeared = now + (transition?.transition.durationMs ?? 0);
     publish();
     reschedule();
   }
 
   function advance(click: boolean): void {
-    const list = slides();
     const slide = current();
     if (!running || !slide) return;
     const steps = stepsOf(slide.id);
@@ -198,26 +235,26 @@ export function createSlideshowController(options: SlideshowControllerOptions): 
     }
     if (step < steps) {
       step += 1;
-      play(null);
+      play(null, false);
       return;
     }
+    const list = slides();
     const at = position();
     const next = list[at + 1];
     if (!next || click && !(slide.transition?.advanceOnClick ?? true)) return;
     const from = { slideId: slide.id, step };
-    index = at + 1;
+    land(list, at + 1);
     step = 0;
     lastStep = false;
     const transition = playedTransition(next.transition);
-    play(transition ? { from, transition } : null);
+    play(transition ? { from, transition } : null, true);
   }
 
   function show(target: number, at: number | 'last'): void {
     const list = slides();
     if (!running || !list.length) return;
-    index = Math.max(0, Math.min(target, list.length - 1));
-    const slide = list[index]!;
-    const steps = stepsOf(slide.id);
+    land(list, Math.max(0, Math.min(target, list.length - 1)));
+    const steps = stepsOf(slideId!);
     if (at === 'last') {
       step = steps ?? 0;
       lastStep = steps === null;
@@ -226,6 +263,7 @@ export function createSlideshowController(options: SlideshowControllerOptions): 
       lastStep = false;
     }
     phase = { kind: 'still' };
+    appeared = options.now();
     publish();
     reschedule();
   }
@@ -239,21 +277,24 @@ export function createSlideshowController(options: SlideshowControllerOptions): 
       return snapshot;
     },
     start(target, at = 0) {
-      if (disposed) return;
+      if (disposed) return run;
       const list = slides();
-      if (!list.length) return;
+      if (!list.length) return run;
       running = true;
-      index = Math.max(0, Math.min(target, list.length - 1));
+      run += 1;
+      land(list, Math.max(0, Math.min(target, list.length - 1)));
       step = Math.max(0, at);
       lastStep = false;
       if (step > 0) {
         show(index, step);
-        return;
+        return run;
       }
       const transition = playedTransition(list[index]!.transition);
-      play(transition ? { from: null, transition } : null);
+      play(transition ? { from: null, transition } : null, true);
+      return run;
     },
-    stop() {
+    stop(which) {
+      if (which !== undefined && which !== run) return;
       running = false;
       cancel?.();
       cancel = null;
@@ -293,12 +334,10 @@ export function createSlideshowController(options: SlideshowControllerOptions): 
     },
     refresh() {
       if (!running) return;
-      const list = slides();
-      if (!list.length) {
+      if (!slides().length) {
         this.stop();
         return;
       }
-      if (index >= list.length) index = list.length - 1;
       const steps = stepsOf(current()!.id);
       if (steps !== null && step > steps) step = steps;
       publish();

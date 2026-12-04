@@ -68,6 +68,15 @@ test('the master view lists masters and layouts, turns off slide commands and pa
   const entries = view.getSnapshot().slides;
   expect(entries[0]!.kind).toBe('master');
   expect(entries.slice(1).every((entry) => entry.kind === 'layout')).toBe(true);
+  const names = new Map((value.client.state.masters ?? []).map((master) => [master.id, master.name]));
+  const named = entries.findIndex((entry) => names.get(entry.id));
+  expect(named, 'a layout has a name').toBeGreaterThan(0);
+  await act(async () => { await value.api.goToSlide(named + 1); });
+  await waitFor(() => expect(view.getSnapshot().activeSlideId).toBe(entries[named]!.id));
+  for (const entry of view.getSnapshot().slides) {
+    const name = names.get(entry.id);
+    if (name) expect(entry.title, `${entry.kind} ${entry.id} shows its name`).toBe(name);
+  }
   expect(commands.getState('hideSlide').disabledReason?.code).toBe('master-view');
   expect(commands.getState('insertSlide').disabledReason?.code).toBe('master-view');
   expect(commands.getState('editMaster')).toMatchObject({ enabled: true, active: true });

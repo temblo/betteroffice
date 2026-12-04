@@ -8,7 +8,9 @@ import type { PeerlessPresentation } from './usePeerlessPresentation';
 
 /**
  * The editor's slideshow, for a presenter view a host draws: its place, stepping, and painting
- * into canvases of any same-origin window. The Present button's slideshow is the same one.
+ * into canvases of any same-origin window. The Present button's slideshow is the same one: Present
+ * joins a show a host started, and closing it stops only a show Present started. The show ends with
+ * the editor.
  * @experimental
  */
 export interface PptxSlideshow {
@@ -16,10 +18,12 @@ export interface PptxSlideshow {
   getSnapshot(): PptxSlideshowSnapshot;
   /**
    * Starts a show at `slideId`, the active slide by default, at click step `step`; it plays every
-   * slide not hidden, and the one it starts from. Rejects with `invalid-arguments` for a slide that
-   * is not in the deck.
+   * slide not hidden, and the one it starts from. It does not open the editor's Present overlay.
+   * Rejects with `invalid-arguments` for a slide that is not in the deck. While it runs, the show
+   * follows its slide through edits, and shows the slide that took its place when it is deleted.
    */
   start(options?: { slideId?: string; step?: number }): void;
+  /** Ends the show, Present's included, which then closes. */
   stop(): void;
   /** Plays the next click step, or moves to the next slide with its transition. */
   next(): void;
@@ -29,8 +33,9 @@ export interface PptxSlideshow {
   goTo(slideId: string, step?: number): void;
   /**
    * Plays the show into `canvas`, transitions and effects included, fitted in `box` CSS pixels at
-   * the pixel ratio of the canvas's window, until the returned function is called. Call `repaint`
-   * after `box` changes.
+   * the pixel ratio of the canvas's window, until the returned function is called. Several canvases
+   * play at once, such as a presenter's and an audience window's; a canvas whose window closed stops
+   * playing. Call `repaint` after `box` changes.
    */
   attach(canvas: HTMLCanvasElement, box: () => { width: number; height: number }): () => void;
   repaint(): void;
@@ -46,6 +51,7 @@ interface PeerlessShow {
   shown(): number[];
   setStart(slideId: string | null): void;
   setErrors(handler: ((error: unknown) => void) | null): void;
+  dispose(): void;
 }
 
 const shows = new WeakMap<PeerlessPresentation, PeerlessShow>();
@@ -55,11 +61,17 @@ function order(slides: readonly { id: string; hidden?: boolean }[], startId: str
   return slides.flatMap((slide, index) => !slide.hidden || slide.id === startId ? [index] : []);
 }
 
-function revisionOf(run: PeerlessPresentation, id: string): string {
+/**
+ * What a slide of the show paints and plays from: the last revision of its frame seen, which stays
+ * while no frame of it is held, and its transition and effects.
+ */
+function revisionOf(run: PeerlessPresentation, id: string, frames: Map<string, string>): string {
   const summary = run.client.state.slides.find((slide) => slide.id === id);
   const view = run.store.getSnapshot();
   const frame = id === view.confirmed?.frame.slideId ? view.confirmed : view.thumbnails.get(id);
-  return `${id}:${frame?.frame.slideRevision ?? 'stale'}:${summary?.animations ?? 0}:${JSON.stringify(summary?.transition ?? null)}`;
+  if (frame) frames.set(id, String(frame.frame.slideRevision));
+  return `${id}:${frames.get(id) ?? 'none'}:${summary?.animations ?? 0}:${summary?.animationsStamp ?? ''}:${
+    JSON.stringify(summary?.transition ?? null)}`;
 }
 
 /** @internal The editor's slideshow session, shared by the Present overlay and `api.slideshow`. */
@@ -68,6 +80,7 @@ export function peerlessShow(run: PeerlessPresentation): PeerlessShow {
   if (known) return known;
   let startId: string | null = null;
   let errors: ((error: unknown) => void) | null = null;
+  const frames = new Map<string, string>();
   const shown = () => order(run.client.state.slides, startId ?? run.client.state.activeSlideId);
   const slideAt = (index: number) => run.client.state.slides[shown()[index] ?? -1];
   const session = createSlideshowSession({
@@ -82,19 +95,46 @@ export function peerlessShow(run: PeerlessPresentation): PeerlessShow {
     },
     revision: (index) => {
       const slide = slideAt(index);
-      return slide ? revisionOf(run, slide.id) : null;
+      return slide ? revisionOf(run, slide.id, frames) : null;
     },
     fontCoverage: run.fontCoverage,
     onError: (error) => errors?.(error),
+  });
+  let offDeck: (() => void) | null = null;
+  const offController = session.controller.subscribe(() => {
+    const running = session.controller.getSnapshot().running;
+    if (running && !offDeck) {
+      const changed = () => session.repaint();
+      const offs = [run.store.subscribeStructure(changed), run.store.subscribePresentation(changed)];
+      offDeck = () => { for (const off of offs) off(); };
+    } else if (!running && offDeck) {
+      offDeck();
+      offDeck = null;
+    }
   });
   const show: PeerlessShow = {
     session,
     shown,
     setStart(slideId) { startId = slideId; },
     setErrors(handler) { errors = handler; },
+    dispose() {
+      offController();
+      offDeck?.();
+      offDeck = null;
+      errors = null;
+      session.dispose();
+    },
   };
   shows.set(run, show);
   return show;
+}
+
+/** @internal Ends the editor's slideshow with the editor: its timers, frames and canvases stop. */
+export function disposePeerlessShow(run: PeerlessPresentation): void {
+  const show = shows.get(run);
+  if (!show) return;
+  shows.delete(run);
+  show.dispose();
 }
 
 /** @internal The host API over the editor's slideshow. */

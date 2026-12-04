@@ -39,7 +39,7 @@ const MAX_DELAY_MS = 3_600_000;
 
 /** The label key of a transition kind. */
 export function transitionLabelKey(kind: string): TranslationKey {
-  return (kind in TRANSITION_DIRECTIONS ? `commands.transitions.${kind}` : 'commands.transitions.other') as TranslationKey;
+  return (Object.hasOwn(TRANSITION_DIRECTIONS, kind) ? `commands.transitions.${kind}` : 'commands.transitions.other') as TranslationKey;
 }
 
 /** The label key of an effect of a class. */
@@ -62,15 +62,17 @@ function ids(value: unknown): boolean {
     value.every((id) => typeof id === 'string');
 }
 
+function directionsOf(effect: string): readonly string[] {
+  return Object.hasOwn(ANIMATION_DIRECTIONS, effect) ? ANIMATION_DIRECTIONS[effect]! : [];
+}
+
 /** Whether `effect` of `className` takes `direction` and `amount`. */
 function effectSettings(className: unknown, effect: unknown, direction: unknown, amount: unknown): boolean {
   if (className !== 'entrance' && className !== 'exit' && className !== 'emphasis') return false;
   if (typeof effect !== 'string' || !ANIMATION_EFFECTS[className].includes(effect)) return false;
-  if (direction !== undefined && !(typeof direction === 'string' && (ANIMATION_DIRECTIONS[effect] ?? []).includes(direction))) {
-    return false;
-  }
+  if (direction !== undefined && !(typeof direction === 'string' && directionsOf(effect).includes(direction))) return false;
   if (amount === undefined) return true;
-  const range = ANIMATION_AMOUNTS[effect];
+  const range = Object.hasOwn(ANIMATION_AMOUNTS, effect) ? ANIMATION_AMOUNTS[effect] : undefined;
   return Boolean(range) && typeof amount === 'number' && Number.isFinite(amount) && amount >= range![0] && amount <= range![1];
 }
 
@@ -137,7 +139,7 @@ function patchedEffect(effect: AnimationSnapshot, patch: Record<string, unknown>
   const kept = effect.effect && ANIMATION_EFFECTS[className].includes(effect.effect) ? effect.effect : undefined;
   const name = (patch.effect as string | undefined) ?? kept ?? (patch.class !== undefined ? ANIMATION_EFFECTS[className][0] : undefined);
   if (!name) return false;
-  const direction = patch.direction ?? (effect.direction && (ANIMATION_DIRECTIONS[name] ?? []).includes(effect.direction)
+  const direction = patch.direction ?? (effect.direction && directionsOf(name).includes(effect.direction)
     ? effect.direction : undefined);
   const amount = patch.amount ?? (effect.effect === name ? effect.amount : undefined);
   return effectSettings(className, name, direction, amount);

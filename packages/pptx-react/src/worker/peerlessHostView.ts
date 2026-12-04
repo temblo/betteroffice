@@ -11,7 +11,10 @@ import { peerlessAnimationSelection, peerlessSlideMotion, setPeerlessAnimationSe
 export interface PptxViewSlide {
   id: string;
   index: number;
-  /** The text of the slide's title placeholder, as the built-in strip names it; empty without one. */
+  /**
+   * The text of the slide's title placeholder, as the built-in strip names it; empty without one.
+   * In the master view, the master's or layout's name, or its title placeholder's text without one.
+   */
   title: string;
   layoutPartPath: string | null;
   /** The slideshow skips it. */
@@ -208,6 +211,7 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
     const masterView = state.masterView ?? false;
     const sectionNames = new Map((state.sections ?? []).map((section) => [section.id, section.name]));
     const kinds = new Map((state.masters ?? []).map((master) => [master.id, master.kind]));
+    const names = new Map((state.masters ?? []).map((master) => [master.id, master.name]));
     const slides = state.slides.map((slide, index) => {
       live.add(slide.id);
       const active = slide.id === activeSlideId;
@@ -215,7 +219,8 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
       const title = current ? titleOf(current.displayList) ?? '' : null;
       const revision = revisionOf(slide.id, active ? settled : current, title);
       const sectionName = slide.sectionId ? sectionNames.get(slide.sectionId) : undefined;
-      return { id: slide.id, index, title: title ?? records.get(slide.id)?.title ?? slide.name ?? '',
+      const placeholder = title ?? records.get(slide.id)?.title;
+      return { id: slide.id, index, title: (masterView ? names.get(slide.id) || placeholder : placeholder ?? slide.name) ?? '',
         layoutPartPath: slide.layoutPartPath, hidden: slide.hidden ?? false,
         section: slide.sectionId && sectionName !== undefined ? { id: slide.sectionId, name: sectionName } : null,
         kind: masterView ? kinds.get(slide.id) ?? 'layout' : 'slide', revision } satisfies PptxViewSlide;

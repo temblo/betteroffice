@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { AnimationSnapshot } from '@betteroffice/pptx';
 import { evaluatePptxCommand } from './evaluate';
-import { motionEffect, type PptxMotionEnvironment } from './motionGates';
+import { motionEffect, transitionLabelKey, type PptxMotionEnvironment } from './motionGates';
 import { PPTX_COMMAND_DESCRIPTORS } from './descriptors';
 import { testEnvironment } from './testing';
 import type { PptxCommandArgs, PptxCommandId } from './types';
@@ -28,6 +28,21 @@ function state<K extends PptxCommandId>(id: K, args?: PptxCommandArgs[K], overri
 }
 
 describe('transition and animation commands', () => {
+  test('a prototype key is no transition kind or effect', () => {
+    for (const key of ['constructor', 'toString', '__proto__']) {
+      expect(transitionLabelKey(key), key).toBe('commands.transitions.other');
+      expect(state('slideTransition', { transition: { kind: key } } as never).disabledReason?.code, key)
+        .toBe('invalid-arguments');
+      expect(state('animation', { effect: key } as never, { selectedAnimationId: 'e1' }).disabledReason?.code, key)
+        .toBe('invalid-arguments');
+      expect(state('animation', { durationMs: 900 }, { selectedAnimationId: 'e1', active: { slideId: 'a',
+        animations: [effect('e1', 'title', { effect: key as never })] } }).disabledReason?.code, `a ${key} effect from a file`)
+        .toBe('invalid-arguments');
+    }
+    expect(transitionLabelKey('push')).toBe('commands.transitions.push');
+  });
+
+
   test('are document edits a read-only editor refuses and the master view puts off', () => {
     for (const [id, args] of [['slideTransition', { transition: { kind: 'fade' } }],
       ['addAnimation', { class: 'entrance', effect: 'fly' }], ['animation', { delayMs: 100 }], ['removeAnimation', null],
