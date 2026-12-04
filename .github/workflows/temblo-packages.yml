@@ -3,6 +3,7 @@ name: Temblo packages
 on:
   push:
     branches: [temblo]
+  workflow_dispatch:
 
 permissions:
   contents: write
