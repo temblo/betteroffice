@@ -490,3 +490,29 @@ fn a_comment_on_a_shape_the_batch_removes_is_refused_at_plan_time() {
         .unwrap();
     assert!(applied.applied);
 }
+
+#[test]
+fn a_deck_whose_comments_are_all_on_deleted_slides_can_change_its_flavor() {
+    let session = DeckSession::open(DEMO, 7121).unwrap();
+    let ctx = EditCtx::local("test");
+    assert_eq!(session.comment_flavor().unwrap(), CommentFlavor::Legacy);
+    let slides = session.slide_ids().unwrap();
+    session
+        .add_comment_draft(&ctx, &slides[1], &draft("On a slide that goes", None))
+        .unwrap();
+    assert!(
+        session
+            .set_comment_flavor(&ctx, CommentFlavor::Modern)
+            .is_err(),
+        "a live comment fixes the flavor"
+    );
+    session.delete_slide(&ctx, &slides[1]).unwrap();
+    assert!(session.comments().unwrap().is_empty());
+    session
+        .set_comment_flavor(&ctx, CommentFlavor::Modern)
+        .unwrap();
+    assert_eq!(session.comment_flavor().unwrap(), CommentFlavor::Modern);
+    let saved = session.save().unwrap();
+    let reopened = DeckSession::open(&saved, 7122).unwrap();
+    assert!(reopened.comments().unwrap().is_empty());
+}

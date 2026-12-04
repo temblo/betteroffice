@@ -719,8 +719,7 @@ impl DeckSession {
     ) -> EditResult<CommentFlavor> {
         let meta = {
             let txn = self.doc.transact();
-            let comments = required_map(&txn, COMMENTS)?;
-            if comments.len(&txn) > 0 {
+            if !comment_keys(&txn)?.is_empty() {
                 return Err(EditError::InvalidComment(
                     "the comment flavour is fixed once a deck has comments".into(),
                 ));
