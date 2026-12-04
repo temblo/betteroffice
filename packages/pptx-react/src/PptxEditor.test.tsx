@@ -35,6 +35,7 @@ import { LEGACY_SYNC_API } from './runtimeOptions';
 import { MOUNTED } from './__fixtures__/mounted';
 
 const mod = () => (isMacPlatform() ? { metaKey: true } : { ctrlKey: true });
+const PIXEL_PNG = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ioAAAAASUVORK5CYII=', 'base64'));
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends
   (<T>() => T extends B ? 1 : 2) ? true : false;
@@ -951,7 +952,7 @@ describe('PptxEditor insert image', () => {
         await waitFor(() => expect(opened.length).toBe(1), { timeout: 15_000 });
         const before = opened[0].handle.snapshot().slides[0].shapes.length;
 
-        const bytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+        const bytes = PIXEL_PNG;
         const file = new File([bytes], 'logo.png', { type: 'image/png' });
         const input = view.getByTestId('pptx-insert-image-input') as HTMLInputElement;
         await act(async () => {
@@ -1005,7 +1006,7 @@ describe('PptxEditor insert image', () => {
         );
         await waitFor(() => expect(opened.length).toBe(1), { timeout: 15_000 });
 
-        const bytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+        const bytes = PIXEL_PNG;
         const file = new File([bytes], 'logo.png', { type: 'image/png' });
         const input = view.getByTestId('pptx-insert-image-input') as HTMLInputElement;
         fireEvent.change(input, { target: { files: [file] } });
@@ -1067,7 +1068,7 @@ describe('PptxEditor pending image insertion', () => {
         const view = render(<PptxEditor legacySyncApi experimentalWorkerOpen={false} {...props} />);
         await waitFor(() => expect(opened).toHaveLength(1), { timeout: 15_000 });
         const before = opened[0].handle.snapshot();
-        const file = new File([Uint8Array.from([0x89, 0x50, 0x4e, 0x47])], 'pending.png', { type: 'image/png' });
+        const file = new File([PIXEL_PNG], 'pending.png', { type: 'image/png' });
         fireEvent.change(view.getByTestId('pptx-insert-image-input'), { target: { files: [file] } });
         await waitFor(() => expect(finish).toBeDefined());
         if (scenario === 'replace' || scenario === 'stale-error') {
@@ -1209,7 +1210,7 @@ describe('PptxEditor viewing transitions', () => {
     let reader: FileReader | undefined;
     const read = spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) { reader = this; });
     try {
-      fireEvent.change(view.getByTestId('pptx-insert-image-input'), { target: { files: [new File(['png'], 'image.png', { type: 'image/png' })] } });
+      fireEvent.change(view.getByTestId('pptx-insert-image-input'), { target: { files: [new File([PIXEL_PNG], 'image.png', { type: 'image/png' })] } });
       expect(reader).toBeDefined();
       const stage = view.getByRole('application');
       const extend = { key: 'ArrowRight', shiftKey: true };
@@ -1843,7 +1844,7 @@ describe('PptxEditor host controls', () => {
     let reader!: FileReader;
     const read = spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) { reader = this; });
     try {
-      fireEvent.change(view.getByTestId('pptx-insert-image-input'), { target: { files: [new File(['png'], 'image.png', { type: 'image/png' })] } });
+      fireEvent.change(view.getByTestId('pptx-insert-image-input'), { target: { files: [new File([PIXEL_PNG], 'image.png', { type: 'image/png' })] } });
       let finished = false;
       const flush = api!.flushPendingInput().finally(() => { finished = true; });
       void flush.catch(() => {});
@@ -1893,7 +1894,7 @@ describe('PptxEditor commands', () => {
   }
 
   function chooseImage(view: ReturnType<typeof render>) {
-    const file = new File([Uint8Array.from([0x89, 0x50, 0x4e, 0x47])], 'queued.png', { type: 'image/png' });
+    const file = new File([PIXEL_PNG], 'queued.png', { type: 'image/png' });
     fireEvent.change(view.getByTestId('pptx-insert-image-input'), { target: { files: [file] } });
   }
 
@@ -2682,7 +2683,7 @@ describe('PptxEditor edit batches', () => {
 
   const insertImage = (view: ReturnType<typeof render>, name: string) =>
     fireEvent.change(view.getByTestId('pptx-insert-image-input'), {
-      target: { files: [new File([Uint8Array.from([0x89, 0x50, 0x4e, 0x47])], name, { type: 'image/png' })] },
+      target: { files: [new File([PIXEL_PNG], name, { type: 'image/png' })] },
     });
 
   const notesRequest = (version: string, slideId: string, text: string): PptxEditRequest => ({

@@ -478,10 +478,12 @@ test('worker shape proposals resolve story refs and return inserted and deleted 
 });
 
 test('worker proposal admission caps decoded picture totals without the text payload limit', async () => {
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ioAAAAASUVORK5CYII=', 'base64');
   const session = await open();
   try {
     const picture = (size: number) => ({ type: 'addPicture', slideId: session.story.slideId, draft: {
-      name: 'Picture', rect, contentType: 'image/png', mediaBase64: Buffer.alloc(size).toString('base64'),
+      name: 'Picture', rect, contentType: 'image/png',
+      mediaBase64: Buffer.concat([pixel, Buffer.alloc(size - pixel.length)]).toString('base64'),
     } });
     const refused = await session.command(session.state, 1, { kind: 'invoke', payload: {
       ...input, method: 'propose', args: ['Writer', null, [picture(4 * 1024 * 1024), picture(4 * 1024 * 1024 + 1)]],

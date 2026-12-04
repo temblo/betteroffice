@@ -244,7 +244,7 @@ function pauseInsertedImages() {
 }
 
 function insertImage(view: ReturnType<typeof render>) {
-  const file = new File([Uint8Array.from([0x89, 0x50, 0x4e, 0x47])], 'queued.png', {
+  const file = new File([Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ioAAAAASUVORK5CYII=', 'base64'))], 'queued.png', {
     type: 'image/png',
   });
   fireEvent.change(view.getByTestId('pptx-insert-image-input'), { target: { files: [file] } });
@@ -609,7 +609,7 @@ describe('PptxEditor plugins', () => {
       const before = await read(api());
       const slideId = before.slides[1].id;
 
-      const file = new File([Uint8Array.from([0x89, 0x50, 0x4e, 0x47])], 'queued.png', {
+      const file = new File([Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ioAAAAASUVORK5CYII=', 'base64'))], 'queued.png', {
         type: 'image/png',
       });
       fireEvent.change(view.getByTestId('pptx-insert-image-input'), { target: { files: [file] } });
