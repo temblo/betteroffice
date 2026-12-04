@@ -44,6 +44,13 @@ const NS = `xmlns:a="${A}" xmlns:r="${REL}" xmlns:p="${P}"`;
 const MAIN_PART = 'ppt/presentation.xml';
 const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const PNG = Uint8Array.from(Buffer.from(PNG_BASE64, 'base64'));
+const MP4_BASE64 = Buffer.from([0, 0, 0, 0x18, ...Buffer.from('ftypmp42'), 0, 0, 0, 0, ...Buffer.from('mp42isom')]).toString('base64');
+const THEME_DEFINITION = {
+  name: 'Parity',
+  colors: { dk1: '#111111', lt1: '#FFFFFF', dk2: '#222222', lt2: '#EEEEEE', accent1: '#123456', accent2: '#654321',
+    accent3: '#0A0B0C', accent4: '#C0B0A0', accent5: '#336699', accent6: '#993366', hlink: '#0000FF', folHlink: '#800080' },
+  fonts: { major: 'Georgia', minor: 'Arial' },
+};
 const DATE = '2025-01-01T00:00:00Z';
 const CLIENT = 4321;
 const RECT = { x: 914400, y: 1828800, width: 2743200, height: 914400 };
@@ -602,6 +609,53 @@ const rows: Row<Pptx>[] = [
     mutates: true,
     call: ({ doc }) => doc.setShapeAltTextJson(json({ ...ids(doc, 'Picture'), altText: { title: 'Logo', description: 'A pixel', decorative: true } })),
   },
+  {
+    method: 'PptxDocument.chartDataJson',
+    name: 'PptxDocument.chartDataJson refuses a shape that is not a chart',
+    throws: { name: 'string', reason: 'only charts have chart data', message: 'is not a chart' },
+    call: ({ doc }) => doc.chartDataJson(json(ids(doc, 'Picture'))),
+  },
+  {
+    method: 'PptxDocument.setChartDataJson',
+    name: 'PptxDocument.setChartDataJson refuses a shape that is not a chart',
+    mutates: true,
+    throws: { name: 'string', reason: 'only charts have chart data', message: 'is not a chart' },
+    call: ({ doc }) => doc.setChartDataJson(json({ ...ids(doc, 'Picture'), table: { categories: ['A'], series: [{ name: 'S', values: [1] }] } })),
+  },
+  { method: 'PptxDocument.themeJson', call: ({ doc }) => doc.themeJson() },
+  { method: 'PptxDocument.builtinThemesJson', call: ({ doc }) => doc.builtinThemesJson() },
+  { method: 'PptxDocument.themeFromFileJson', call: ({ doc }) => doc.themeFromFileJson(bytes()) },
+  { method: 'PptxDocument.applyBuiltinThemeJson', mutates: true, call: ({ doc }) => doc.applyBuiltinThemeJson(json({ id: 'ocean' })) },
+  { method: 'PptxDocument.applyThemeJson', mutates: true, call: ({ doc }) => doc.applyThemeJson(json({ theme: THEME_DEFINITION })) },
+  { method: 'PptxDocument.setThemeColorJson', mutates: true, call: ({ doc }) => doc.setThemeColorJson(json({ slot: 'accent2', color: '#00AA00' })) },
+  { method: 'PptxDocument.setThemeFontJson', mutates: true, call: ({ doc }) => doc.setThemeFontJson(json({ slot: 'minor', typeface: 'Georgia' })) },
+  {
+    method: 'PptxDocument.addMediaJson',
+    mutates: true,
+    call: ({ doc }) => doc.addMediaJson(json({ slideId: slideId(doc, 0), media: { name: 'Clip', contentType: 'video/mp4', mediaBase64: MP4_BASE64 } })),
+  },
+  defineRow({
+    method: 'PptxDocument.setMediaOptionsJson',
+    mutates: true,
+    setup: ({ doc }: Pptx) => (JSON.parse(doc.addMediaJson(json({ slideId: slideId(doc, 0),
+      media: { contentType: 'video/mp4', mediaBase64: MP4_BASE64 } }))) as { shapeId: string }).shapeId,
+    call: ({ doc }, shapeId) => doc.setMediaOptionsJson(json({ slideId: slideId(doc, 0), shapeId, options: { play: 'auto', loop: true } })),
+  }),
+  defineRow({
+    method: 'PptxDocument.shapeMediaJson',
+    setup: ({ doc }: Pptx) => (JSON.parse(doc.addMediaJson(json({ slideId: slideId(doc, 0),
+      media: { contentType: 'video/mp4', mediaBase64: MP4_BASE64 } }))) as { shapeId: string }).shapeId,
+    call: ({ doc }, shapeId) => doc.shapeMediaJson(json({ slideId: slideId(doc, 0), shapeId })),
+  }),
+  defineRow({
+    method: 'PptxDocument.mediaFileBytes',
+    setup: ({ doc }: Pptx) => {
+      const { shapeId } = JSON.parse(doc.addMediaJson(json({ slideId: slideId(doc, 0),
+        media: { contentType: 'video/mp4', mediaBase64: MP4_BASE64 } }))) as { shapeId: string };
+      return (JSON.parse(doc.shapeMediaJson(json({ slideId: slideId(doc, 0), shapeId }))) as { asset: string }).asset;
+    },
+    call: ({ doc }, asset) => [...doc.mediaFileBytes(json({ asset }))],
+  }),
   { method: 'PptxDocument.removeShapeJson', mutates: true, call: ({ doc }) => doc.removeShapeJson(json(ids(doc, 'Picture'))) },
   { method: 'PptxDocument.bringShapeToFrontJson', mutates: true, call: ({ doc }) => doc.bringShapeToFrontJson(json(ids(doc, 'Title'))) },
   { method: 'PptxDocument.sendShapeToBackJson', mutates: true, call: ({ doc }) => doc.sendShapeToBackJson(json(ids(doc, 'Picture'))) },
