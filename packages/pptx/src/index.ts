@@ -290,7 +290,7 @@ export { PptxPeerNotReadyError, PptxWorkerEditorDisposedError } from './session/
 /** @internal */
 export { openPresentationSession } from './session/client';
 /** @experimental */
-export { MAX_MEDIA_BYTES, MEDIA_CONTENT_TYPES } from './session/commandMedia';
+export { MAX_MEDIA_BYTES, MEDIA_CONTENT_TYPES } from './mediaLimits';
 /** @internal */
 export { createPptxWorkerEditorSession } from './session/editorSession';
 export { fontPackDiagnostics } from './fontPackDiagnostics';

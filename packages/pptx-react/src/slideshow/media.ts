@@ -1,4 +1,3 @@
-import { indexHitGeometry, transformedRect } from '@betteroffice/pptx/worker';
 import type { MediaSnapshot, SlideDisplayList } from '@betteroffice/pptx';
 
 /** A media shape of a painted slide: where it sits, in display list pixels, and how it plays. */
@@ -12,11 +11,10 @@ export interface SlideMediaSpot {
 export function slideMediaSpots(list: SlideDisplayList): SlideMediaSpot[] {
   const media = list.media;
   if (!media || !Object.keys(media).length) return [];
-  const geometry = indexHitGeometry(list);
   const spots: SlideMediaSpot[] = [];
   for (const [shapeId, entry] of Object.entries(media)) {
-    const rects = geometry.hits.filter((hit) => hit.primitive.shapeId === shapeId).map((hit) => transformedRect(hit.transforms,
-      { x: hit.primitive.x, y: hit.primitive.y, width: hit.primitive.w, height: hit.primitive.h }));
+    const rects = list.primitives.filter((primitive) => primitive.shapeId === shapeId)
+      .map((primitive) => ({ x: primitive.x, y: primitive.y, width: primitive.w, height: primitive.h }));
     if (!rects.length) continue;
     const x = Math.min(...rects.map((rect) => rect.x));
     const y = Math.min(...rects.map((rect) => rect.y));

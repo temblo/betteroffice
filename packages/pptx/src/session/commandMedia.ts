@@ -4,11 +4,8 @@ import { findShape } from './commandShapes';
 import { PICTURE_CONTENT_TYPES } from './commandCells';
 import type { MediaDraft, MediaOptionsPatch, SlideSnapshot } from '../types';
 
-/** The most bytes one video or audio file may hold, as the engine allows. */
-export const MAX_MEDIA_BYTES = 32 * 1024 * 1024;
-/** The video and audio types the editor adds. */
-export const MEDIA_CONTENT_TYPES = ['video/mp4', 'video/webm', 'video/x-m4v', 'video/quicktime', 'audio/mpeg', 'audio/mp4',
-  'audio/x-m4a', 'audio/wav', 'audio/x-wav', 'audio/ogg'];
+import { MAX_MEDIA_BYTES, MEDIA_CONTENT_TYPES } from '../mediaLimits';
+
 const MAX_MEDIA_BASE64 = 4 * Math.ceil(MAX_MEDIA_BYTES / 3);
 const MAX_PICTURE_BASE64 = 4 * Math.ceil(8 * 1024 * 1024 / 3);
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
