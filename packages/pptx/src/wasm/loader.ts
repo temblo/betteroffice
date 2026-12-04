@@ -43,7 +43,9 @@ import type {
   PptxStructuredContent,
 } from '../structuredExport';
 import type { Proposal, ProposalAcceptance, ProposalDiffSlide, ProposalEdit, ProposalPreview, ProposalStripEntry } from '../proposals';
+import { stampCommentSteps } from '../edits';
 import type {
+  PptxEditRefusal,
   PptxEditRequest,
   PptxEditResult,
   PptxFindRequest,
@@ -65,9 +67,13 @@ import type {
   SlideTransitionPatch,
 } from '../types';
 import type {
+  CommentDraft,
   CommentFlavor,
   CommentReceipt,
   CommentSnapshot,
+  PptxReplaceAllReceipt,
+  PptxTextQuery,
+  PptxTextQueryResult,
   DeckSnapshot,
   HistoryProfile,
   HistoryResult,
@@ -232,6 +238,18 @@ export interface PresentationHandle extends CollaborationReplica {
   applyEdits(request: PptxEditRequest): PptxEditResult;
   /** Literal search in slide order. */
   searchText(query: string, options?: PptxTextSearchOptions): PptxTextMatch[];
+  /**
+   * Every occurrence of `query` in the slides' text, tables and notes, with the text around it,
+   * at most `limit` (10,000 by default and at most).
+   * @experimental
+   */
+  findAllText(query: PptxTextQuery, options?: { limit?: number }): PptxTextQueryResult;
+  /**
+   * Replaces every occurrence of `query` a replacement can change, as one change and one undo
+   * step; an empty `replacement` deletes them.
+   * @experimental
+   */
+  replaceAllText(query: PptxTextQuery, replacement: string): ({ ok: true } & PptxReplaceAllReceipt) | PptxEditRefusal;
   registerFont(face: PptxFontFace): number;
   /** Registers a face drawn only where a run's own face has no glyph. */
   registerFallbackFont(face: PptxFontFace): number;
@@ -423,18 +441,15 @@ export interface PresentationHandle extends CollaborationReplica {
   bringShapeForward(slideId: string, shapeId: string): ShapeZOrderReceipt;
   /** Swaps a shape one step earlier in its slide's paint order. */
   sendShapeBackward(slideId: string, shapeId: string): ShapeZOrderReceipt;
-  /** Adds a slide comment; coordinates are EMU. */
-  addComment(
-    slideId: string,
-    comment: {
-      author: string;
-      initials?: string;
-      text: string;
-      created: string;
-      xEmu?: number;
-      yEmu?: number;
-    }
-  ): CommentReceipt;
+  /** Adds a slide comment at a point, in EMU, or on a shape of the slide. */
+  addComment(slideId: string, comment: CommentDraft): CommentReceipt;
+  /**
+   * `addComment`, first giving a deck without comments modern threads, which can be resolved.
+   * One undo step.
+   */
+  startCommentThread(slideId: string, comment: CommentDraft): CommentReceipt;
+  /** Replaces a comment's or reply's text. */
+  setCommentText(commentId: string, text: string): CommentReceipt;
   /** Replies to a root comment in either flavor. */
   replyToComment(
     commentId: string,
@@ -448,6 +463,8 @@ export interface PresentationHandle extends CollaborationReplica {
   /** Only legal while the deck has no comments. */
   setCommentFlavor(flavor: CommentFlavor): CommentFlavor;
   comments(): CommentSnapshot[];
+  /** Legacy comments or modern threads; only modern ones can be resolved. */
+  commentFlavor(): CommentFlavor;
   moveShape(slideId: string, shapeId: string, x: number, y: number): TransformReceipt;
   moveShapeProfiled(
     slideId: string,
@@ -498,7 +515,7 @@ const replayMethods = [
   'setShapeAdjust', 'setShapeTransforms', 'arrangeShapes', 'groupShapes', 'ungroupShapes', 'removeShapes',
   'duplicateShapes', 'addLine', 'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward',
   'addComment', 'replyToComment', 'setCommentStatus', 'setCommentPosition', 'removeComment',
-  'setCommentFlavor', 'propose', 'acceptProposal', 'rejectProposal', 'applyEdits',
+  'setCommentFlavor', 'setCommentText', 'replaceAllText', 'propose', 'acceptProposal', 'rejectProposal', 'applyEdits',
   'addUndoBoundary', 'undo', 'redo',
 ] as const satisfies readonly (keyof PresentationHandle)[];
 
@@ -1086,8 +1103,20 @@ function openPresentationInternal(
       return jsonWasmCall(() => doc.validateEditsJson(json));
     },
     applyEdits(request) {
-      const json = requestJson(request);
+      const json = requestJson(stampCommentSteps(request));
       return jsonWasmCall(() => doc.applyEditsJson(json), true);
+    },
+    findAllText(query, options = {}) {
+      const limit = options.limit;
+      if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) {
+        throw new RangeError('search limit must be a non-negative safe integer');
+      }
+      return jsonWasmCall(() => doc.findAllTextJson(requestJson({
+        query, ...(limit === undefined ? {} : { limit: Math.min(limit, 0xffffffff) }),
+      })));
+    },
+    replaceAllText(query, replacement) {
+      return jsonWasmCall(() => doc.replaceAllTextJson(requestJson({ query, replacement })), true);
     },
     searchText(query, options = {}) {
       if (!query) return [];
@@ -1455,12 +1484,24 @@ function openPresentationInternal(
               initials: comment.initials ?? '',
               text: comment.text,
               created: comment.created,
-              xEmu: comment.xEmu ?? 0,
-              yEmu: comment.yEmu ?? 0,
+              ...(comment.xEmu === undefined ? {} : { xEmu: comment.xEmu }),
+              ...(comment.yEmu === undefined ? {} : { yEmu: comment.yEmu }),
+              ...(comment.shapeId === undefined ? {} : { shapeId: comment.shapeId }),
             })
           ),
         true
       );
+    },
+    startCommentThread(slideId, comment): CommentReceipt {
+      const fresh = !handle.comments().length && handle.commentFlavor() !== 'modern';
+      if (!fresh) return handle.addComment(slideId, comment);
+      return slideGroup(() => {
+        handle.setCommentFlavor('modern');
+        return handle.addComment(slideId, comment);
+      });
+    },
+    setCommentText(commentId, text): CommentReceipt {
+      return jsonWasmCall(() => doc.setCommentTextJson(JSON.stringify({ commentId, text })), true);
     },
     replyToComment(commentId, reply): CommentReceipt {
       return jsonWasmCall(
@@ -1499,6 +1540,9 @@ function openPresentationInternal(
     },
     comments(): CommentSnapshot[] {
       return jsonWasmCall(() => doc.commentsJson());
+    },
+    commentFlavor(): CommentFlavor {
+      return jsonWasmCall(() => doc.commentFlavorJson());
     },
     addTextBox(slideId, draft): ShapeReceipt {
       return jsonWasmCall(() => doc.addTextBoxJson(JSON.stringify({ slideId, draft })), true);

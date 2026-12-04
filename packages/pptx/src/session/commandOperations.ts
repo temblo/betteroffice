@@ -45,11 +45,22 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
     return admitted() ? () => handle[method](slide, shape, index) : null;
   }
   if (method === 'setCommentFlavor') return ['legacy', 'modern'].includes(args[0]) && !snapshot.comments?.length ? () => handle.setCommentFlavor(args[0]) : null;
-  if (method === 'replyToComment' || method === 'setCommentStatus' || method === 'setCommentPosition' || method === 'removeComment') {
+  if (method === 'replaceAllText') {
+    const [query, replacement] = args;
+    const valid = query && typeof query === 'object' && text(query.text, 4096) && query.text.length > 0 &&
+      Object.keys(query).every((key) => ['text', 'matchCase', 'wholeWord', 'includeNotes'].includes(key)) &&
+      ['matchCase', 'wholeWord', 'includeNotes'].every((key) =>
+        (query as unknown as Record<string, unknown>)[key] === undefined || typeof (query as unknown as Record<string, unknown>)[key] === 'boolean') &&
+      text(replacement, 65536) && !/[\r\n]/u.test(replacement) && !handle.masterView();
+    return valid ? () => handle.replaceAllText(query, replacement) : null;
+  }
+  if (method === 'replyToComment' || method === 'setCommentStatus' || method === 'setCommentPosition' || method === 'removeComment' ||
+    method === 'setCommentText') {
     const comment = snapshot.comments?.find((comment) => comment.id === args[0]);
     if (!comment) return null;
     switch (method) {
-      case 'replyToComment': return snapshot.commentFlavor === 'modern' && !comment.parentId && commentDraft(args[1]) ? () => handle.replyToComment(comment.id, args[1]) : null;
+      case 'setCommentText': return text(args[1]) && args[1].length > 0 ? () => handle.setCommentText(comment.id, args[1]) : null;
+      case 'replyToComment': return !comment.parentId && commentDraft(args[1]) ? () => handle.replyToComment(comment.id, args[1]) : null;
       case 'setCommentStatus': return snapshot.commentFlavor === 'modern' && typeof args[1] === 'boolean' ? () => handle.setCommentStatus(comment.id, args[1]) : null;
       case 'setCommentPosition': return !comment.parentId && position(args[1]) ? () => handle.setCommentPosition(comment.id, args[1]) : null;
       case 'removeComment': return () => handle.removeComment(comment.id);
@@ -238,10 +249,13 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
   const slide = snapshot.slides.find((slide) => slide.id === args[0]);
   if (!slide) return null;
   if (method === 'setSlideNotes') return text(args[1]) ? () => handle.setSlideNotes(slide.id, args[1]) : null;
-  if (method === 'addComment') {
+  if (method === 'addComment' || method === 'startCommentThread') {
     const draft = args[1];
-    return commentDraft(draft) && (draft.xEmu === undefined && draft.yEmu === undefined || position(draft))
-      ? () => handle.addComment(slide.id, draft) : null;
+    const coordinate = (value: unknown) => value === undefined || Number.isSafeInteger(value);
+    const valid = commentDraft(draft) && coordinate(draft.xEmu) && coordinate(draft.yEmu) &&
+      (draft.shapeId === undefined || typeof draft.shapeId === 'string' && findShape(slide.shapes, draft.shapeId) !== null) &&
+      Object.keys(draft).every((key) => ['author', 'initials', 'text', 'created', 'xEmu', 'yEmu', 'shapeId'].includes(key));
+    return valid ? () => method === 'addComment' ? handle.addComment(slide.id, draft) : handle.startCommentThread(slide.id, draft) : null;
   }
   if (method === 'deleteSlide') return () => handle.deleteSlide(slide.id);
   if (method === 'moveSlide') {

@@ -1323,6 +1323,11 @@ impl Document {
         json(self.session.comments().map_err(message_error)?)
     }
 
+    /// `"legacy"` or `"modern"`: only modern comments can be resolved.
+    pub fn comment_flavor_json(&self) -> Result<String, EngineError> {
+        json(self.session.comment_flavor().map_err(message_error)?)
+    }
+
     pub fn insert_paragraph_break_json(&self, args: &str) -> Result<String, EngineError> {
         let args: ParagraphBreakArgs = parse_args(args)?;
         json(

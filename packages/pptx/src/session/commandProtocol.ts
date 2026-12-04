@@ -14,7 +14,7 @@ import type { SlicedFontRead } from './commandSlicedFonts';
 import type { DefaultFontFace } from '../../../../shared/pptxDefaultFonts';
 
 export type PresentationCommandAccessMethods = Pick<PresentationHandle,
-  'snapshot' | 'story' | 'findText' | 'validateEdits' | 'exportStructured' | 'exportMarkdown' | 'searchText' | 'listProposals' | 'comments' | 'previewProposal' | 'layoutProposalSlide' | 'layoutProposalDiffSlide' | 'layoutProposalDiffSlideById' | 'proposalSlideStrip' | 'layoutSlide' | 'encodeStateVector' | 'encodeStateAsUpdate' | 'slideMotion'>;
+  'snapshot' | 'story' | 'findText' | 'validateEdits' | 'exportStructured' | 'exportMarkdown' | 'searchText' | 'listProposals' | 'comments' | 'previewProposal' | 'layoutProposalSlide' | 'layoutProposalDiffSlide' | 'layoutProposalDiffSlideById' | 'proposalSlideStrip' | 'layoutSlide' | 'encodeStateVector' | 'encodeStateAsUpdate' | 'slideMotion' | 'findAllText' | 'commentFlavor'>;
 export type PresentationCommandAccessMethod = keyof PresentationCommandAccessMethods;
 export type PresentationCommandAccessResult = ReturnType<PresentationCommandAccessMethods[PresentationCommandAccessMethod]>;
 
@@ -27,7 +27,8 @@ export type PresentationCommandMutationMethods = Pick<PresentationHandle,
   'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal' |
   'setSlidesLayout' | 'setSlideHidden' | 'setSlidesHidden' | 'setSlideBackground' | 'setSlidesBackground' | 'addSection' |
   'renameSection' | 'removeSection' | 'moveSection' | 'setSlideSize' | 'materializeMasters' |
-  'setSlideTransition' | 'setSlidesTransition' | 'addAnimation' | 'setAnimation' | 'removeAnimation' | 'moveAnimation'>;
+  'setSlideTransition' | 'setSlidesTransition' | 'addAnimation' | 'setAnimation' | 'removeAnimation' | 'moveAnimation' |
+  'startCommentThread' | 'setCommentText' | 'replaceAllText'>;
 export const PRESENTATION_COMMAND_MUTATIONS = ['insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn',
   'addTable', 'setTableCellFill', 'setTableCellBorders', 'mergeTableCells', 'splitTableCell', 'distributeTable',
   'setTableStyleOptions', 'setPictureCrop', 'replacePicture', 'resetPicture', 'setShapeAltText', 'setShapeFill', 'setShapeStroke', 'setShapeAdjust', 'removeShape',
@@ -35,7 +36,8 @@ export const PRESENTATION_COMMAND_MUTATIONS = ['insertTableRow', 'deleteTableRow
   'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward', 'insertSlide', 'deleteSlide', 'moveSlide', 'duplicateSlide', 'deleteSlides', 'moveSlides', 'duplicateSlides', 'setSlideNotes', 'addComment', 'replyToComment', 'setCommentStatus', 'setCommentPosition', 'removeComment', 'setCommentFlavor', 'propose', 'acceptProposal', 'rejectProposal',
   'setSlidesLayout', 'setSlideHidden', 'setSlidesHidden', 'setSlideBackground', 'setSlidesBackground', 'addSection', 'renameSection',
   'removeSection', 'moveSection', 'setSlideSize', 'materializeMasters',
-  'setSlideTransition', 'setSlidesTransition', 'addAnimation', 'setAnimation', 'removeAnimation', 'moveAnimation'] as const satisfies readonly (keyof PresentationCommandMutationMethods)[];
+  'setSlideTransition', 'setSlidesTransition', 'addAnimation', 'setAnimation', 'removeAnimation', 'moveAnimation',
+  'startCommentThread', 'setCommentText', 'replaceAllText'] as const satisfies readonly (keyof PresentationCommandMutationMethods)[];
 
 export type PresentationCommandMutation = { [K in keyof PresentationCommandMutationMethods]: {
   method: K; args: Parameters<PresentationCommandMutationMethods[K]>;
@@ -129,6 +131,24 @@ export interface PresentationCommandInput {
   undoGroup: string;
 }
 
+/**
+ * One run of formatted pasted text: its style over the text's at the caret, and an `http`,
+ * `https`, `mailto` or `tel` link.
+ * @experimental
+ */
+export interface PresentationRichRun {
+  text: string;
+  style?: TextStyle;
+  link?: string;
+}
+
+/** @experimental One pasted paragraph, a list item with `list`, at `level` 0 to 8. */
+export interface PresentationRichParagraph {
+  runs: PresentationRichRun[];
+  list?: 'bullet' | 'number';
+  level?: number;
+}
+
 export interface PresentationCommandTextInput extends PresentationCommandInput {
   at: PresentationCommandSelectionReference;
 }
@@ -145,7 +165,8 @@ export type PresentationCommandPayloads = {
     index: number;
     layoutPartPath?: string;
   };
-  insertTextBox: PresentationCommandInput & { slideId: string; draft: ShapeDraft };
+  /** With `paragraphs`, the new box holds formatted text, as a paste into it would leave it. */
+  insertTextBox: PresentationCommandInput & { slideId: string; draft: ShapeDraft; paragraphs?: PresentationRichParagraph[] };
   insertShape: PresentationCommandInput & { slideId: string; draft: PresetShapeDraft };
   insertPicture: PresentationCommandInput & {
     slideId: string; name: string; rect: ShapeRect; contentType: string; bytes: ArrayBuffer;
@@ -173,7 +194,8 @@ export type PresentationCommandPayloads = {
   redo: PresentationCommandInput;
   activateSlide: Partial<PresentationCommandInput> & { slideId: string };
   insertText: PresentationCommandTextInput & { text: string; style?: TextStyle };
-  replaceText: PresentationCommandTextInput & { text: string; style?: TextStyle };
+  /** With `paragraphs`, a formatted paste whose runs' text, joined by `\n` between paragraphs, is `text`. */
+  replaceText: PresentationCommandTextInput & { text: string; style?: TextStyle; paragraphs?: PresentationRichParagraph[] };
   formatText: PresentationCommandTextInput & { patch: TextStyle; toggle?: 'bold' | 'italic' | 'underline' | 'strikethrough';
     fontSizeStep?: { direction: 'increase' | 'decrease'; sizes: readonly number[] } };
   setParagraphAlignment: PresentationCommandTextInput & { alignment: ParagraphAlignment | null };

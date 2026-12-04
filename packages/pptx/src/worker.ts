@@ -74,6 +74,7 @@ export type {
   PresentationCommandRefusalReason, PresentationCommandSaveResult, PresentationCommandSelection,
   PresentationCommandSelected, PresentationCommandObjectSelection, PresentationCommandObjectMember, PresentationCommandParentSpace, PresentationCommandArrangementState, PresentationCommandArrangedShape, PresentationCommandObjectTarget,
   PresentationCommandResizeHandle, PresentationCommandSelectionReference, PresentationCommandTextInput,
+  PresentationRichParagraph, PresentationRichRun,
   PresentationCommandThumbnailRequest, PresentationCommandThumbnailResult, PresentationCommandToolbarContext,
   PresentationCommandTableCell, PresentationCommandTableState, PresentationCommandPictureState, PresentationCommandAltTextState,
 } from './session/commandProtocol';

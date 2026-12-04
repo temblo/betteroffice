@@ -518,6 +518,72 @@ export interface CommentSnapshot {
   /** Set on a reply; names the thread root. */
   parentId: string | null;
   resolved: boolean;
+  /** The shape a root comment sits on while the shape exists; its pin follows the shape. */
+  shapeId?: string;
+}
+
+/** A new root comment: a point of its slide in EMU, or one of its shapes. */
+export interface CommentDraft {
+  author: string;
+  initials?: string;
+  text: string;
+  /** An ISO 8601 time. */
+  created: string;
+  /** Without a point, a comment on a shape sits at the top right of the shape's top-level box. */
+  xEmu?: number;
+  yEmu?: number;
+  shapeId?: string;
+}
+
+/**
+ * What a find or replace looks for. Matches stay inside one paragraph and never overlap.
+ * @experimental
+ */
+export interface PptxTextQuery {
+  text: string;
+  /** Compares letters with their case; without it `a` finds `A`. */
+  matchCase?: boolean;
+  /** Only occurrences no letter, digit or underscore touches. */
+  wholeWord?: boolean;
+  /** Looks in speaker notes too; true when omitted. */
+  includeNotes?: boolean;
+}
+
+/**
+ * One occurrence of a query, in slide order and then in the order a slide's text reads.
+ * @experimental
+ */
+export interface PptxTextQueryMatch {
+  slideIndex: number;
+  slideId: string;
+  /** The shape and story holding it; both absent in the slide's notes. */
+  shapeId?: string;
+  storyId?: string;
+  /** UTF-16 offsets in the story, as a `range` target takes them, or in the notes. */
+  start: number;
+  end: number;
+  text: string;
+  /** The paragraph's text just before and after it. */
+  before: string;
+  after: string;
+  /** False inside a field, such as a date, which a replacement leaves alone. */
+  replaceable: boolean;
+}
+
+/** @experimental */
+export interface PptxTextQueryResult {
+  matches: PptxTextQueryMatch[];
+  /** More matches exist than were returned. */
+  truncated: boolean;
+}
+
+/** @experimental */
+export interface PptxReplaceAllReceipt {
+  replaced: number;
+  /** Matches left alone because they are in a field. */
+  skipped: number;
+  changedSlides: string[];
+  changedStories: string[];
 }
 
 export interface CommentReceipt {

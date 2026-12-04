@@ -34,6 +34,7 @@ import type {
   TableDraft,
   TableStyleOptions,
 } from './types';
+import type { CommentSnapshot } from './types';
 import type {
   ArrangeMode,
   ArrangeRelative,
@@ -87,10 +88,13 @@ export interface PptxTextRange extends PptxStoryTarget {
   end: number;
 }
 
-/** An explicit range, or the one exact, case-sensitive, paragraph-local match of `text`. */
+/**
+ * An explicit range, or the one paragraph-local match of `text`: exact and case-sensitive unless
+ * `matchCase` is false, a whole word with `wholeWord`.
+ */
 export type PptxTextTarget =
   | ({ kind: 'range' } & PptxTextRange)
-  | { kind: 'search'; within: PptxStoryTarget; text: string };
+  | { kind: 'search'; within: PptxStoryTarget; text: string; matchCase?: boolean; wholeWord?: boolean };
 
 /** Refuses the step unless its target currently reads exactly `text`. */
 export interface PptxTextGuard {
@@ -313,7 +317,36 @@ export type PptxEditStep =
   | { op: 'setAnimation'; target: PptxAnimationTarget; patch: AnimationPatch }
   | { op: 'removeAnimation'; target: PptxAnimationTarget }
   /** Moves an effect to `index` of its slide's sequence. */
-  | { op: 'moveAnimation'; target: PptxAnimationTarget; index: number };
+  | { op: 'moveAnimation'; target: PptxAnimationTarget; index: number }
+  /**
+   * Adds a comment at a point of the slide, in EMU, or on a shape of it, whose top right it takes
+   * without a point; the receipt names it in `commentIds`. `created` defaults to now.
+   */
+  | {
+      op: 'addComment';
+      target: PptxSlideTarget;
+      shapeId?: string;
+      author: string;
+      initials?: string;
+      text: string;
+      xEmu?: number;
+      yEmu?: number;
+      created?: string;
+    }
+  /** Replies to a comment that is not a reply; the receipt names the reply in `commentIds`. */
+  | {
+      op: 'replyToComment';
+      target: PptxCommentTarget;
+      author: string;
+      initials?: string;
+      text: string;
+      created?: string;
+    };
+
+/** A comment or reply of the deck. */
+export interface PptxCommentTarget {
+  commentId: string;
+}
 
 export interface PptxSectionTarget {
   sectionId: string;
@@ -354,7 +387,8 @@ export type PptxEditTarget =
   | ({ kind: 'slide' } & PptxSlideTarget)
   | ({ kind: 'section' } & PptxSectionTarget)
   | { kind: 'deck' }
-  | ({ kind: 'animation' } & PptxAnimationTarget);
+  | ({ kind: 'animation' } & PptxAnimationTarget)
+  | ({ kind: 'comment' } & PptxCommentTarget);
 
 export type PptxEditFailure = OperationFailure<PptxEditFailureCode, PptxEditTarget>;
 
@@ -376,6 +410,8 @@ export interface PptxEditReceipt {
   sectionIds?: string[];
   /** The effect `addAnimation` made. */
   animationIds?: string[];
+  /** The comment or reply `addComment` or `replyToComment` made. */
+  commentIds?: string[];
 }
 
 /** What one step would do at its resolved pre-batch target; it cannot be committed later. */
@@ -431,7 +467,14 @@ export interface PptxStoryText extends PptxStoryTarget {
 }
 
 export type PptxReadResult =
-  | { ok: true; version: string; slides: SlideSnapshot[]; stories: PptxStoryText[] }
+  | {
+      ok: true;
+      version: string;
+      slides: SlideSnapshot[];
+      stories: PptxStoryText[];
+      /** The comments and replies on the read slides, oldest first. */
+      comments?: CommentSnapshot[];
+    }
   | PptxEditRefusal;
 
 /** A slide, one shape and its descendants, or one story; `storyId` needs `shapeId`. */
@@ -447,6 +490,10 @@ export interface PptxFindRequest {
   within?: PptxFindScope;
   /** Defaults to 100; at most 10,000. */
   limit?: number;
+  /** Defaults to true; false compares letters without their case. */
+  matchCase?: boolean;
+  /** Only occurrences no letter, digit or underscore touches. */
+  wholeWord?: boolean;
 }
 
 /** One search hit; `range` is reusable as a `{ kind: 'range' }` target. */
@@ -458,3 +505,12 @@ export interface PptxFindMatch {
 export type PptxFindResult =
   | { ok: true; version: string; matches: PptxFindMatch[]; truncated: boolean }
   | PptxEditRefusal;
+
+/** @internal `request` with the current time on comment steps that name none. */
+export function stampCommentSteps(request: PptxEditRequest): PptxEditRequest {
+  if (!Array.isArray(request?.steps) || !request.steps.some((step) =>
+    (step?.op === 'addComment' || step?.op === 'replyToComment') && step.created === undefined)) return request;
+  const created = new Date().toISOString();
+  return { ...request, steps: request.steps.map((step) =>
+    (step.op === 'addComment' || step.op === 'replyToComment') && step.created === undefined ? { ...step, created } : step) };
+}

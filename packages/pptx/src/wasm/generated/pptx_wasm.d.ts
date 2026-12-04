@@ -45,6 +45,7 @@ export class PptxDocument {
     canUndo(): boolean;
     checkTableEditJson(args: string): void;
     clearUpdateObservation(): void;
+    commentFlavorJson(): string;
     commentsJson(): string;
     deleteSlideJson(args: string): string;
     deleteTableColumnJson(args: string): string;
@@ -73,6 +74,7 @@ export class PptxDocument {
      * `{"ok":true,"version","content"}` or `{"ok":false,"version","failure"}`. Nothing changes.
      */
     exportStructuredJson(options: string): string;
+    findAllTextJson(args: string): string;
     /**
      * `{"text","within"?,"limit"?}` -> `{"ok":true,"version","matches","truncated"}`.
      */
@@ -131,6 +133,7 @@ export class PptxDocument {
     removeShapeJson(args: string): string;
     removeShapesJson(args: string): string;
     renameSectionJson(args: string): string;
+    replaceAllTextJson(args: string): string;
     replacePictureJson(args: string): string;
     replayJson(envelope: string): string;
     replyToCommentJson(args: string): string;
@@ -153,6 +156,7 @@ export class PptxDocument {
     setCommentFlavorJson(args: string): string;
     setCommentPositionJson(args: string): string;
     setCommentStatusJson(args: string): string;
+    setCommentTextJson(args: string): string;
     setMasterView(on: boolean): void;
     setParagraphAlignmentJson(args: string): string;
     setParagraphPropertiesJson(args: string): string;
@@ -315,6 +319,7 @@ export interface InitOutput {
     readonly pptxdocument_checkTableEditJson: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_clearUpdateObservation: (a: number) => void;
     readonly pptxdocument_clientId: (a: number) => number;
+    readonly pptxdocument_commentFlavorJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_commentsJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_deleteSlideJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_deleteTableColumnJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -331,6 +336,7 @@ export interface InitOutput {
     readonly pptxdocument_encodeStateVector: (a: number) => [number, number];
     readonly pptxdocument_exportMarkdownJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_exportStructuredJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_findAllTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_findTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_formatTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_groupShapesJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -372,6 +378,7 @@ export interface InitOutput {
     readonly pptxdocument_removeShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_removeShapesJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_renameSectionJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_replaceAllTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_replacePictureJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_replayJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_replyToCommentJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -388,6 +395,7 @@ export interface InitOutput {
     readonly pptxdocument_setCommentFlavorJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentPositionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentStatusJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setCommentTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setMasterView: (a: number, b: number) => void;
     readonly pptxdocument_setParagraphAlignmentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setParagraphPropertiesJson: (a: number, b: number, c: number) => [number, number, number, number];

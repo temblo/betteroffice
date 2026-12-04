@@ -76,6 +76,10 @@ export interface PresentationSlideSummary {
   animations?: number;
   /** Changes whenever its effects or the shapes inside its animated groups change; absent without effects. */
   animationsStamp?: string;
+  /** How many comment threads it has, resolved ones included; absent without any. */
+  comments?: number;
+  /** Changes whenever a comment or reply on it changes; absent without any. */
+  commentsStamp?: string;
 }
 
 export interface PresentationSlideLayoutSummary {

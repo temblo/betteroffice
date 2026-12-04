@@ -263,6 +263,7 @@ export interface PptxPresence {
 import type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess } from '../../../shared/host-contracts/edits';
 import type { AnimationClass, AnimationDirection, AnimationEffectName, AnimationPatch, AnimationTrigger, SlideTransitionPatch } from './types';
 import type { PictureCropFractions, PictureMedia, PlaceholderMapping, SlideSize, SlideSizeMode, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions } from './types';
+import type { CommentSnapshot } from './types';
 import type { ArrangeMode, ArrangeRelative, HyperlinkTarget, LineDraft, ParagraphAlignment, ParagraphPropertiesPatch, ShapeFill, ShapeOutline, ShapeRect, ShapeStroke, SlideSnapshot, TextAutofitMode, TextStyle, TextStylePatch, ZOrder } from './types';
 export type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess, } from '../../../shared/host-contracts/edits';
 /** Provenance only: it selects neither permissions nor history. */
@@ -287,13 +288,18 @@ export interface PptxTextRange extends PptxStoryTarget {
     start: number;
     end: number;
 }
-/** An explicit range, or the one exact, case-sensitive, paragraph-local match of `text`. */
+/**
+ * An explicit range, or the one paragraph-local match of `text`: exact and case-sensitive unless
+ * `matchCase` is false, a whole word with `wholeWord`.
+ */
 export type PptxTextTarget = ({
     kind: 'range';
 } & PptxTextRange) | {
     kind: 'search';
     within: PptxStoryTarget;
     text: string;
+    matchCase?: boolean;
+    wholeWord?: boolean;
 };
 /** Refuses the step unless its target currently reads exactly `text`. */
 export interface PptxTextGuard {
@@ -692,7 +698,35 @@ export type PptxEditStep = {
     op: 'moveAnimation';
     target: PptxAnimationTarget;
     index: number;
+}
+/**
+ * Adds a comment at a point of the slide, in EMU, or on a shape of it, whose top right it takes
+ * without a point; the receipt names it in `commentIds`. `created` defaults to now.
+ */
+ | {
+    op: 'addComment';
+    target: PptxSlideTarget;
+    shapeId?: string;
+    author: string;
+    initials?: string;
+    text: string;
+    xEmu?: number;
+    yEmu?: number;
+    created?: string;
+}
+/** Replies to a comment that is not a reply; the receipt names the reply in `commentIds`. */
+ | {
+    op: 'replyToComment';
+    target: PptxCommentTarget;
+    author: string;
+    initials?: string;
+    text: string;
+    created?: string;
 };
+/** A comment or reply of the deck. */
+export interface PptxCommentTarget {
+    commentId: string;
+}
 export interface PptxSectionTarget {
     sectionId: string;
 }
@@ -724,7 +758,9 @@ export type PptxEditTarget = PptxTextTarget | ({
     kind: 'deck';
 } | ({
     kind: 'animation';
-} & PptxAnimationTarget);
+} & PptxAnimationTarget) | ({
+    kind: 'comment';
+} & PptxCommentTarget);
 export type PptxEditFailure = OperationFailure<PptxEditFailureCode, PptxEditTarget>;
 export type PptxEditRefusal = OperationRefusal<PptxEditFailure>;
 /** What one step did. Text targets describe the final state; a deletion reports its collapsed boundary. */
@@ -743,6 +779,8 @@ export interface PptxEditReceipt {
     sectionIds?: string[];
     /** The effect `addAnimation` made. */
     animationIds?: string[];
+    /** The comment or reply `addComment` or `replyToComment` made. */
+    commentIds?: string[];
 }
 /** What one step would do at its resolved pre-batch target; it cannot be committed later. */
 export interface PptxEditPreview {
@@ -792,6 +830,8 @@ export type PptxReadResult = {
     version: string;
     slides: SlideSnapshot[];
     stories: PptxStoryText[];
+    /** The comments and replies on the read slides, oldest first. */
+    comments?: CommentSnapshot[];
 } | PptxEditRefusal;
 /** A slide, one shape and its descendants, or one story; `storyId` needs `shapeId`. */
 export interface PptxFindScope {
@@ -805,6 +845,10 @@ export interface PptxFindRequest {
     within?: PptxFindScope;
     /** Defaults to 100; at most 10,000. */
     limit?: number;
+    /** Defaults to true; false compares letters without their case. */
+    matchCase?: boolean;
+    /** Only occurrences no letter, digit or underscore touches. */
+    wholeWord?: boolean;
 }
 /** One search hit; `range` is reusable as a `{ kind: 'range' }` target. */
 export interface PptxFindMatch {
@@ -817,6 +861,8 @@ export type PptxFindResult = {
     matches: PptxFindMatch[];
     truncated: boolean;
 } | PptxEditRefusal;
+/** @internal `request` with the current time on comment steps that name none. */
+export declare function stampCommentSteps(request: PptxEditRequest): PptxEditRequest;
 
 // ---- fontPackDiagnostics.d.ts ----
 import type { FontPackDiagnostic } from '../../../shared/fontPackDiagnostics';
@@ -841,8 +887,8 @@ export { exportPptxMarkdown, exportPptxStructured, initWasm, decodeFontFace, ins
 export { PptxExportError } from './structuredExport';
 export type { ExportCompletion, ExportDiagnostic, ExportSeverity, MarkdownAnchor, PptxAnchor, PptxAnchorScope, PptxExportComment, PptxExportDiagnostic, PptxExportDiagnosticCode, PptxExportFailure, PptxExportFailureCode, PptxExportList, PptxExportMark, PptxExportNotes, PptxExportObject, PptxExportObjectKind, PptxExportOptions, PptxExportParagraph, PptxExportRefusal, PptxExportResult, PptxExportRun, PptxExportShape, PptxExportShapeKind, PptxExportSlide, PptxExportStory, PptxExportTable, PptxExportTableCell, PptxMarkdownContent, PptxMarkdownOptions, PptxSourceProvenance, PptxStructuredContent, PptxTextSpan, } from './structuredExport';
 export type { InspectPresentationOptions, OpenPresentationOptions, SavePresentationOptions, PresentationHandle, UndoCaptureMode, WasmInitInput, } from './wasm/loader';
-export type { EditSuccess, OperationFailure, OperationRefusal, PptxEditFailure, PptxEditFailureCode, PptxEditHistory, PptxEditPreview, PptxEditReceipt, PptxEditRefusal, PptxEditRequest, PptxEditResult, PptxEditSource, PptxEditStep, PptxEditTarget, PptxAnimationTarget, PptxFindMatch, PptxFindRequest, PptxFindResult, PptxFindScope, PptxParagraphText, PptxReadRequest, PptxReadResult, PptxShapeTarget, PptxSlideTarget, PptxStoryTarget, PptxStoryText, PptxTextField, PptxTextGuard, PptxTextRange, PptxTextTarget, PptxValidationResult, ValidationSuccess, } from './edits';
-export type { BlipEffect, BulletFont, CaretStop, ColorTransform, ColorValue, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, EditProfile, GeometryPathCommand, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ImageEffect, ImageCrop, ImagePrimitive, InheritedGeometry, LayoutProfile, Paint, ParagraphAlignment, ParagraphPropertiesPatch, ParagraphSnapshot, ParagraphSpacing, PictureDraft, PlaceholderPrimitive, PositionedGlyph, PositionedTextLine, PositionedTextRun, PlaceholderMapping, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, PrimitiveTransform, ShapeAdjustReceipt, ShapeDraft, ShapeText, ShapeFill, ShapeFillReceipt, ShapeGradient, ShapeKind, ShapeLineEnd, ShapeOutline, ShapePrimitive, ShapeReceipt, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapeGeometry, ShapesReceipt, ArrangeMode, ArrangeRelative, ZOrder, LineDash, LineEndType, LineDraft, ShapeAltText, TextLanguage, TextLink, TextLinkTarget, TableGrid, TableGridCell, ChartData, ChartDataSeries, SlideDisplayList, SlidePrimitive, SlideReceipt, SlideSnapshot, SlideLayoutSnapshot, HeaderFooterSettings, SlideHeaderFooterText, SlideDateText, SlideHeaderFooter, StorySnapshot, Stroke, StrokeEnd, TextAutofitMode, TextBoxPrimitive, TextInsets, TextReceipt, TextParagraphDraft, TextRunLink, TextRunSnapshot, TextStyle, TextStylePatch, TextStyleSnapshot, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableBorderEdges, TableCellRange, TableDraft, TableStyleOptions, UpdateEvent, MasterSummary, AnimationClass, AnimationDirection, AnimationDraft, AnimationEffectName, AnimationEmphasisEffect, AnimationEntranceEffect, AnimationPatch, AnimationReceipt, AnimationSnapshot, AnimationTrigger, SlideMotion, SlideTransition, SlideTransitionDirection, SlideTransitionKind, SlideTransitionPatch, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt, } from './types';
+export type { EditSuccess, OperationFailure, OperationRefusal, PptxEditFailure, PptxEditFailureCode, PptxEditHistory, PptxEditPreview, PptxEditReceipt, PptxEditRefusal, PptxEditRequest, PptxEditResult, PptxEditSource, PptxEditStep, PptxEditTarget, PptxAnimationTarget, PptxCommentTarget, PptxFindMatch, PptxFindRequest, PptxFindResult, PptxFindScope, PptxParagraphText, PptxReadRequest, PptxReadResult, PptxShapeTarget, PptxSlideTarget, PptxStoryTarget, PptxStoryText, PptxTextField, PptxTextGuard, PptxTextRange, PptxTextTarget, PptxValidationResult, ValidationSuccess, } from './edits';
+export type { BlipEffect, BulletFont, CaretStop, ColorTransform, ColorValue, CommentDraft, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, EditProfile, GeometryPathCommand, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ImageEffect, ImageCrop, ImagePrimitive, InheritedGeometry, LayoutProfile, Paint, ParagraphAlignment, ParagraphPropertiesPatch, ParagraphSnapshot, ParagraphSpacing, PictureDraft, PlaceholderPrimitive, PositionedGlyph, PositionedTextLine, PositionedTextRun, PlaceholderMapping, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxReplaceAllReceipt, PptxTextMatch, PptxTextQuery, PptxTextQueryMatch, PptxTextQueryResult, PptxTextSearchOptions, PrimitiveTransform, ShapeAdjustReceipt, ShapeDraft, ShapeText, ShapeFill, ShapeFillReceipt, ShapeGradient, ShapeKind, ShapeLineEnd, ShapeOutline, ShapePrimitive, ShapeReceipt, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapeGeometry, ShapesReceipt, ArrangeMode, ArrangeRelative, ZOrder, LineDash, LineEndType, LineDraft, ShapeAltText, TextLanguage, TextLink, TextLinkTarget, TableGrid, TableGridCell, ChartData, ChartDataSeries, SlideDisplayList, SlidePrimitive, SlideReceipt, SlideSnapshot, SlideLayoutSnapshot, HeaderFooterSettings, SlideHeaderFooterText, SlideDateText, SlideHeaderFooter, StorySnapshot, Stroke, StrokeEnd, TextAutofitMode, TextBoxPrimitive, TextInsets, TextReceipt, TextParagraphDraft, TextRunLink, TextRunSnapshot, TextStyle, TextStylePatch, TextStyleSnapshot, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableBorderEdges, TableCellRange, TableDraft, TableStyleOptions, UpdateEvent, MasterSummary, AnimationClass, AnimationDirection, AnimationDraft, AnimationEffectName, AnimationEmphasisEffect, AnimationEntranceEffect, AnimationPatch, AnimationReceipt, AnimationSnapshot, AnimationTrigger, SlideMotion, SlideTransition, SlideTransitionDirection, SlideTransitionKind, SlideTransitionPatch, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt, } from './types';
 export { ANIMATION_AMOUNTS, ANIMATION_DIRECTIONS, ANIMATION_EFFECTS, TRANSITION_BLACK, TRANSITION_DIRECTIONS } from './motion';
 /** @internal */
 export { validAnimationPatch, validTransitionPatch } from './motion';
@@ -1396,6 +1442,10 @@ export interface PresentationSlideSummary {
     animations?: number;
     /** Changes whenever its effects or the shapes inside its animated groups change; absent without effects. */
     animationsStamp?: string;
+    /** How many comment threads it has, resolved ones included; absent without any. */
+    comments?: number;
+    /** Changes whenever a comment or reply on it changes; absent without any. */
+    commentsStamp?: string;
 }
 export interface PresentationSlideLayoutSummary {
     partPath: string;
@@ -1618,6 +1668,8 @@ export declare const PRESENTATION_REPLAY_MUTATORS: {
     setAnimation: true;
     removeAnimation: true;
     moveAnimation: true;
+    setCommentText: true;
+    replaceAllText: true;
 };
 export declare function sameReplayValue(left: unknown, right: unknown): boolean;
 export declare function matchingReplayReply(local: PresentationReplayReply, remote: PresentationReplayReply): boolean;
@@ -3292,6 +3344,67 @@ export interface CommentSnapshot {
     /** Set on a reply; names the thread root. */
     parentId: string | null;
     resolved: boolean;
+    /** The shape a root comment sits on while the shape exists; its pin follows the shape. */
+    shapeId?: string;
+}
+/** A new root comment: a point of its slide in EMU, or one of its shapes. */
+export interface CommentDraft {
+    author: string;
+    initials?: string;
+    text: string;
+    /** An ISO 8601 time. */
+    created: string;
+    /** Without a point, a comment on a shape sits at the top right of the shape's top-level box. */
+    xEmu?: number;
+    yEmu?: number;
+    shapeId?: string;
+}
+/**
+ * What a find or replace looks for. Matches stay inside one paragraph and never overlap.
+ * @experimental
+ */
+export interface PptxTextQuery {
+    text: string;
+    /** Compares letters with their case; without it `a` finds `A`. */
+    matchCase?: boolean;
+    /** Only occurrences no letter, digit or underscore touches. */
+    wholeWord?: boolean;
+    /** Looks in speaker notes too; true when omitted. */
+    includeNotes?: boolean;
+}
+/**
+ * One occurrence of a query, in slide order and then in the order a slide's text reads.
+ * @experimental
+ */
+export interface PptxTextQueryMatch {
+    slideIndex: number;
+    slideId: string;
+    /** The shape and story holding it; both absent in the slide's notes. */
+    shapeId?: string;
+    storyId?: string;
+    /** UTF-16 offsets in the story, as a `range` target takes them, or in the notes. */
+    start: number;
+    end: number;
+    text: string;
+    /** The paragraph's text just before and after it. */
+    before: string;
+    after: string;
+    /** False inside a field, such as a date, which a replacement leaves alone. */
+    replaceable: boolean;
+}
+/** @experimental */
+export interface PptxTextQueryResult {
+    matches: PptxTextQueryMatch[];
+    /** More matches exist than were returned. */
+    truncated: boolean;
+}
+/** @experimental */
+export interface PptxReplaceAllReceipt {
+    replaced: number;
+    /** Matches left alone because they are in a field. */
+    skipped: number;
+    changedSlides: string[];
+    changedStories: string[];
 }
 export interface CommentReceipt {
     commentId: string;
@@ -3958,6 +4071,7 @@ export class PptxDocument {
     canUndo(): boolean;
     checkTableEditJson(args: string): void;
     clearUpdateObservation(): void;
+    commentFlavorJson(): string;
     commentsJson(): string;
     deleteSlideJson(args: string): string;
     deleteTableColumnJson(args: string): string;
@@ -3986,6 +4100,7 @@ export class PptxDocument {
      * `{"ok":true,"version","content"}` or `{"ok":false,"version","failure"}`. Nothing changes.
      */
     exportStructuredJson(options: string): string;
+    findAllTextJson(args: string): string;
     /**
      * `{"text","within"?,"limit"?}` -> `{"ok":true,"version","matches","truncated"}`.
      */
@@ -4044,6 +4159,7 @@ export class PptxDocument {
     removeShapeJson(args: string): string;
     removeShapesJson(args: string): string;
     renameSectionJson(args: string): string;
+    replaceAllTextJson(args: string): string;
     replacePictureJson(args: string): string;
     replayJson(envelope: string): string;
     replyToCommentJson(args: string): string;
@@ -4066,6 +4182,7 @@ export class PptxDocument {
     setCommentFlavorJson(args: string): string;
     setCommentPositionJson(args: string): string;
     setCommentStatusJson(args: string): string;
+    setCommentTextJson(args: string): string;
     setMasterView(on: boolean): void;
     setParagraphAlignmentJson(args: string): string;
     setParagraphPropertiesJson(args: string): string;
@@ -4228,6 +4345,7 @@ export interface InitOutput {
     readonly pptxdocument_checkTableEditJson: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_clearUpdateObservation: (a: number) => void;
     readonly pptxdocument_clientId: (a: number) => number;
+    readonly pptxdocument_commentFlavorJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_commentsJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_deleteSlideJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_deleteTableColumnJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -4244,6 +4362,7 @@ export interface InitOutput {
     readonly pptxdocument_encodeStateVector: (a: number) => [number, number];
     readonly pptxdocument_exportMarkdownJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_exportStructuredJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_findAllTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_findTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_formatTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_groupShapesJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -4285,6 +4404,7 @@ export interface InitOutput {
     readonly pptxdocument_removeShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_removeShapesJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_renameSectionJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_replaceAllTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_replacePictureJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_replayJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_replyToCommentJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -4301,6 +4421,7 @@ export interface InitOutput {
     readonly pptxdocument_setCommentFlavorJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentPositionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentStatusJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setCommentTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setMasterView: (a: number, b: number) => void;
     readonly pptxdocument_setParagraphAlignmentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setParagraphPropertiesJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -4390,10 +4511,10 @@ export type { PptxPngOptions, PptxPngTarget } from './pngOptions';
 export declare const decodeFontFace: FontDecoder;
 import type { PptxExportOptions, PptxExportResult, PptxMarkdownContent, PptxMarkdownOptions, PptxStructuredContent } from '../structuredExport';
 import type { Proposal, ProposalAcceptance, ProposalDiffSlide, ProposalEdit, ProposalPreview, ProposalStripEntry } from '../proposals';
-import type { PptxEditRequest, PptxEditResult, PptxFindRequest, PptxFindResult, PptxReadRequest, PptxReadResult, PptxTextField, PptxValidationResult } from '../edits';
+import type { PptxEditRefusal, PptxEditRequest, PptxEditResult, PptxFindRequest, PptxFindResult, PptxReadRequest, PptxReadResult, PptxTextField, PptxValidationResult } from '../edits';
 import type { CollaborationReplica, CollaborationUpdateOrigin } from '../collaboration/types';
 import type { AnimationDraft, AnimationPatch, AnimationReceipt, SlideMotion, SlideTransitionPatch } from '../types';
-import type { CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ArrangeMode, ArrangeRelative, LineDraft, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions, MasterSummary, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt } from '../types';
+import type { CommentDraft, CommentFlavor, CommentReceipt, CommentSnapshot, PptxReplaceAllReceipt, PptxTextQuery, PptxTextQueryResult, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ArrangeMode, ArrangeRelative, LineDraft, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions, MasterSummary, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt } from '../types';
 export type WasmInitInput = InitInput | Promise<InitInput>;
 export interface InspectPresentationOptions {
     includeMedia?: boolean;
@@ -4515,6 +4636,22 @@ export interface PresentationHandle extends CollaborationReplica {
     applyEdits(request: PptxEditRequest): PptxEditResult;
     /** Literal search in slide order. */
     searchText(query: string, options?: PptxTextSearchOptions): PptxTextMatch[];
+    /**
+     * Every occurrence of `query` in the slides' text, tables and notes, with the text around it,
+     * at most `limit` (10,000 by default and at most).
+     * @experimental
+     */
+    findAllText(query: PptxTextQuery, options?: {
+        limit?: number;
+    }): PptxTextQueryResult;
+    /**
+     * Replaces every occurrence of `query` a replacement can change, as one change and one undo
+     * step; an empty `replacement` deletes them.
+     * @experimental
+     */
+    replaceAllText(query: PptxTextQuery, replacement: string): ({
+        ok: true;
+    } & PptxReplaceAllReceipt) | PptxEditRefusal;
     registerFont(face: PptxFontFace): number;
     /** Registers a face drawn only where a run's own face has no glyph. */
     registerFallbackFont(face: PptxFontFace): number;
@@ -4683,15 +4820,15 @@ export interface PresentationHandle extends CollaborationReplica {
     bringShapeForward(slideId: string, shapeId: string): ShapeZOrderReceipt;
     /** Swaps a shape one step earlier in its slide's paint order. */
     sendShapeBackward(slideId: string, shapeId: string): ShapeZOrderReceipt;
-    /** Adds a slide comment; coordinates are EMU. */
-    addComment(slideId: string, comment: {
-        author: string;
-        initials?: string;
-        text: string;
-        created: string;
-        xEmu?: number;
-        yEmu?: number;
-    }): CommentReceipt;
+    /** Adds a slide comment at a point, in EMU, or on a shape of the slide. */
+    addComment(slideId: string, comment: CommentDraft): CommentReceipt;
+    /**
+     * `addComment`, first giving a deck without comments modern threads, which can be resolved.
+     * One undo step.
+     */
+    startCommentThread(slideId: string, comment: CommentDraft): CommentReceipt;
+    /** Replaces a comment's or reply's text. */
+    setCommentText(commentId: string, text: string): CommentReceipt;
     /** Replies to a root comment in either flavor. */
     replyToComment(commentId: string, reply: {
         author: string;
@@ -4710,6 +4847,8 @@ export interface PresentationHandle extends CollaborationReplica {
     /** Only legal while the deck has no comments. */
     setCommentFlavor(flavor: CommentFlavor): CommentFlavor;
     comments(): CommentSnapshot[];
+    /** Legacy comments or modern threads; only modern ones can be resolved. */
+    commentFlavor(): CommentFlavor;
     moveShape(slideId: string, shapeId: string, x: number, y: number): TransformReceipt;
     moveShapeProfiled(slideId: string, shapeId: string, x: number, y: number): Profiled<TransformReceipt>;
     resizeShape(slideId: string, shapeId: string, width: number, height: number): TransformReceipt;
@@ -4735,7 +4874,7 @@ export declare class PresentationPeerError extends Error {
     readonly code: string;
     constructor(code: string, message: string);
 }
-declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "setSlideHidden", "setSlideBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "setSlideTransition", "addAnimation", "setAnimation", "removeAnimation", "moveAnimation", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
+declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "setSlideHidden", "setSlideBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "setSlideTransition", "addAnimation", "setAnimation", "removeAnimation", "moveAnimation", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "setCommentText", "replaceAllText", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
 /** @internal */
 export type PresentationReplayOp = {
     [K in typeof replayMethods[number]]: {

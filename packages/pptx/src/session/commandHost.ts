@@ -64,6 +64,8 @@ import {
   type PresentationCommandObjectSelection,
   type PresentationCommandObjectTarget,
   type PresentationCommandParagraphState,
+  type PresentationRichParagraph,
+  type PresentationRichRun,
 } from './commandProtocol';
 
 type FontModule = typeof import('./commandDefaultFonts');
@@ -138,7 +140,8 @@ export function registerPresentationCommandHandlers(
     | { kind: 'batch'; request: PptxEditRequest; result?: PptxEditResult; receipt?: PresentationHistoryReceipt; dirty?: string[] }
     | { kind: 'font'; font: { family: string; bytes: ArrayBuffer; bold?: boolean; italic?: boolean }; fallback: boolean; fontId?: number }
     | { kind: 'insertSlide'; index: number; layoutPartPath?: string; receipt?: PresentationHistoryReceipt }
-    | { kind: 'insertion'; slideId: string; draft: ShapeDraft | PresetShapeDraft | PictureDraft; receipt?: ShapeReceipt }
+    | { kind: 'insertion'; slideId: string; draft: ShapeDraft | PresetShapeDraft | PictureDraft; receipt?: ShapeReceipt;
+      paragraphs?: PresentationRichParagraph[] }
     | { kind: 'object'; object: PresentationCommandObjectSelection; extra?: string[] }
     | { kind: 'transform'; object: PresentationCommandObjectSelection; rect: ShapeRect; move: boolean }
     | { kind: 'history'; direction: 'undo' | 'redo'; receipt?: PresentationHistoryReceipt }
@@ -155,7 +158,7 @@ export function registerPresentationCommandHandlers(
     | { kind: 'paragraph'; selection: PresentationCommandSelection; properties: ParagraphPropertiesPatch }
     | { kind: 'link'; selection: PresentationCommandSelection; start: number; end: number; link: HyperlinkTarget | null }
     | { kind: 'text'; selection: PresentationCommandSelection; start: number; end: number;
-      text: string; style?: TextStyle };
+      text: string; style?: TextStyle; paragraphs?: PresentationRichParagraph[] };
   type Mutation = { seq: number; story: string; start: number; deleted: number; inserted: number;
     version: string; beforeText: string };
   type FormattingProjection = { formatting: TextStyleSnapshot; alignment: ParagraphAlignment | null;
@@ -1238,6 +1241,11 @@ export function registerPresentationCommandHandlers(
             }
           }
         }
+        if (command.payload.paragraphs !== undefined) {
+          const paragraphs = richParagraphs(command.payload.paragraphs, null);
+          if (!paragraphs || textDraft.text !== '') return 'invalid-payload';
+          return { kind: 'insertion', slideId, draft: textDraft, paragraphs };
+        }
         return { kind: 'insertion', slideId, draft: textDraft };
       }
       if (command.kind === 'insertShape') {
@@ -1604,6 +1612,7 @@ export function registerPresentationCommandHandlers(
     let end = Math.max(at.anchor, at.focus);
     let text = '';
     let style: TextStyle | undefined;
+    let paragraphs: PresentationRichParagraph[] | undefined;
     switch (command.kind) {
       case 'insertText':
       case 'replaceText':
@@ -1612,6 +1621,10 @@ export function registerPresentationCommandHandlers(
         style = command.payload.style;
         if (!validStyle(style)) return 'invalid-payload';
         if (style) style = Object.fromEntries(Object.entries(style).filter(([, value]) => value !== undefined));
+        if (command.kind === 'replaceText' && command.payload.paragraphs !== undefined) {
+          paragraphs = richParagraphs(command.payload.paragraphs, text) ?? undefined;
+          if (!paragraphs) return 'invalid-payload';
+        }
         break;
       case 'paragraphBreak':
         text = '\n';
@@ -1692,7 +1705,7 @@ export function registerPresentationCommandHandlers(
         style = { ...style, strike: undefined };
       }
     }
-    return { kind: 'text', selection: { ...at }, start, end, text, style };
+    return { kind: 'text', selection: { ...at }, start, end, text, style, ...(paragraphs ? { paragraphs } : {}) };
   }
 
   function mapConfirmedPoint(at: PresentationCommandSelection, basisSeq: number): PresentationCommandSelection {
@@ -1924,6 +1937,10 @@ export function registerPresentationCommandHandlers(
       admitted.receipt = command.kind === 'insertTextBox' ? opened.addTextBox(admitted.slideId, admitted.draft as ShapeDraft)
         : command.kind === 'insertShape' ? opened.addShape(admitted.slideId, admitted.draft as PresetShapeDraft)
         : opened.addPicture(admitted.slideId, admitted.draft as PictureDraft);
+      if (admitted.paragraphs) {
+        insertRich(opened, `story:${admitted.receipt.shapeId}:0`, 0, admitted.paragraphs,
+          { ...DEFAULT_EDITOR_TEXT_STYLE, ...(admitted.draft as ShapeDraft).style });
+      }
       opened.addUndoBoundary();
       refreshMetadata();
       const content = opened.readCommandContent();
@@ -2005,7 +2022,7 @@ export function registerPresentationCommandHandlers(
       opened.addUndoBoundary();
       return true;
     }
-    const { start, end, text, style } = admitted;
+    const { start, end, text, style, paragraphs: rich } = admitted;
     const at = admitted.selection;
     objectSelection = null;
     if (marksAt(at) !== storedMarks) clearMarks();
@@ -2028,15 +2045,19 @@ export function registerPresentationCommandHandlers(
         else opened.deleteText(at.storyId, start, end);
       }
       let offset = start;
-      const paragraphs = text.split('\n');
-      for (const [index, paragraph] of paragraphs.entries()) {
-        if (index > 0) {
-          opened.insertParagraphBreak(at.storyId, offset);
-          offset += 1;
-        }
-        if (paragraph.length > 0) {
-          opened.insertText(at.storyId, offset, paragraph, style && insertionStyle(style));
-          offset += paragraph.length;
+      if (rich) {
+        insertRich(opened, at.storyId, offset, rich, style ?? {});
+      } else {
+        const paragraphs = text.split('\n');
+        for (const [index, paragraph] of paragraphs.entries()) {
+          if (index > 0) {
+            opened.insertParagraphBreak(at.storyId, offset);
+            offset += 1;
+          }
+          if (paragraph.length > 0) {
+            opened.insertText(at.storyId, offset, paragraph, style && insertionStyle(style));
+            offset += paragraph.length;
+          }
         }
       }
       if (grouped) typing = { target: storyKey(at), group, time, kind: command.kind, position: start + text.length };
@@ -2401,6 +2422,7 @@ export function registerPresentationCommandHandlers(
         case 'encodeStateAsUpdate': return opened.encodeStateAsUpdate(args[0] as Uint8Array | undefined);
         case 'snapshot': return opened.snapshot();
         case 'comments': return opened.comments();
+        case 'commentFlavor': return opened.commentFlavor();
         case 'story': return opened.story(args[0] as string);
         case 'findText': return opened.findText(args[0] as Parameters<PresentationHandle['findText']>[0]);
         case 'validateEdits': return readOnly ? { ok: false as const, version,
@@ -2412,6 +2434,8 @@ export function registerPresentationCommandHandlers(
         case 'previewProposal': return opened.previewProposal(args[0] as string);
         case 'layoutSlide': return withDefaultPaintFonts(opened.layoutSlide(args[0] as number));
         case 'slideMotion': return opened.slideMotion(args[0] as string);
+        case 'findAllText': return opened.findAllText(args[0] as Parameters<PresentationHandle['findAllText']>[0],
+          args[1] as Parameters<PresentationHandle['findAllText']>[1]);
         case 'layoutProposalSlide': return withDefaultPaintFonts(opened.layoutProposalSlide(args[0] as string, args[1] as number));
         case 'proposalSlideStrip': return opened.proposalSlideStrip(args[0] as string);
         case 'layoutProposalDiffSlideById':
@@ -2543,6 +2567,67 @@ function validText(value: unknown): value is string {
       (point >= 0xe000 && point <= 0xfffd) || point >= 0x10000)) return false;
   }
   return true;
+}
+
+/** Inserts pasted paragraphs at `offset` of a story, then their links and list markers. */
+function insertRich(opened: PresentationHandle, storyId: string, offset: number,
+  paragraphs: readonly PresentationRichParagraph[], style: TextStyle): void {
+  const links: { start: number; end: number; href: string }[] = [];
+  const lists: { start: number; end: number; paragraph: PresentationRichParagraph }[] = [];
+  for (const [index, paragraph] of paragraphs.entries()) {
+    if (index > 0) {
+      opened.insertParagraphBreak(storyId, offset);
+      offset += 1;
+    }
+    const first = offset;
+    for (const run of paragraph.runs) {
+      if (!run.text.length) continue;
+      opened.insertText(storyId, offset, run.text, insertionStyle({ ...style, ...run.style }));
+      if (run.link) links.push({ start: offset, end: offset + run.text.length, href: run.link });
+      offset += run.text.length;
+    }
+    if (paragraph.list || paragraph.level) lists.push({ start: first, end: offset, paragraph });
+  }
+  for (const link of links) opened.setTextLink(storyId, link.start, link.end, { kind: 'url', href: link.href });
+  for (const { start, end, paragraph } of lists) {
+    opened.setParagraphProperties(storyId, start, end, {
+      ...(paragraph.list === 'bullet' ? { bullet: { char: '•' } } : {}),
+      ...(paragraph.list === 'number' ? { numbering: { scheme: 'arabicPeriod' } } : {}),
+      ...(paragraph.level ? { level: paragraph.level } : {}),
+    });
+  }
+}
+
+const RICH_LINK = /^(https?:\/\/|mailto:|tel:)/iu;
+
+/** Pasted paragraphs whose runs read `text`, with their styles cleaned, or `null` when they do not. */
+function richParagraphs(value: unknown, text: string | null): PresentationRichParagraph[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 10_000) return null;
+  const paragraphs: PresentationRichParagraph[] = [];
+  for (const entry of value as unknown[]) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    const { runs, list, level } = entry as Record<string, unknown>;
+    if (!Array.isArray(runs) || runs.length > 10_000) return null;
+    if (list !== undefined && list !== 'bullet' && list !== 'number') return null;
+    if (level !== undefined && !(Number.isSafeInteger(level) && (level as number) >= 0 && (level as number) <= 8)) return null;
+    const cleaned: PresentationRichRun[] = [];
+    for (const run of runs as unknown[]) {
+      if (!run || typeof run !== 'object' || Array.isArray(run)) return null;
+      const { text: runText, style, link } = run as Record<string, unknown>;
+      if (typeof runText !== 'string' || runText.includes('\n') || !validStyle(style)) return null;
+      if (link !== undefined && !(typeof link === 'string' && link.length <= 2048 && RICH_LINK.test(link) && validText(link))) {
+        return null;
+      }
+      const kept = style ? Object.fromEntries(Object.entries(style as TextStyle)
+        .filter(([, item]) => item !== undefined)) as TextStyle : undefined;
+      cleaned.push({ text: runText, ...(kept && Object.keys(kept).length ? { style: kept } : {}),
+        ...(link ? { link: link as string } : {}) });
+    }
+    paragraphs.push({ runs: cleaned, ...(list ? { list: list as 'bullet' | 'number' } : {}),
+      ...(level ? { level: level as number } : {}) });
+  }
+  const joined = paragraphs.map((paragraph) => paragraph.runs.map((run) => run.text).join('')).join('\n');
+  return (text === null ? validText(joined) && joined.length <= 0xfffffffe : joined === text) ? paragraphs : null;
 }
 
 function validStyle(value: unknown): value is TextStyle | undefined {
