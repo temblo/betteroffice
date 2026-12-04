@@ -241,13 +241,14 @@ export interface PresentationHandle extends CollaborationReplica {
   searchText(query: string, options?: PptxTextSearchOptions): PptxTextMatch[];
   /**
    * Every occurrence of `query` in the slides' text, tables and notes, with the text around it,
-   * at most `limit` (10,000 by default and at most).
+   * at most `limit` (10,000 by default and at most). Ignores case unless `query.matchCase` is
+   * true, unlike `findText`, which matches case by default.
    * @experimental
    */
   findAllText(query: PptxTextQuery, options?: { limit?: number }): PptxTextQueryResult;
   /**
    * Replaces every occurrence of `query` a replacement can change, as one change and one undo
-   * step; an empty `replacement` deletes them.
+   * step; an empty `replacement` deletes them. Ignores case unless `query.matchCase` is true.
    * @experimental
    */
   replaceAllText(query: PptxTextQuery, replacement: string): ({ ok: true } & PptxReplaceAllReceipt) | PptxEditRefusal;

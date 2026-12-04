@@ -547,7 +547,10 @@ export interface CommentDraft {
  */
 export interface PptxTextQuery {
   text: string;
-  /** Compares letters with their case; without it `a` finds `A`. */
+  /**
+   * Compares letters with their case. False when omitted, so `a` finds `A`; `findText` and a
+   * `search` target instead match case unless `matchCase` is false.
+   */
   matchCase?: boolean;
   /** Only occurrences no letter, digit or underscore touches. */
   wholeWord?: boolean;

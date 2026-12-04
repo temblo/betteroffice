@@ -131,7 +131,9 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
   selectComment(commentId: string | null): Promise<void>;
   /**
    * Every occurrence of `query` in the slides' text, tables and notes, as a find dialog lists
-   * them, at most `limit` (10,000 by default and at most). Works while `readOnly`.
+   * them, at most `limit` (10,000 by default and at most). Works while `readOnly`. Ignores case
+   * unless `query.matchCase` is true, unlike `findText` and the `search` targets of `applyEdits`,
+   * which match case unless `matchCase` is false.
    * @experimental
    */
   findAll(query: PptxTextQuery, options?: { limit?: number }): Promise<PptxTextQueryResult>;

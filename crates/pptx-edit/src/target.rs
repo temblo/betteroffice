@@ -84,7 +84,8 @@ impl TextRange {
 pub enum TextTarget {
     Range(TextRange),
     /// The one paragraph-local occurrence of `text` in the story: exact and case-sensitive
-    /// unless `match_case` is false, a whole word or not with `whole_word`.
+    /// unless `match_case` is false, a whole word or not with `whole_word`. `find_all_text`
+    /// instead ignores case unless asked.
     Search {
         within: StoryTarget,
         text: String,
@@ -205,7 +206,8 @@ pub struct FindRequest {
     /// Defaults to 100; at most 10,000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
-    /// Defaults to true; false compares letters without their case.
+    /// Defaults to true; false compares letters without their case. `find_all_text` instead
+    /// ignores case unless asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub match_case: Option<bool>,
     /// Only occurrences no letter, digit or underscore touches.

@@ -290,7 +290,8 @@ export interface PptxTextRange extends PptxStoryTarget {
 }
 /**
  * An explicit range, or the one paragraph-local match of `text`: exact and case-sensitive unless
- * `matchCase` is false, a whole word with `wholeWord`.
+ * `matchCase` is false, a whole word with `wholeWord`. `findAllText` and replace all instead
+ * ignore case unless `matchCase` is true.
  */
 export type PptxTextTarget = ({
     kind: 'range';
@@ -845,7 +846,10 @@ export interface PptxFindRequest {
     within?: PptxFindScope;
     /** Defaults to 100; at most 10,000. */
     limit?: number;
-    /** Defaults to true; false compares letters without their case. */
+    /**
+     * Defaults to true; false compares letters without their case. `findAllText` and replace all
+     * instead ignore case unless `matchCase` is true.
+     */
     matchCase?: boolean;
     /** Only occurrences no letter, digit or underscore touches. */
     wholeWord?: boolean;
@@ -3370,7 +3374,10 @@ export interface CommentDraft {
  */
 export interface PptxTextQuery {
     text: string;
-    /** Compares letters with their case; without it `a` finds `A`. */
+    /**
+     * Compares letters with their case. False when omitted, so `a` finds `A`; `findText` and a
+     * `search` target instead match case unless `matchCase` is false.
+     */
     matchCase?: boolean;
     /** Only occurrences no letter, digit or underscore touches. */
     wholeWord?: boolean;
@@ -4643,7 +4650,8 @@ export interface PresentationHandle extends CollaborationReplica {
     searchText(query: string, options?: PptxTextSearchOptions): PptxTextMatch[];
     /**
      * Every occurrence of `query` in the slides' text, tables and notes, with the text around it,
-     * at most `limit` (10,000 by default and at most).
+     * at most `limit` (10,000 by default and at most). Ignores case unless `query.matchCase` is
+     * true, unlike `findText`, which matches case by default.
      * @experimental
      */
     findAllText(query: PptxTextQuery, options?: {
@@ -4651,7 +4659,7 @@ export interface PresentationHandle extends CollaborationReplica {
     }): PptxTextQueryResult;
     /**
      * Replaces every occurrence of `query` a replacement can change, as one change and one undo
-     * step; an empty `replacement` deletes them.
+     * step; an empty `replacement` deletes them. Ignores case unless `query.matchCase` is true.
      * @experimental
      */
     replaceAllText(query: PptxTextQuery, replacement: string): ({

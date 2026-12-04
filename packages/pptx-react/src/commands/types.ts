@@ -351,7 +351,8 @@ export interface PptxCommandArgs {
   replaceText: { match: PptxTextQueryMatch; replacement: string };
   /**
    * Replaces every match of `query` a replacement can change, in slides, tables and notes; one
-   * change and one undo step. An empty replacement deletes them.
+   * change and one undo step. An empty replacement deletes them. Ignores case unless
+   * `query.matchCase` is true, as `api.findAll` does.
    */
   replaceAll: { query: PptxTextQuery; replacement: string };
 }

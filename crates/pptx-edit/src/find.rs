@@ -21,7 +21,8 @@ pub const MAX_REPLACED_MATCHES: usize = 200_000;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TextQuery {
     pub text: String,
-    /// Compares letters with their case; without it `a` finds `A`.
+    /// Compares letters with their case. False when omitted, so `a` finds `A`; `find_text` and a
+    /// `search` target instead match case unless `match_case` is false.
     #[serde(default)]
     pub match_case: bool,
     /// Only occurrences no letter, digit or underscore touches.

@@ -90,7 +90,8 @@ export interface PptxTextRange extends PptxStoryTarget {
 
 /**
  * An explicit range, or the one paragraph-local match of `text`: exact and case-sensitive unless
- * `matchCase` is false, a whole word with `wholeWord`.
+ * `matchCase` is false, a whole word with `wholeWord`. `findAllText` and replace all instead
+ * ignore case unless `matchCase` is true.
  */
 export type PptxTextTarget =
   | ({ kind: 'range' } & PptxTextRange)
@@ -490,7 +491,10 @@ export interface PptxFindRequest {
   within?: PptxFindScope;
   /** Defaults to 100; at most 10,000. */
   limit?: number;
-  /** Defaults to true; false compares letters without their case. */
+  /**
+   * Defaults to true; false compares letters without their case. `findAllText` and replace all
+   * instead ignore case unless `matchCase` is true.
+   */
   matchCase?: boolean;
   /** Only occurrences no letter, digit or underscore touches. */
   wholeWord?: boolean;
