@@ -385,6 +385,39 @@ const rows: Row<Pptx>[] = [
   },
   { method: 'PptxDocument.deleteTableColumnJson', mutates: true, call: ({ doc }) => doc.deleteTableColumnJson(table(doc, { index: 1 })) },
   {
+    method: 'PptxDocument.addTableJson',
+    mutates: true,
+    call: ({ doc }) => doc.addTableJson(json({ slideId: slideId(doc, 1), draft: { name: 'Added table', rows: 2, columns: 3, cells: [['A', 'B']] } })),
+  },
+  {
+    method: 'PptxDocument.setTableCellFillJson',
+    mutates: true,
+    call: ({ doc }) => doc.setTableCellFillJson(table(doc, { range: { firstRow: 0, firstColumn: 0, lastRow: 1, lastColumn: 1 }, color: '#ABCDEF' })),
+  },
+  {
+    method: 'PptxDocument.setTableCellBordersJson',
+    mutates: true,
+    call: ({ doc }) => doc.setTableCellBordersJson(table(doc, { range: { firstRow: 0, firstColumn: 0, lastRow: 1, lastColumn: 1 },
+      border: { edges: 'outside', color: '#112233', widthPt: 2 } })),
+  },
+  {
+    method: 'PptxDocument.mergeTableCellsJson',
+    mutates: true,
+    call: ({ doc }) => doc.mergeTableCellsJson(table(doc, { range: { firstRow: 0, firstColumn: 0, lastRow: 0, lastColumn: 1 } })),
+  },
+  defineRow({
+    method: 'PptxDocument.splitTableCellJson',
+    mutates: true,
+    setup: ({ doc }: Pptx) => doc.mergeTableCellsJson(table(doc, { range: { firstRow: 0, firstColumn: 0, lastRow: 1, lastColumn: 0 } })),
+    call: ({ doc }) => doc.splitTableCellJson(table(doc, { row: 1, column: 0 })),
+  }),
+  { method: 'PptxDocument.distributeTableJson', mutates: true, call: ({ doc }) => doc.distributeTableJson(table(doc, { axis: 'columns' })) },
+  {
+    method: 'PptxDocument.setTableStyleOptionsJson',
+    mutates: true,
+    call: ({ doc }) => doc.setTableStyleOptionsJson(table(doc, { options: { firstRow: true, bandRow: true } })),
+  },
+  {
     method: 'PptxDocument.checkTableEditJson',
     voidReason: 'a valid edit passes by not throwing',
     call: ({ doc }) => doc.checkTableEditJson(table(doc, { edit: 'deleteRow', index: 0 })),
@@ -419,6 +452,22 @@ const rows: Row<Pptx>[] = [
     method: 'PptxDocument.addPictureJson',
     mutates: true,
     call: ({ doc }) => doc.addPictureJson(json({ slideId: slideId(doc, 1), name: 'Added picture', rect: RECT, contentType: 'image/png', mediaBase64: PNG_BASE64 })),
+  },
+  {
+    method: 'PptxDocument.setPictureCropJson',
+    mutates: true,
+    call: ({ doc }) => doc.setPictureCropJson(json({ ...ids(doc, 'Picture'), crop: { left: 0.25, top: 0, right: 0, bottom: 0.1 } })),
+  },
+  {
+    method: 'PptxDocument.replacePictureJson',
+    mutates: true,
+    call: ({ doc }) => doc.replacePictureJson(json({ ...ids(doc, 'Picture'), media: { contentType: 'image/png', mediaBase64: PNG_BASE64 } })),
+  },
+  { method: 'PptxDocument.resetPictureJson', mutates: true, call: ({ doc }) => doc.resetPictureJson(json({ ...ids(doc, 'Picture'), size: true })) },
+  {
+    method: 'PptxDocument.setShapeAltTextJson',
+    mutates: true,
+    call: ({ doc }) => doc.setShapeAltTextJson(json({ ...ids(doc, 'Picture'), altText: { title: 'Logo', description: 'A pixel', decorative: true } })),
   },
   { method: 'PptxDocument.removeShapeJson', mutates: true, call: ({ doc }) => doc.removeShapeJson(json(ids(doc, 'Picture'))) },
   { method: 'PptxDocument.bringShapeToFrontJson', mutates: true, call: ({ doc }) => doc.bringShapeToFrontJson(json(ids(doc, 'Title'))) },
