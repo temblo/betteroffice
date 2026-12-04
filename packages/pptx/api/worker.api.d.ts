@@ -451,7 +451,7 @@ export type PptxEditStep = {
     picture: PictureMedia;
     name?: string;
 }
-/** Hides a slide from the slideshow, or shows it again. */
+/** Hides a slide from the slideshow, or shows it again; a batch that would leave no slide shown is refused as `invalid-step`. */
  | {
     op: 'setSlideHidden';
     target: PptxSlideTarget;

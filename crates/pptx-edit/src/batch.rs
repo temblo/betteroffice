@@ -547,7 +547,8 @@ pub enum EditStep {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
     },
-    /// Hides a slide from the slideshow, or shows it again.
+    /// Hides a slide from the slideshow, or shows it again; a batch that would leave no slide
+    /// shown is refused.
     SetSlideHidden {
         target: SlideTarget,
         hidden: bool,

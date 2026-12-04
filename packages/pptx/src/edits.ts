@@ -270,7 +270,7 @@ export type PptxEditStep =
     }
   /** A picture on top of the slide; the receipt names it. */
   | { op: 'addPicture'; target: PptxSlideTarget; rect: ShapeRect; picture: PictureMedia; name?: string }
-  /** Hides a slide from the slideshow, or shows it again. */
+  /** Hides a slide from the slideshow, or shows it again; a batch that would leave no slide shown is refused as `invalid-step`. */
   | { op: 'setSlideHidden'; target: PptxSlideTarget; hidden: boolean }
   /** Stretches an image over the slide as its background, checked as a picture's image is. */
   | { op: 'setSlideBackgroundPicture'; target: PptxSlideTarget; picture: PictureMedia }
