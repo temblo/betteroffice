@@ -1571,10 +1571,15 @@ fn append_relationships(bytes: Vec<u8>, children: &[XmlNode]) -> Option<Vec<u8>>
         };
         additions.extend(serialize_xml_fragment(child));
     }
-    let mut reader = quick_xml::Reader::from_reader(bytes.as_slice());
+    let bom = if bytes.starts_with(b"\xEF\xBB\xBF") {
+        3
+    } else {
+        0
+    };
+    let mut reader = quick_xml::Reader::from_reader(&bytes[bom..]);
     let mut depth = 0;
     loop {
-        let start = reader.buffer_position() as usize;
+        let start = bom + reader.buffer_position() as usize;
         match reader.read_event().ok()? {
             quick_xml::events::Event::Start(_) => depth += 1,
             quick_xml::events::Event::End(_) => {

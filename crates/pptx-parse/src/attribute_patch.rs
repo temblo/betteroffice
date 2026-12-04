@@ -13,10 +13,16 @@ pub(crate) fn patch_attributes(
     if !collect(before, after, &mut changes) {
         return None;
     }
+    let bom = if bytes.starts_with(b"\xEF\xBB\xBF") {
+        3
+    } else {
+        0
+    };
+    let (prefix, bytes) = bytes.split_at(bom);
     let mut reader = Reader::from_reader(bytes);
     let mut index = 0;
     let mut cursor = 0;
-    let mut output = Vec::new();
+    let mut output = prefix.to_vec();
     loop {
         let start = reader.buffer_position() as usize;
         match reader.read_event().ok()? {
@@ -143,5 +149,28 @@ pub(crate) fn patch_start(
                 output.extend_from_slice(&bytes[value_end..pos]);
             }
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use crate::xml::{ParseBudget, XmlNode, parse_xml};
+
+    #[test]
+    fn a_byte_order_mark_does_not_shift_the_patched_element() {
+        let source = "\u{feff}<?xml version=\"1.0\"?><Relationships xmlns=\"r\"><Relationship Target=\"/a.xml\" Id=\"x\" /></Relationships>";
+        let limits = crate::ParseLimits::default();
+        let before = parse_xml(source.as_bytes(), "rels", &mut ParseBudget::new(&limits)).unwrap();
+        let mut after = before.clone();
+        let XmlNode::Element(relationship) = &mut after.children[0] else {
+            panic!("a relationship")
+        };
+        relationship
+            .attributes
+            .insert("Target".into(), "../b.xml".into());
+        let patched = super::patch_attributes(source.as_bytes(), &before, &after).unwrap();
+        assert_eq!(
+            String::from_utf8(patched).unwrap(),
+            source.replace("/a.xml", "../b.xml")
+        );
     }
 }
