@@ -404,6 +404,12 @@ pub enum EditStep {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         decorative: Option<bool>,
     },
+    /// Replaces a chart's data with `table`: its caches, and its workbook when the file holds
+    /// it. Refused for charts whose data cannot be edited and for tables past the limits.
+    SetChartData {
+        target: ShapeTarget,
+        table: crate::ChartTable,
+    },
     /// Adds a table on top of the slide; the receipt names it.
     AddTable {
         target: SlideTarget,
@@ -966,6 +972,7 @@ enum Property {
     Adjust,
     Orientation,
     AltText,
+    ChartData,
 }
 
 enum Effect {
@@ -1022,6 +1029,7 @@ enum Effect {
     Picture(PictureMedia),
     ResetPicture(bool),
     AltText(AltTextDraft),
+    ChartData(crate::ChartTable),
     Table(TableDraft),
     TableLine(
         TableEdit,
@@ -2622,6 +2630,7 @@ fn plan_step(
         | EditStep::ReplacePicture { .. }
         | EditStep::ResetPicture { .. }
         | EditStep::SetAltText { .. } => plan_picture(deck, index, step),
+        EditStep::SetChartData { target, table } => plan_chart(session, deck, index, target, table),
         EditStep::AddTable { .. }
         | EditStep::InsertTableRow { .. }
         | EditStep::DeleteTableRow { .. }
@@ -2852,6 +2861,7 @@ fn target_slide(step: &EditStep) -> Option<&str> {
         | EditStep::ReplacePicture { target, .. }
         | EditStep::ResetPicture { target, .. }
         | EditStep::SetAltText { target, .. }
+        | EditStep::SetChartData { target, .. }
         | EditStep::InsertTableRow { target, .. }
         | EditStep::DeleteTableRow { target, .. }
         | EditStep::InsertTableColumn { target, .. }
@@ -3618,6 +3628,41 @@ fn plan_picture(deck: &Deck<'_>, index: u32, step: &EditStep) -> Result<Planned,
     ))
 }
 
+fn plan_chart(
+    session: &DeckSession,
+    deck: &Deck<'_>,
+    index: u32,
+    target: &ShapeTarget,
+    table: &crate::ChartTable,
+) -> Result<Planned, EditFailure> {
+    let requested = EditTarget::Shape(target.clone());
+    let shape = slide_shape(deck, target, &requested)?;
+    let read = session
+        .chart_data(&target.slide_id, &shape.id)
+        .map_err(|error| unsupported(error.to_string(), &requested))?;
+    if let Some(refusal) = read.refusal {
+        return Err(unsupported(
+            format!(
+                "the data of chart {} cannot be edited: {}",
+                quoted(&shape.id),
+                crate::chart::refusal_text(refusal)
+            ),
+            &requested,
+        ));
+    }
+    table
+        .validate(read.source_series)
+        .map_err(|error| invalid(error, &requested))?;
+    Ok(Planned::property(
+        index,
+        requested,
+        &target.slide_id,
+        Some(&shape.id),
+        Property::ChartData,
+        Some(Effect::ChartData(table.clone())),
+    ))
+}
+
 fn plan_table(
     session: &DeckSession,
     deck: &Deck<'_>,
@@ -3905,6 +3950,9 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
             }
             Some(Effect::AltText(draft)) => {
                 stage.set_shape_alt_text(&context, slide, shape, draft)?;
+            }
+            Some(Effect::ChartData(table)) => {
+                stage.set_chart_data(&context, slide, shape, table)?;
             }
             Some(Effect::Table(draft)) => {
                 return Ok(made_shapes(vec![
@@ -4354,6 +4402,8 @@ impl DeckSession {
                 == crate::save::collect_east_asian_fonts(&self.doc, &plan.before)?
             && (plan.masters_before.is_empty()
                 || stage.master_snapshots(&stage.render_package())? == plan.masters_before)
+            && crate::chart::live_tables(&stage.doc.transact())
+                == crate::chart::live_tables(&self.doc.transact())
         {
             return Ok(Ok(None));
         }

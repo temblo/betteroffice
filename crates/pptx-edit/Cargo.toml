@@ -38,6 +38,8 @@ yrs = "0.27.3"
 
 [dev-dependencies]
 ooxml-opc.workspace = true
+xlsx-model.workspace = true
+xlsx-parse.workspace = true
 
 [[test]]
 name = "attach_scaling"

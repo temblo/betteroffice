@@ -437,6 +437,8 @@ dependencies = [
  "betteroffice-ooxml-text",
  "betteroffice-opc",
  "betteroffice-pptx-parse",
+ "betteroffice-xlsx-model",
+ "betteroffice-xlsx-parse",
  "js-sys",
  "serde",
  "serde_json",

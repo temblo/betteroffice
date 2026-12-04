@@ -32,6 +32,7 @@ use pptx_edit::{
     TextParagraphDraft, TextReceipt, TextSearchMatch, TextStyle, TextStylePatch, TransformReceipt,
     UndoCaptureMode, UpdateEvent, UpdateSubscription, ValidationOutcome,
 };
+use pptx_edit::{ChartDataReceipt, ChartDataSnapshot, ChartTable};
 use pptx_edit::{EditSource, ReplaceAllOutcome, TextQuery, TextQueryResult};
 use pptx_edit::{
     MasterSummary, SectionReceipt, SectionSnapshot, SlideBackgroundDraft, SlideSize, SlideSizeMode,
@@ -1393,6 +1394,24 @@ impl Presentation {
         Ok(self
             .session
             .set_shape_alt_text(context, slide_id, shape_id, draft)?)
+    }
+
+    /// A chart's data, where its workbook lives and whether it can be edited.
+    pub fn chart_data(&self, slide_id: &str, shape_id: &str) -> Result<ChartDataSnapshot> {
+        Ok(self.session.chart_data(slide_id, shape_id)?)
+    }
+
+    /// Replaces a chart's data as one change.
+    pub fn set_chart_data(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        shape_id: &str,
+        table: &ChartTable,
+    ) -> Result<ChartDataReceipt> {
+        Ok(self
+            .session
+            .set_chart_data(context, slide_id, shape_id, table)?)
     }
 
     #[allow(clippy::too_many_arguments)]

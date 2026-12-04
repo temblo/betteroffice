@@ -38,6 +38,7 @@ export const pptxdocument_bringShapeForwardJson: (a: number, b: number, c: numbe
 export const pptxdocument_bringShapeToFrontJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_canRedo: (a: number) => number;
 export const pptxdocument_canUndo: (a: number) => number;
+export const pptxdocument_chartDataJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_checkTableEditJson: (a: number, b: number, c: number) => [number, number];
 export const pptxdocument_clearUpdateObservation: (a: number) => void;
 export const pptxdocument_clientId: (a: number) => number;
@@ -113,6 +114,7 @@ export const pptxdocument_sendShapeBackwardJson: (a: number, b: number, c: numbe
 export const pptxdocument_sendShapeToBackJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_sessionMetadataJson: (a: number) => [number, number, number, number];
 export const pptxdocument_setAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
+export const pptxdocument_setChartDataJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setCollaborative: (a: number) => [number, number];
 export const pptxdocument_setCommentFlavorJson: (a: number, b: number, c: number) => [number, number, number, number];
 export const pptxdocument_setCommentPositionJson: (a: number, b: number, c: number) => [number, number, number, number];

@@ -532,6 +532,14 @@ struct ResetPictureArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ChartDataArgs {
+    slide_id: String,
+    shape_id: String,
+    table: crate::ChartTable,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct AltTextArgs {
     slide_id: String,
     shape_id: String,
@@ -1710,6 +1718,29 @@ impl Document {
         json(
             self.session
                 .reset_picture(&local_context(), &args.slide_id, &args.shape_id, args.size)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn chart_data_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: ShapeArgs = parse_args(args)?;
+        json(
+            self.session
+                .chart_data(&args.slide_id, &args.shape_id)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_chart_data_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: ChartDataArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_chart_data(
+                    &local_context(),
+                    &args.slide_id,
+                    &args.shape_id,
+                    &args.table,
+                )
                 .map_err(message_error)?,
         )
     }

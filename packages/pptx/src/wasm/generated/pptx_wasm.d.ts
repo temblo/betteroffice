@@ -43,6 +43,7 @@ export class PptxDocument {
     bringShapeToFrontJson(args: string): string;
     canRedo(): boolean;
     canUndo(): boolean;
+    chartDataJson(args: string): string;
     checkTableEditJson(args: string): void;
     clearUpdateObservation(): void;
     commentFlavorJson(): string;
@@ -152,6 +153,7 @@ export class PptxDocument {
     sendShapeToBackJson(args: string): string;
     sessionMetadataJson(): string;
     setAnimationJson(args: string): string;
+    setChartDataJson(args: string): string;
     setCollaborative(): void;
     setCommentFlavorJson(args: string): string;
     setCommentPositionJson(args: string): string;
@@ -316,6 +318,7 @@ export interface InitOutput {
     readonly pptxdocument_bringShapeToFrontJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_canRedo: (a: number) => number;
     readonly pptxdocument_canUndo: (a: number) => number;
+    readonly pptxdocument_chartDataJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_checkTableEditJson: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_clearUpdateObservation: (a: number) => void;
     readonly pptxdocument_clientId: (a: number) => number;
@@ -391,6 +394,7 @@ export interface InitOutput {
     readonly pptxdocument_sendShapeToBackJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_sessionMetadataJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_setAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setChartDataJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCollaborative: (a: number) => [number, number];
     readonly pptxdocument_setCommentFlavorJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentPositionJson: (a: number, b: number, c: number) => [number, number, number, number];

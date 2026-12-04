@@ -444,6 +444,16 @@ impl PptxDocument {
         self.inner.reset_picture_json(args).map_err(to_js)
     }
 
+    #[wasm_bindgen(js_name = chartDataJson)]
+    pub fn chart_data_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.chart_data_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setChartDataJson)]
+    pub fn set_chart_data_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_chart_data_json(args).map_err(to_js)
+    }
+
     #[wasm_bindgen(js_name = setShapeAltTextJson)]
     pub fn set_shape_alt_text_json(&self, args: &str) -> Result<String, JsValue> {
         self.inner.set_shape_alt_text_json(args).map_err(to_js)

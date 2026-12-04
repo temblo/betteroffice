@@ -52,6 +52,14 @@ pub struct DeckWrite {
     pub sections: Option<Vec<SectionWrite>>,
     /// Masters and layouts whose shapes an edit changed.
     pub parents: Vec<ParentWrite>,
+    /// Charts whose data an edit set.
+    pub charts: Vec<ChartWrite>,
+}
+
+/// A chart part's new data, written to its caches and its embedded workbook.
+pub struct ChartWrite {
+    pub part_path: String,
+    pub table: crate::ChartTable,
 }
 
 /// `p:sldSz`: its extent in EMU and `type`, absent for a custom size.
@@ -794,6 +802,27 @@ pub fn write_pptx_with_edits(
                         }
                     }
                 }
+            }
+        }
+    }
+    if !deck.charts.is_empty() {
+        let mut sink = PartSink {
+            package,
+            replacements: &mut replacements,
+            new_parts: &mut new_parts,
+        };
+        for chart in &deck.charts {
+            if removed_paths.contains(&chart.part_path) {
+                continue;
+            }
+            let writes = crate::chart_data::chart_writes(
+                package,
+                &|path| sink.current(path),
+                &chart.part_path,
+                &chart.table,
+            )?;
+            for (path, bytes) in writes {
+                sink.store(&path, bytes);
             }
         }
     }

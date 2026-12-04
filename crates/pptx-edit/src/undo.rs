@@ -528,6 +528,7 @@ fn build_inner(
     let masters = txn.get_map(crate::MASTERS);
     let master_order = txn.get_array(crate::MASTER_ORDER);
     let animations = txn.get_map(crate::ANIMATIONS);
+    let charts = txn.get_map(crate::CHARTS);
     drop(txn);
     let options = yrs::undo::Options {
         capture_timeout_millis: CAPTURE_TIMEOUT_MS,
@@ -549,6 +550,9 @@ fn build_inner(
     }
     if let Some(animations) = &animations {
         inner.expand_scope(doc, animations);
+    }
+    if let Some(charts) = &charts {
+        inner.expand_scope(doc, charts);
     }
     if let Some(section_order) = &section_order {
         inner.expand_scope(doc, section_order);

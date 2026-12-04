@@ -3,6 +3,7 @@
 mod attribute_patch;
 mod builtin_table_styles;
 mod chart;
+mod chart_data;
 mod comment_patch;
 mod comments;
 mod custom_geometry;
@@ -25,6 +26,11 @@ mod write;
 mod xml;
 
 pub use builtin_table_styles::builtin_table_style;
+pub use chart_data::{
+    ChartDataRead, ChartDataRefusal, ChartTable, ChartTableSeries, ChartWorkbook,
+    MAX_CHART_LABEL_UNITS, MAX_CHART_SERIES, MAX_CHART_TABLE_CELLS, chart_data, chart_with_table,
+    patch_chart_xml,
+};
 pub use comments::{
     Comment, CommentAuthor, CommentAuthorWrite, CommentFlavor, CommentShapeWrite, CommentSlide,
     CommentWrite, CommentsWrite,
@@ -47,9 +53,9 @@ pub use timing::{
     transition_takes_black,
 };
 pub use write::{
-    AltTextWrite, BackgroundWrite, DeckWrite, GroupAdd, InheritedTransform, LinkWrite, NotesWrite,
-    ParagraphWrite, ParentWrite, PictureAdd, RunWrite, SectionWrite, ShapeAdd, ShapePatch,
-    ShapeWrite, SlideSizeWrite, SlideWrite, TableAdd, TableCellWrite, TableRowSource,
+    AltTextWrite, BackgroundWrite, ChartWrite, DeckWrite, GroupAdd, InheritedTransform, LinkWrite,
+    NotesWrite, ParagraphWrite, ParentWrite, PictureAdd, RunWrite, SectionWrite, ShapeAdd,
+    ShapePatch, ShapeWrite, SlideSizeWrite, SlideWrite, TableAdd, TableCellWrite, TableRowSource,
     TableStructure, TextTarget, TextWrite, is_supported_image_content_type, text_paragraph_xml,
     write_pptx_with_edits,
 };

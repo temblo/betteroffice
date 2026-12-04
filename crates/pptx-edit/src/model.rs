@@ -998,6 +998,8 @@ pub enum EditError {
     Write(String),
     #[error("invalid animation: {0}")]
     InvalidAnimation(String),
+    #[error("invalid chart data: {0}")]
+    InvalidChart(String),
 }
 
 pub type EditResult<T> = Result<T, EditError>;

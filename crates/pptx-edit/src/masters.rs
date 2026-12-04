@@ -44,8 +44,15 @@ pub struct MasterSummary {
 /// The drawing package for an epoch, with the master snapshots it was made from.
 pub(crate) struct RenderPackage {
     epoch: u64,
-    snapshots: Vec<SlideSnapshot>,
+    key: RenderKey,
     package: Arc<PptxPackage>,
+}
+
+/// What a render package draws besides the source: edited masters and layouts, and chart tables.
+#[derive(PartialEq)]
+struct RenderKey {
+    snapshots: Vec<SlideSnapshot>,
+    charts: std::collections::BTreeMap<String, pptx_parse::ChartTable>,
 }
 
 /// Whether `id` names a master or layout of the master view.
@@ -354,7 +361,7 @@ impl DeckSession {
     /// The package slides draw with: the source's, with edited masters and layouts patched in
     /// when the session holds the source parts to patch.
     pub fn render_package(&self) -> Arc<PptxPackage> {
-        if !self.masters_materialized() || !self.package.has_parts() {
+        if !self.package.has_parts() {
             return Arc::clone(&self.package);
         }
         let epoch = self.epoch();
@@ -363,24 +370,48 @@ impl DeckSession {
         {
             return Arc::clone(&cached.package);
         }
-        let Ok(snapshots) = self.master_snapshots(&self.package) else {
+        let charts = crate::chart::live_tables(&self.doc.transact());
+        if !self.masters_materialized() && charts.is_empty() {
             return Arc::clone(&self.package);
+        }
+        let snapshots = if self.masters_materialized() {
+            match self.master_snapshots(&self.package) {
+                Ok(snapshots) => snapshots,
+                Err(_) => return Arc::clone(&self.package),
+            }
+        } else {
+            Vec::new()
         };
+        let key = RenderKey { snapshots, charts };
         if let Some(cached) = self.render_package.borrow_mut().as_mut()
-            && cached.snapshots == snapshots
+            && cached.key == key
         {
             cached.epoch = epoch;
             return Arc::clone(&cached.package);
         }
-        let package = crate::save::parent_writes(self, &snapshots, &HashMap::new())
-            .ok()
+        let edited = (!key.snapshots.is_empty())
+            .then(|| crate::save::parent_writes(self, &key.snapshots, &HashMap::new()).ok())
+            .flatten()
             .filter(|writes| !writes.is_empty())
-            .and_then(|writes| pptx_parse::with_parent_edits(&self.package, &writes).ok())
-            .map(Arc::new)
-            .unwrap_or_else(|| Arc::clone(&self.package));
+            .and_then(|writes| pptx_parse::with_parent_edits(&self.package, &writes).ok());
+        let package = match edited {
+            Some(mut package) => {
+                crate::chart::with_chart_tables(&self.doc.transact(), &mut package);
+                Arc::new(package)
+            }
+            None if key.charts.is_empty() => Arc::clone(&self.package),
+            None => {
+                let mut package = (*self.package).clone();
+                if crate::chart::with_chart_tables(&self.doc.transact(), &mut package) {
+                    Arc::new(package)
+                } else {
+                    Arc::clone(&self.package)
+                }
+            }
+        };
         *self.render_package.borrow_mut() = Some(RenderPackage {
             epoch,
-            snapshots,
+            key,
             package: Arc::clone(&package),
         });
         package

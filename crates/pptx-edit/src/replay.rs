@@ -119,6 +119,7 @@ enum Op {
     ReplacePicture(String, String, crate::PictureMedia),
     ResetPicture(String, String, bool),
     SetShapeAltText(String, String, crate::AltTextDraft),
+    SetChartData(String, String, crate::ChartTable),
     AddTable(String, crate::TableDraft),
     SetTableCellFill(String, String, crate::TableCellRange, Option<String>),
     SetTableCellBorders(
@@ -666,6 +667,10 @@ impl WireOp {
                 let (slide, shape, alt) = tuple(a, 3, 3)?;
                 Op::SetShapeAltText(slide, shape, alt)
             }
+            "setChartData" => {
+                let (slide, shape, table) = tuple(a, 3, 3)?;
+                Op::SetChartData(slide, shape, table)
+            }
             "addTable" => {
                 let (slide, draft) = tuple(a, 2, 2)?;
                 Op::AddTable(slide, draft)
@@ -915,6 +920,9 @@ impl Op {
             Self::SetShapeAltText(slide, shape, alt) => {
                 value(session.set_shape_alt_text(&ctx, slide, shape, alt)?)
             }
+            Self::SetChartData(slide, shape, table) => {
+                value(session.set_chart_data(&ctx, slide, shape, table)?)
+            }
             Self::AddTable(slide, draft) => value(session.add_table(&ctx, slide, draft)?),
             Self::SetTableCellFill(slide, shape, range, color) => {
                 value(session.set_table_cell_fill(&ctx, slide, shape, *range, color.as_deref())?)
@@ -1031,6 +1039,7 @@ impl Op {
             | Self::SetAnimation(id, _, _)
             | Self::RemoveAnimation(id, _)
             | Self::MoveAnimation(id, _, _)
+            | Self::SetChartData(id, _, _)
             | Self::SetStoryParagraphs(id, _) => {
                 targets.insert(id.clone());
             }

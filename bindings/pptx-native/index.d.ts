@@ -117,6 +117,8 @@ export declare class PptxDocument {
   setPictureCropJson(args: string): string
   replacePictureJson(args: string): string
   resetPictureJson(args: string): string
+  chartDataJson(args: string): string
+  setChartDataJson(args: string): string
   setShapeAltTextJson(args: string): string
   addTableJson(args: string): string
   setTableCellFillJson(args: string): string

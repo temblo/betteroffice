@@ -114,6 +114,9 @@ pub struct ReadResponse {
     /// The comments and replies on the read slides, oldest first.
     #[serde(default)]
     pub comments: Vec<crate::CommentSnapshot>,
+    /// The data of the charts on the read slides, in slide and drawing order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub charts: Vec<crate::ChartDataSnapshot>,
 }
 
 #[cfg(any(feature = "engine", test))]
@@ -1247,6 +1250,7 @@ impl DeckSession {
         };
         Ok(match read() {
             Ok((slides, stories)) => Ok(ReadResponse {
+                charts: self.chart_data_of(&chart_shapes(&slides)),
                 version,
                 comments: snapshot
                     .comments
@@ -1322,6 +1326,27 @@ impl DeckSession {
 #[allow(dead_code)]
 #[path = "../../pptx-parse/tests/support/header_footer.rs"]
 mod header_footer_support;
+
+/// The chart frames of `slides` as `(slide id, shape id)`, in slide and drawing order.
+fn chart_shapes(slides: &[SlideSnapshot]) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for slide in slides {
+        let mut pending: Vec<&ShapeSnapshot> = slide.shapes.iter().rev().collect();
+        while let Some(shape) = pending.pop() {
+            if matches!(
+                shape.graphic,
+                Some(GraphicFrameData::Chart {
+                    part_path: Some(_),
+                    ..
+                })
+            ) {
+                found.push((slide.id.clone(), shape.id.clone()));
+            }
+            pending.extend(shape.children.iter().rev());
+        }
+    }
+    found
+}
 
 #[cfg(test)]
 mod tests {

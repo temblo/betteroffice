@@ -66,7 +66,9 @@ impl DeckSession {
         };
         let size = size_write(self)?;
         let sections = sections_write(self, &current, &baseline)?;
+        let charts = crate::chart::chart_writes(&self.doc.transact(), &self.package);
         if current == baseline
+            && charts.is_empty()
             && east_asian_fonts.is_empty()
             && size.is_none()
             && sections.is_none()
@@ -88,6 +90,7 @@ impl DeckSession {
         deck.size = size;
         deck.sections = sections;
         deck.parents = parent_writes(self, &masters, &autofit)?;
+        deck.charts = charts;
         pptx_parse::write_pptx_with_edits(&self.package, &deck)
             .map_err(|error| EditError::Write(error.to_string()))
     }

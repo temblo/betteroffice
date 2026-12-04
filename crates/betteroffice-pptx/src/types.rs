@@ -45,6 +45,10 @@ pub use pptx_edit::{
     TransformReceipt, UndoCaptureMode, UpdateEvent, UpdateOrigin, UpdateSubscription,
 };
 pub use pptx_edit::{
+    ChartDataReceipt, ChartDataRefusal, ChartDataSnapshot, ChartTable, ChartTableSeries,
+    ChartWorkbook,
+};
+pub use pptx_edit::{
     MAX_REPLACED_MATCHES, MAX_TEXT_MATCHES, ReplaceAllOutcome, ReplaceAllReceipt, TextQuery,
     TextQueryMatch, TextQueryResult,
 };

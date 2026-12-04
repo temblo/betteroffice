@@ -59,6 +59,7 @@ pub(crate) fn ensure_roots(doc: &Doc) {
     txn.get_or_insert_array(crate::MASTER_ORDER);
     txn.get_or_insert_map(MEDIA);
     txn.get_or_insert_map(crate::ANIMATIONS);
+    txn.get_or_insert_map(crate::CHARTS);
 }
 
 /// A client id derived from `seed`, below the bootstrap client.

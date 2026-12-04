@@ -16,6 +16,7 @@ use yrs::{
 
 mod arrange;
 mod batch;
+mod chart;
 mod comments;
 mod deck;
 mod design;
@@ -59,6 +60,7 @@ pub use batch::{
     RectGuard, SectionTarget, SlideTarget, TargetEdge, TextGuard, ValidationOutcome, outcome_json,
     oversized_request,
 };
+pub use chart::{ChartDataReceipt, ChartDataSnapshot};
 #[doc(hidden)]
 pub use deck::baseline_snapshot;
 pub use find::{
@@ -82,9 +84,10 @@ pub use picture::{
     PictureReceipt,
 };
 pub use pptx_parse::{
-    AnimationClass, AnimationTrigger, EMPHASIS_EFFECTS, ENTRANCE_EFFECTS, SlideTransition,
-    TRANSITION_KINDS, animation_default_amount, animation_directions, animation_effects,
-    transition_directions, transition_takes_black,
+    AnimationClass, AnimationTrigger, ChartDataRefusal, ChartTable, ChartTableSeries,
+    ChartWorkbook, EMPHASIS_EFFECTS, ENTRANCE_EFFECTS, SlideTransition, TRANSITION_KINDS,
+    animation_default_amount, animation_directions, animation_effects, transition_directions,
+    transition_takes_black,
 };
 pub use proposal_diff::*;
 pub use proposals::*;
@@ -130,6 +133,8 @@ pub(crate) const MASTER_ORDER: &str = "pptx:master-order";
 pub(crate) const MEDIA: &str = "pptx:media";
 /// Animation effects by id, each naming its slide; a slide's `animations` array orders them.
 pub(crate) const ANIMATIONS: &str = "pptx:animations";
+/// The chart tables edits set, as JSON, by chart part path.
+pub(crate) const CHARTS: &str = "pptx:charts";
 pub(crate) const REMOTE_ORIGIN: &str = "pptx:remote";
 pub(crate) const HYDRATE_ORIGIN: &str = "pptx:hydrate";
 pub(crate) const MIGRATE_ORIGIN: &str = "pptx:migrate";

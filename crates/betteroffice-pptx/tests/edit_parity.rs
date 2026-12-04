@@ -877,3 +877,25 @@ fn slide_design_and_masters_match_session() {
     );
     assert_eq!(pair.facade.save().unwrap(), pair.session.save().unwrap());
 }
+
+#[test]
+fn chart_data_matches_session() {
+    let pair = Pair::open(include_bytes!(
+        "../../pptx-parse/tests/fixtures/chart-deck.pptx"
+    ));
+    let snapshot = pair.snapshot();
+    let slide = &snapshot.slides[0];
+    let shape = slide
+        .shapes
+        .iter()
+        .find(|shape| matches!(&shape.graphic, Some(GraphicFrameData::Chart { .. })))
+        .unwrap();
+    let data = pair.facade.chart_data(&slide.id, &shape.id).unwrap();
+    assert_eq!(data, pair.session.chart_data(&slide.id, &shape.id).unwrap());
+    pair.assert_refusal(
+        pair.facade
+            .set_chart_data(&pair.context, &slide.id, &shape.id, &data.table),
+        pair.session
+            .set_chart_data(&pair.context, &slide.id, &shape.id, &data.table),
+    );
+}
