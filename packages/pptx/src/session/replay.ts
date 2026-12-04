@@ -56,7 +56,8 @@ export const PRESENTATION_REPLAY_MUTATORS = {
   sendShapeBackward: true, addComment: true, replyToComment: true, setCommentStatus: true,
   setCommentPosition: true, removeComment: true, setCommentFlavor: true, propose: true,
   acceptProposal: true, rejectProposal: true, applyEdits: true, addUndoBoundary: true,
-  undo: true, redo: true,
+  undo: true, redo: true, setSlideHidden: true, setSlideBackground: true, addSection: true, renameSection: true,
+  removeSection: true, moveSection: true, setSlideSize: true, materializeMasters: true,
 } satisfies { [K in PptxWorkerEditorOperation['method']]: true };
 
 export function sameReplayValue(left: unknown, right: unknown): boolean {

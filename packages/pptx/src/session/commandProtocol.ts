@@ -6,7 +6,7 @@ import type { SessionFailure } from '../../../../shared/office-session/types';
 import type { PresentationHandle } from '../wasm/loader';
 import type { PptxPngOptions, PptxPngTarget } from '../wasm/pngOptions';
 import type { PptxEditRequest, PptxEditResult, PptxReadRequest, PptxReadResult, PptxStoryTarget } from '../edits';
-import type { DeckSnapshot, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, ShapeRect, ShapeDraft, PresetShapeDraft, ShapeReceipt, SlideDisplayList, TextStyle, TextStyleSnapshot } from '../types';
+import type { DeckSnapshot, HyperlinkTarget, MasterSummary, ParagraphAlignment, ParagraphPropertiesPatch, SectionSnapshot, ShapeRect, ShapeDraft, PresetShapeDraft, ShapeReceipt, SlideDisplayList, TextStyle, TextStyleSnapshot } from '../types';
 import type {
   PresentationSessionOpenOptions, PresentationSlideLayoutSummary, PresentationSlideSummary, PresentationWireFrame,
 } from './methods';
@@ -24,12 +24,16 @@ export type PresentationCommandMutationMethods = Pick<PresentationHandle,
   'setPictureCrop' | 'replacePicture' | 'resetPicture' | 'setShapeAltText' |
   'setShapeFill' | 'setShapeStroke' | 'setShapeAdjust' | 'removeShape' | 'setShapeTransforms' | 'arrangeShapes' |
   'groupShapes' | 'ungroupShapes' | 'removeShapes' | 'duplicateShapes' | 'addLine' | 'bringShapeToFront' |
-  'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal'>;
+  'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal' |
+  'setSlidesLayout' | 'setSlideHidden' | 'setSlidesHidden' | 'setSlideBackground' | 'setSlidesBackground' | 'addSection' |
+  'renameSection' | 'removeSection' | 'moveSection' | 'setSlideSize' | 'materializeMasters'>;
 export const PRESENTATION_COMMAND_MUTATIONS = ['insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn',
   'addTable', 'setTableCellFill', 'setTableCellBorders', 'mergeTableCells', 'splitTableCell', 'distributeTable',
   'setTableStyleOptions', 'setPictureCrop', 'replacePicture', 'resetPicture', 'setShapeAltText', 'setShapeFill', 'setShapeStroke', 'setShapeAdjust', 'removeShape',
   'setShapeTransforms', 'arrangeShapes', 'groupShapes', 'ungroupShapes', 'removeShapes', 'duplicateShapes', 'addLine',
-  'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward', 'insertSlide', 'deleteSlide', 'moveSlide', 'duplicateSlide', 'deleteSlides', 'moveSlides', 'duplicateSlides', 'setSlideNotes', 'addComment', 'replyToComment', 'setCommentStatus', 'setCommentPosition', 'removeComment', 'setCommentFlavor', 'propose', 'acceptProposal', 'rejectProposal'] as const satisfies readonly (keyof PresentationCommandMutationMethods)[];
+  'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward', 'insertSlide', 'deleteSlide', 'moveSlide', 'duplicateSlide', 'deleteSlides', 'moveSlides', 'duplicateSlides', 'setSlideNotes', 'addComment', 'replyToComment', 'setCommentStatus', 'setCommentPosition', 'removeComment', 'setCommentFlavor', 'propose', 'acceptProposal', 'rejectProposal',
+  'setSlidesLayout', 'setSlideHidden', 'setSlidesHidden', 'setSlideBackground', 'setSlidesBackground', 'addSection', 'renameSection',
+  'removeSection', 'moveSection', 'setSlideSize', 'materializeMasters'] as const satisfies readonly (keyof PresentationCommandMutationMethods)[];
 
 export type PresentationCommandMutation = { [K in keyof PresentationCommandMutationMethods]: {
   method: K; args: Parameters<PresentationCommandMutationMethods[K]>;
@@ -199,6 +203,11 @@ export type PresentationCommandPayloads = {
   };
   compositionCommit: PresentationCommandTextInput & { compositionId: string; text: string; style?: TextStyle };
   setReadOnly: PresentationCommandInput & { readOnly: boolean };
+  /**
+   * Shows the masters and layouts in place of the slides, so their shapes take the slides' edits,
+   * or the slides again. Entering puts the masters into the live model when the editor writes.
+   */
+  setMasterView: PresentationCommandInput & { enabled: boolean };
 };
 
 export type PresentationCommandKind = keyof PresentationCommandPayloads;
@@ -216,7 +225,7 @@ export const PRESENTATION_COMMAND_ADMISSION = Object.freeze({
   deleteBackward: 'local-write', deleteForward: 'local-write',
   paragraphBreak: 'local-write', compositionStart: 'local-write', compositionCommit: 'local-write',
   activateSlide: 'view', selectObject: 'view', moveSelection: 'view', selectAtPoint: 'view',
-  setSelection: 'view', selectTableCells: 'view', compositionEnd: 'view', setReadOnly: 'mode',
+  setSelection: 'view', selectTableCells: 'view', compositionEnd: 'view', setReadOnly: 'mode', setMasterView: 'view',
 } as const satisfies Record<PresentationCommandKind, PresentationCommandAdmission>);
 
 export type PresentationCommandIntent = {
@@ -432,6 +441,14 @@ export interface PresentationCommandAck extends PresentationCommandIdentity {
   historyThroughSeq?: number;
   slides?: PresentationSlideSummary[];
   size?: { width: number; height: number };
+  /** `p:sldSz/@type`, absent for a custom size. */
+  sizeType?: string | null;
+  /** The deck's sections in order, empty without any. */
+  sections?: SectionSnapshot[];
+  /** The masters and layouts in master view order. */
+  masters?: MasterSummary[];
+  /** `slides` lists the masters and layouts. */
+  masterView?: boolean;
   frame?: PresentationCommandFrame | null;
 }
 

@@ -9,7 +9,7 @@ import type {
   PptxReadResult,
   PptxValidationResult,
 } from '../edits';
-import type { SlideDisplayList } from '../types';
+import type { SlideBackgroundSummary, SlideDisplayList } from '../types';
 import type { OpenPresentationOptions } from '../wasm/loader';
 import type { PptxPngOptions, PptxPngTarget } from '../wasm/pngOptions';
 
@@ -64,6 +64,12 @@ export interface PresentationSlideSummary {
   index: number;
   name: string | null;
   layoutPartPath: string | null;
+  /** The slideshow skips it. */
+  hidden?: boolean;
+  /** The section it is in. */
+  sectionId?: string;
+  /** Its own background; absent when it shows its layout's or master's. */
+  background?: SlideBackgroundSummary;
 }
 
 export interface PresentationSlideLayoutSummary {

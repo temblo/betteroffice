@@ -18,6 +18,8 @@ import type {
   PictureCropFractions,
   PictureMedia,
   PlaceholderMapping,
+  SlideSize,
+  SlideSizeMode,
   TableAxis,
   TableBorderDraft,
   TableCellRange,
@@ -254,7 +256,27 @@ export type PptxEditStep =
       name?: string;
     }
   /** A picture on top of the slide; the receipt names it. */
-  | { op: 'addPicture'; target: PptxSlideTarget; rect: ShapeRect; picture: PictureMedia; name?: string };
+  | { op: 'addPicture'; target: PptxSlideTarget; rect: ShapeRect; picture: PictureMedia; name?: string }
+  /** Hides a slide from the slideshow, or shows it again. */
+  | { op: 'setSlideHidden'; target: PptxSlideTarget; hidden: boolean }
+  /** Stretches an image over the slide as its background, checked as a picture's image is. */
+  | { op: 'setSlideBackgroundPicture'; target: PptxSlideTarget; picture: PictureMedia }
+  /** Starts a section at slide `before`; in a deck without sections the slides before it go to a first section. The receipt names it. */
+  | { op: 'addSection'; before: PptxSlideTarget; name: string }
+  | { op: 'renameSection'; target: PptxSectionTarget; name: string }
+  /** Removes a section and keeps its slides, which join the section before it, or the next. */
+  | { op: 'removeSection'; target: PptxSectionTarget }
+  /** Moves a section and its slides so it becomes section `index`. */
+  | { op: 'moveSection'; target: PptxSectionTarget; index: number }
+  /**
+   * Resizes the slides; `scale`, the default, scales what slides, layouts and masters hold by one
+   * factor to fit, centred, and `keep` leaves it in place.
+   */
+  | { op: 'setSlideSize'; size: SlideSize; mode?: SlideSizeMode };
+
+export interface PptxSectionTarget {
+  sectionId: string;
+}
 
 export interface PptxEditRequest {
   /** The version the targets were read at; a changed deck refuses with `stale-version`. */
@@ -282,7 +304,9 @@ export type PptxEditTarget =
   | PptxTextTarget
   | ({ kind: 'story' } & PptxStoryTarget)
   | ({ kind: 'shape' } & PptxShapeTarget)
-  | ({ kind: 'slide' } & PptxSlideTarget);
+  | ({ kind: 'slide' } & PptxSlideTarget)
+  | ({ kind: 'section' } & PptxSectionTarget)
+  | { kind: 'deck' };
 
 export type PptxEditFailure = OperationFailure<PptxEditFailureCode, PptxEditTarget>;
 
@@ -300,6 +324,8 @@ export interface PptxEditReceipt {
   shapeIds?: string[];
   /** The slide an insertion or copy made. */
   slideIds?: string[];
+  /** The section `addSection` made. */
+  sectionIds?: string[];
 }
 
 /** What one step would do at its resolved pre-batch target; it cannot be committed later. */

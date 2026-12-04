@@ -303,6 +303,8 @@ export interface SlideSnapshot {
   background?: ShapeFill;
   /** `true` once an edit changed the background from the one the file declares. */
   backgroundEdited?: boolean;
+  /** An image an edit stretched over the slide as its background. */
+  backgroundPicture?: { mediaPartPath?: string };
   shapes: ShapeSnapshot[];
 }
 
@@ -312,6 +314,71 @@ export interface DeckSnapshot {
   slides: SlideSnapshot[];
   commentFlavor?: CommentFlavor;
   comments?: CommentSnapshot[];
+  /** Named runs of slides in deck order; every slide is in one when any exists. */
+  sections?: SectionSnapshot[];
+}
+
+/** A named run of slides. */
+export interface SectionSnapshot {
+  id: string;
+  name: string;
+  slideIds: string[];
+}
+
+export interface SectionReceipt {
+  sectionId: string;
+  /** The section's place among the sections after the edit; `null` once removed. */
+  index: number | null;
+}
+
+/** A slide size in EMU and its `p:sldSz/@type`, absent for a custom size. */
+export interface SlideSize {
+  widthEmu: number;
+  heightEmu: number;
+  sizeType?: string;
+}
+
+/** `scale` shrinks or grows everything by one factor to fit, centred; `keep` leaves shapes in place. */
+export type SlideSizeMode = 'scale' | 'keep';
+
+export interface SlideSizeReceipt {
+  before: SlideSize;
+  after: SlideSize;
+  /** The factor shapes were scaled by, 1 when they kept their size. */
+  scale: number;
+}
+
+/** A slide background: a fill, an image stretched over the slide, or the layout's or master's. */
+export type SlideBackground =
+  | { kind: 'fill'; fill: ShapeFill }
+  | { kind: 'picture'; picture: PictureMedia }
+  | { kind: 'inherit' };
+
+export interface SlideBackgroundReceipt {
+  slideId: string;
+  before: ShapeFill | null;
+  after: ShapeFill | null;
+  /** The slide shows an image an edit set. */
+  picture?: boolean;
+}
+
+/** A slide's own background as a toolbar shows it. */
+export type SlideBackgroundSummary =
+  | { kind: 'color'; color?: string }
+  | { kind: 'gradient' }
+  | { kind: 'picture' }
+  | { kind: 'none' };
+
+/** A master or layout as the master view lists them: each master, then its layouts. */
+export interface MasterSummary {
+  id: string;
+  index: number;
+  kind: 'master' | 'layout';
+  partPath: string;
+  name: string | null;
+  layoutType: string | null;
+  /** A layout's master. */
+  masterId?: string;
 }
 
 /** Legacy comments or modern threads. */

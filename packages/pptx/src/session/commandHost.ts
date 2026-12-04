@@ -118,6 +118,11 @@ function engineVersion(): string | undefined {
   try { return PptxDocument.version(); } catch { return undefined; }
 }
 
+/** Whether a handle lists its masters and layouts as slides; handles without the view never do. */
+function inMasterView(handle: Pick<PresentationHandle, 'masterView'>): boolean {
+  return typeof handle.masterView === 'function' && handle.masterView();
+}
+
 export function registerPresentationCommandHandlers(
   options: PresentationCommandHostOptions = {}
 ): PresentationCommandRegistration {
@@ -139,6 +144,7 @@ export function registerPresentationCommandHandlers(
     | { kind: 'history'; direction: 'undo' | 'redo'; receipt?: PresentationHistoryReceipt }
     | { kind: 'activation'; slideId: string }
     | { kind: 'mode'; readOnly: boolean }
+    | { kind: 'masterView'; enabled: boolean; receipt?: PresentationHistoryReceipt }
     | { kind: 'selection'; selection: PresentationCommandSelection | null }
     | { kind: 'cells'; selection: PresentationCommandSelection; cells: NonNullable<typeof cellRange> }
     | { kind: 'compositionStart'; id: string; selection: PresentationCommandSelection }
@@ -206,6 +212,8 @@ export function registerPresentationCommandHandlers(
   const documentEpoch = 1;
   let frameEpoch = 0;
   let activeSlideId: string | null = null;
+  /** The slide that was shown when the master view opened. */
+  let slideBeforeMasters: string | null = null;
   let selection: PresentationCommandSelection | null = null;
   let objectSelection: PresentationCommandObjectSelection | null = null;
   /** Table cells selected for the cell commands, while the caret stays in that table. */
@@ -438,7 +446,7 @@ export function registerPresentationCommandHandlers(
 
   function refreshHistory(seq: number, receipt: PresentationHistoryReceipt, selectAppeared = false): string[] {
     const opened = presentation();
-    const dirty = new Set(receipt.changedSlideIds);
+    const dirty = new Set(inMasterView(opened) ? [...revisions.keys(), ...receipt.changedSlideIds] : receipt.changedSlideIds);
     if (receipt.deckSizeChanged || receipt.slideOrderChanged) {
       const index = metadata!.slides.findIndex((slide) => slide.id === activeSlideId);
       const previous = new Map(metadata!.slides.map((slide) => [slide.id, slide.index]));
@@ -948,6 +956,11 @@ export function registerPresentationCommandHandlers(
       }) };
   }
 
+  function designMetadata(): Pick<PresentationCommandAck, 'sections' | 'masters' | 'masterView' | 'sizeType'> {
+    return { sections: metadata!.sections ?? [], masters: metadata!.masters ?? [], masterView: metadata!.masterView ?? false,
+      sizeType: metadata!.sizeType ?? null };
+  }
+
   function refreshMetadata(): ReturnType<typeof presentationMetadata> {
     metadata = presentationMetadata(handle!);
     metadataVersion = handle!.version();
@@ -1085,7 +1098,7 @@ export function registerPresentationCommandHandlers(
       editState: edit, outcomes: commandOutcomes,
       dirtySlideIds, activeSlideId, historyThroughSeq, ...slicedFonts?.ack(),
       ...(creation ? { creation } : {}), ...(editResult ? { editResult } : {}), ...(fontId !== undefined ? { fontId } : {}),
-      ...(history ? { slides: metadata!.slides, size: metadata!.size } : {}),
+      ...(history ? { slides: metadata!.slides, size: metadata!.size, ...designMetadata() } : {}),
       frame: result?.value ?? null }, [...(result?.transfer ?? []), ...updates.map((update) => update.bytes)]);
     for (const { assetId } of reply.value.frame?.media ?? []) sentMedia.add(assetId);
     return reply;
@@ -1403,6 +1416,12 @@ export function registerPresentationCommandHandlers(
     if (command.kind === 'setReadOnly') {
       return typeof command.payload.readOnly === 'boolean'
         ? { kind: 'mode', readOnly: command.payload.readOnly } : 'invalid-payload';
+    }
+    if (command.kind === 'setMasterView') {
+      if (typeof command.payload.enabled !== 'boolean') return 'invalid-payload';
+      if (composition) return 'invalid-composition';
+      return command.payload.enabled === inMasterView(presentation()) ? { kind: 'noop' }
+        : { kind: 'masterView', enabled: command.payload.enabled };
     }
     if (command.kind === 'compositionEnd') {
       const { compositionId, cancelled } = command.payload;
@@ -1793,6 +1812,34 @@ export function registerPresentationCommandHandlers(
       readOnly = admitted.readOnly;
       return false;
     }
+    if (admitted.kind === 'masterView') {
+      const before = opened.version();
+      const current = metadata?.slides.find((slide) => slide.id === activeSlideId);
+      if (admitted.enabled && !readOnly) {
+        opened.addUndoBoundary();
+        opened.materializeMasters();
+        opened.addUndoBoundary();
+      }
+      opened.setMasterView(admitted.enabled);
+      typing = undefined;
+      composition = undefined;
+      selection = null;
+      objectSelection = null;
+      extra = null;
+      clearMarks();
+      admitted.receipt = { applied: true, changedSlideIds: [...revisions.keys()], deckSizeChanged: true, slideOrderChanged: true };
+      refreshHistory(command.seq, admitted.receipt);
+      const entries = metadata!.slides;
+      if (admitted.enabled) {
+        slideBeforeMasters = current?.id ?? null;
+        activeSlideId = (current?.layoutPartPath
+          ? entries.find((entry) => entry.layoutPartPath === current.layoutPartPath)?.id : undefined) ?? entries[0]?.id ?? null;
+      } else {
+        activeSlideId = entries.find((entry) => entry.id === slideBeforeMasters)?.id ?? entries[0]?.id ?? null;
+        slideBeforeMasters = null;
+      }
+      return before !== opened.version();
+    }
     if (admitted.kind === 'observer') { observeChanges = admitted.enabled; return false; }
     if (admitted.kind === 'invoke') {
       const selected = selection ? anchor(selection) : null;
@@ -1802,9 +1849,10 @@ export function registerPresentationCommandHandlers(
       admitted.result = admitted.run();
       opened.addUndoBoundary();
       if (before === opened.version()) return false;
-      admitted.receipt = { applied: true, changedSlideIds: [...revisions.keys()], deckSizeChanged: false,
+      admitted.receipt = { applied: true, changedSlideIds: [...revisions.keys()],
+        deckSizeChanged: admitted.method === 'setSlideSize' || admitted.method === 'materializeMasters',
         slideOrderChanged: ['insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'duplicateSlides', 'deleteSlides',
-          'moveSlides', 'acceptProposal'].includes(admitted.method) };
+          'moveSlides', 'acceptProposal', 'moveSection', 'removeSection', 'addSection'].includes(admitted.method) };
       refreshHistory(command.seq, admitted.receipt);
       if (admitted.method === 'insertSlide' || admitted.method === 'duplicateSlide') activeSlideId = (admitted.result as { slideId: string }).slideId;
       if (admitted.method === 'duplicateSlides') activeSlideId = (admitted.result as { slideId: string }[])[0]?.slideId ?? activeSlideId;
@@ -1848,7 +1896,12 @@ export function registerPresentationCommandHandlers(
       const object = objectSelection;
       admitted.result = opened.applyEdits(admitted.request);
       if (!admitted.result.ok || !admitted.result.applied) return false;
-      admitted.receipt = { applied: true, changedSlideIds: admitted.result.changedSlides, deckSizeChanged: false, slideOrderChanged: false };
+      const ops = new Set(admitted.request.steps.map((step) => step.op));
+      admitted.receipt = { applied: true, changedSlideIds: admitted.result.changedSlides,
+        deckSizeChanged: ops.has('setSlideSize') || JSON.stringify(admitted.request.steps).includes('"layout:') ||
+          JSON.stringify(admitted.request.steps).includes('"master:'),
+        slideOrderChanged: ['insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'addSection', 'removeSection',
+          'moveSection'].some((op) => ops.has(op as never)) };
       refreshHistory(command.seq, admitted.receipt);
       selection = anchored ? resolve(anchored) : null;
       const kept = object && object.slideId === activeSlideId ? selectedObject(object.slideId, object.shapeId) : null;
@@ -2027,7 +2080,7 @@ export function registerPresentationCommandHandlers(
       const committed = apply(command, admitted);
       const historyDirtySlideIds = committed && admitted.kind === 'history'
         ? refreshHistory(command.seq, admitted.receipt!, true)
-        : admitted.kind === 'remote' || admitted.kind === 'invoke' || admitted.kind === 'insertSlide'
+        : admitted.kind === 'remote' || admitted.kind === 'invoke' || admitted.kind === 'insertSlide' || admitted.kind === 'masterView'
           ? admitted.receipt?.changedSlideIds : undefined;
       if (committed && admitted.kind === 'text') refreshStory(admitted.selection, admitted.start, admitted.end);
       if (committed && (admitted.kind === 'format' || admitted.kind === 'alignment' || admitted.kind === 'paragraph' || admitted.kind === 'link')) {
@@ -2038,6 +2091,7 @@ export function registerPresentationCommandHandlers(
       }
       throughSeq = command.seq;
       version = presentation().version();
+      if (committed && (admitted.kind === 'invoke' || admitted.kind === 'batch') && metadataVersion !== version) refreshMetadata();
       metadataVersion = version;
       if (committed) projection.commit(version);
       if (!versions.has(version) && version !== retainedBasis?.version) versions.set(version, throughSeq);
@@ -2046,6 +2100,7 @@ export function registerPresentationCommandHandlers(
           : committed || admitted.kind === 'invoke' && admitted.method === 'propose' ||
           admitted.kind === 'format' || admitted.kind === 'alignment' || admitted.kind === 'paragraph' || admitted.kind === 'link' ||
           admitted.kind === 'font' || admitted.kind === 'activation' || admitted.kind === 'selection' || admitted.kind === 'cells' || admitted.kind === 'object' || command.kind === 'setReadOnly' ||
+          admitted.kind === 'masterView' ||
           command.kind === 'compositionStart' || command.kind === 'compositionEnd' ? 'applied' : 'noop',
         committed };
       outcomes.set(command.seq, outcome);
@@ -2073,7 +2128,8 @@ export function registerPresentationCommandHandlers(
         const faces = gatedDefaultFonts.splice(0);
         const repainted = applyMetafileRepaint();
         const result = ack([outcome], faces.length || repainted ? [...new Set([...dirtySlideIds, ...revisions.keys()])] : dirtySlideIds,
-          admitted.kind === 'history' || admitted.kind === 'remote' || admitted.kind === 'invoke' || admitted.kind === 'insertSlide',
+          admitted.kind === 'history' || admitted.kind === 'remote' || admitted.kind === 'invoke' || admitted.kind === 'insertSlide' ||
+          admitted.kind === 'masterView' || admitted.kind === 'batch' && admitted.result?.ok === true,
           admitted.kind === 'insertion' ? admitted.receipt : undefined,
           admitted.kind === 'batch' ? admitted.result : undefined, admitted.kind === 'font' ? admitted.fontId : undefined);
         if (admitted.kind === 'invoke') result.value.mutationResult = admitted.result;
@@ -2224,6 +2280,7 @@ export function registerPresentationCommandHandlers(
         if (requestedFonts) loadDefaultFonts();
         return transferable({ ...result.value, shared: projection.ack(result.value),
           slides: openedMetadata.slides, ...(openedMetadata.layouts ? { layouts: openedMetadata.layouts } : {}), size: openedMetadata.size,
+          ...designMetadata(),
           activeSlideId, frame: result.value.frame ?? null, recoveryBaseline: sourceBaseline ? 'source' : 'update',
           recoveryEngine: engineVersion(), ...(recoveryUpdate ? { recoveryUpdate } : {}),
           ...(fonts ? { defaultFonts: fonts } : {}) },
@@ -2298,7 +2355,17 @@ export function registerPresentationCommandHandlers(
       const slideRevision = revisions.get(request.slideId);
       const base = { ...identity!, epoch: documentEpoch, slideId: request.slideId, slideRevision: slideRevision ?? 0 };
       if (slideRevision === undefined || !slideIndices.has(request.slideId)) {
-        return { ...base, status: 'refused' as const, reason: 'bad-target' as const };
+        const opened = presentation();
+        const entry = inMasterView(opened) ? undefined : metadata?.masters?.find((master) => master.id === request.slideId);
+        if (!entry) return { ...base, status: 'refused' as const, reason: 'bad-target' as const };
+        opened.setMasterView(true);
+        try {
+          const result = buildCommandFrame(opened, { slideId: entry.id, slideIndex: entry.index, slideRevision: 0,
+            coversThroughSeq: throughSeq, documentEpoch, incarnation: identity!.incarnation, version, epoch: ++frameEpoch },
+          sentMedia, withDefaultPaintFonts, undefined, metafiles, pendingMetafiles);
+          for (const { assetId } of result.value.media) sentMedia.add(assetId);
+          return transferable({ ...base, slideRevision: 0, status: 'frame' as const, frame: result.value }, result.transfer);
+        } finally { opened.setMasterView(false); }
       }
       if (request.knownRevision === slideRevision) return { ...base, status: 'unchanged' as const };
       const result = frame(request.slideId, false);

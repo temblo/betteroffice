@@ -109,6 +109,15 @@ import type {
   TableCellRange,
   TableDraft,
   TableStyleOptions,
+  MasterSummary,
+  SectionReceipt,
+  SectionSnapshot,
+  SlideBackground,
+  SlideBackgroundReceipt,
+  SlideBackgroundSummary,
+  SlideSize,
+  SlideSizeMode,
+  SlideSizeReceipt,
 } from '../types';
 
 export type WasmInitInput = InitInput | Promise<InitInput>;
@@ -316,6 +325,33 @@ export interface PresentationHandle extends CollaborationReplica {
   /** Sets a slide's speaker notes; empty text clears them. */
   setSlideNotes(slideId: string, text: string): void;
   setSlideLayout(slideId: string, layoutId: string, mapping?: Array<[string, string]>): void;
+  /**
+   * Puts the slides on a layout of their master, each slide's placeholders onto the layout's of
+   * the same kind. One undo step.
+   */
+  setSlidesLayout(slideIds: readonly string[], layoutPartPath: string): void;
+  /** Hides a slide from the slideshow, or shows it again; `false` when it already was so. */
+  setSlideHidden(slideId: string, hidden: boolean): boolean;
+  /** Hides or shows the slides. One undo step. */
+  setSlidesHidden(slideIds: readonly string[], hidden: boolean): boolean[];
+  /** Sets a slide's background: a fill, an image stretched over it, or its layout's. */
+  setSlideBackground(slideId: string, background: SlideBackground): SlideBackgroundReceipt;
+  /** Sets the slides' background. One undo step. */
+  setSlidesBackground(slideIds: readonly string[], background: SlideBackground): SlideBackgroundReceipt[];
+  /** Starts a section at a slide; in a deck without sections the slides before it go to a first section. */
+  addSection(beforeSlideId: string, name: string): SectionReceipt;
+  renameSection(sectionId: string, name: string): SectionReceipt;
+  /** Removes a section and keeps its slides, which join the section before it, or the next. */
+  removeSection(sectionId: string): SectionReceipt;
+  /** Moves a section and its slides so it becomes section `toIndex`. */
+  moveSection(sectionId: string, toIndex: number): SectionReceipt;
+  /** Resizes the slides, scaling what slides, layouts and masters hold to fit unless `mode` is `keep`. */
+  setSlideSize(size: SlideSize, mode?: SlideSizeMode): SlideSizeReceipt;
+  /** Puts the masters and layouts into the live model, so their shapes take edits; `false` when they already were. */
+  materializeMasters(): boolean;
+  /** Lists the masters and layouts in place of the slides in metadata, snapshots and slide-indexed drawing. */
+  setMasterView(on: boolean): void;
+  masterView(): boolean;
   addTextBox(slideId: string, draft: ShapeDraft): ShapeReceipt;
   addTextBoxProfiled(slideId: string, draft: ShapeDraft): Profiled<ShapeReceipt>;
   addShape(slideId: string, draft: PresetShapeDraft): ShapeReceipt;
@@ -426,6 +462,8 @@ const replayMethods = [
   'addTable', 'setTableCellFill', 'setTableCellBorders', 'mergeTableCells', 'splitTableCell', 'distributeTable',
   'setTableStyleOptions', 'setPictureCrop', 'replacePicture', 'resetPicture', 'setShapeAltText',
   'insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'setSlideNotes', 'setSlideLayout', 'addTextBox', 'addShape', 'addPicture',
+  'setSlideHidden', 'setSlideBackground', 'addSection', 'renameSection', 'removeSection', 'moveSection', 'setSlideSize',
+  'materializeMasters',
   'removeShape', 'moveShape', 'resizeShape', 'setShapeRect', 'setShapeFill', 'setShapeStroke',
   'setShapeAdjust', 'setShapeTransforms', 'arrangeShapes', 'groupShapes', 'ungroupShapes', 'removeShapes',
   'duplicateShapes', 'addLine', 'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward',
@@ -549,7 +587,8 @@ export function replayPresentation(
 
 type SessionMetadataDocument = PptxDocument & { sessionMetadataJson(): string };
 type PresentationMetadata = {
-  slides: { id: string; index: number; name: string | null; layoutPartPath: string | null }[];
+  slides: { id: string; index: number; name: string | null; layoutPartPath: string | null;
+    hidden?: boolean; sectionId?: string; background?: SlideBackgroundSummary }[];
   layouts?: {
     partPath: string;
     name: string | null;
@@ -557,6 +596,11 @@ type PresentationMetadata = {
     masterPartPath?: string | null;
   }[];
   size: { width: number; height: number };
+  sizeType?: string;
+  sections?: SectionSnapshot[];
+  masters?: MasterSummary[];
+  /** `slides` lists the masters and layouts. */
+  masterView?: boolean;
 };
 type PptxStoryFormattingTarget = { slideId: string; shapeId: string; storyId: string };
 type StoryFormattingDocument = PptxDocument & { storyFormattingJson(args: string): string };
@@ -1286,6 +1330,53 @@ function openPresentationInternal(
     },
     setSlideNotes(slideId, text): void {
       jsonWasmCall(() => doc.setSlideNotesJson(JSON.stringify({ slideId, text })), true);
+    },
+    setSlidesLayout(slideIds, layoutPartPath): void {
+      const { selected } = selectedSlides(slideIds);
+      const mappings = selected.map((slideId) => jsonWasmCall<Array<[string, number]>>(() =>
+        doc.slideLayoutMappingJson(JSON.stringify({ slideId, layoutPartPath }))));
+      slideGroup(() => {
+        selected.forEach((id, index) => handle.setSlideLayout(id, layoutPartPath,
+          mappings[index]!.map(([shape, target]) => [shape, String(target)])));
+      });
+    },
+    setSlideHidden(slideId, hidden): boolean {
+      return jsonWasmCall(() => doc.setSlideHiddenJson(JSON.stringify({ slideId, hidden })), true);
+    },
+    setSlidesHidden(slideIds, hidden): boolean[] {
+      const { selected } = selectedSlides(slideIds);
+      return slideGroup(() => selected.map((id) => handle.setSlideHidden(id, hidden)));
+    },
+    setSlideBackground(slideId, background): SlideBackgroundReceipt {
+      return jsonWasmCall(() => doc.setSlideBackgroundJson(JSON.stringify({ slideId, background })), true);
+    },
+    setSlidesBackground(slideIds, background): SlideBackgroundReceipt[] {
+      const { selected } = selectedSlides(slideIds);
+      return slideGroup(() => selected.map((id) => handle.setSlideBackground(id, background)));
+    },
+    addSection(beforeSlideId, name): SectionReceipt {
+      return jsonWasmCall(() => doc.addSectionJson(JSON.stringify({ beforeSlideId, name })), true);
+    },
+    renameSection(sectionId, name): SectionReceipt {
+      return jsonWasmCall(() => doc.renameSectionJson(JSON.stringify({ sectionId, name })), true);
+    },
+    removeSection(sectionId): SectionReceipt {
+      return jsonWasmCall(() => doc.removeSectionJson(JSON.stringify({ sectionId })), true);
+    },
+    moveSection(sectionId, toIndex): SectionReceipt {
+      return jsonWasmCall(() => doc.moveSectionJson(JSON.stringify({ sectionId, toIndex })), true);
+    },
+    setSlideSize(size, mode = 'scale'): SlideSizeReceipt {
+      return jsonWasmCall(() => doc.setSlideSizeJson(JSON.stringify({ size, mode })), true);
+    },
+    materializeMasters(): boolean {
+      return jsonWasmCall(() => doc.materializeMastersJson(), true);
+    },
+    setMasterView(on): void {
+      wasmCall(() => doc.setMasterView(on));
+    },
+    masterView(): boolean {
+      return wasmCall(() => doc.masterView());
     },
     addComment(slideId, comment): CommentReceipt {
       return jsonWasmCall(

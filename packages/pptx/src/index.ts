@@ -227,6 +227,15 @@ export type {
   TableDraft,
   TableStyleOptions,
   UpdateEvent,
+  MasterSummary,
+  SectionReceipt,
+  SectionSnapshot,
+  SlideBackground,
+  SlideBackgroundReceipt,
+  SlideBackgroundSummary,
+  SlideSize,
+  SlideSizeMode,
+  SlideSizeReceipt,
 } from './types';
 /** @internal */
 export { metafileImageBytes } from './render/image';

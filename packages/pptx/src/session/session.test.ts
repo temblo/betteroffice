@@ -13,6 +13,8 @@ import {
   decodeTiffImage, initWasm, openPresentation, type PresentationHandle,
 } from '../wasm/loader';
 import { PptxDocument } from '../wasm/engine';
+import type { SlideSnapshot } from '../types';
+import type { PresentationSlideSummary } from './methods';
 import { createPresentationSession, type PresentationSession } from './client';
 import { createPresentationSessionHost } from './host';
 import {
@@ -106,6 +108,13 @@ async function matchingFrame(
   return frame;
 }
 
+/** A slide as the session lists it: the deck's slides with their own solid backgrounds. */
+function summary(slide: SlideSnapshot, index: number): PresentationSlideSummary {
+  const rgb = slide.background?.type === 'solid' ? slide.background.color?.rgb : undefined;
+  return { id: slide.id, index, name: slide.name, layoutPartPath: slide.layoutPartPath,
+    ...(slide.background?.type === 'solid' ? { background: { kind: 'color' as const, ...(rgb ? { color: `#${rgb}` } : {}) } } : {}) };
+}
+
 describe('presentation sessions', () => {
   test('opens and frames every slide without snapshot JSON', async () => {
     for (const bytes of [fixture, tiffFixture]) {
@@ -114,9 +123,7 @@ describe('presentation sessions', () => {
       });
       let worker: PresentationSession | undefined;
       const snapshot = main.snapshot();
-      const summaries = snapshot.slides.map((slide, index) => ({
-        id: slide.id, index, name: slide.name, layoutPartPath: slide.layoutPartPath,
-      }));
+      const summaries = snapshot.slides.map(summary);
       const snapshotSpy = spyOn(PptxDocument.prototype, 'snapshotJson');
       try {
         worker = await session(9691, bytes);
@@ -231,9 +238,7 @@ describe('presentation sessions', () => {
     try {
       worker = await session(9701);
       const snapshot = main.snapshot();
-      const summaries = snapshot.slides.map((slide, index) => ({
-        id: slide.id, index, name: slide.name, layoutPartPath: slide.layoutPartPath,
-      }));
+      const summaries = snapshot.slides.map(summary);
       expect(worker.state).toEqual({
         format: 'pptx', stage: 'ready', version: 0, dirty: false,
         slides: summaries, size: { width: snapshot.widthEmu, height: snapshot.heightEmu },
@@ -603,9 +608,7 @@ describe('presentation sessions', () => {
         expect(await worker.save()).toEqual(main.save());
         expect(worker.state).toEqual({
           format: 'pptx', stage: 'ready', version: 0, dirty: false,
-          slides: snapshot.slides.map((slide, index) => ({
-            id: slide.id, index, name: slide.name, layoutPartPath: slide.layoutPartPath,
-          })),
+          slides: snapshot.slides.map(summary),
           size: { width: snapshot.widthEmu, height: snapshot.heightEmu },
         });
         await matchingFrame(worker, main, 0);

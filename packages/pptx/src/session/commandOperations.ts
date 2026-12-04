@@ -5,6 +5,7 @@ import { presentationMetadata, type PresentationHandle } from '../wasm/loader';
 import type { PresentationCommandMutation } from './commandProtocol';
 import { findShape, findTopLevelShape } from './commandShapes';
 import { prepareCellsAndPictures } from './commandCells';
+import { prepareDesign } from './commandDesign';
 import type { ArrangeMode, ArrangeRelative, LineDraft, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeTransformEntry, SlideSnapshot } from '../types';
 
 export function prepareCommandOperation(handle: PresentationHandle, mutation: PresentationCommandMutation): (() => unknown) | null {
@@ -225,6 +226,8 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
     if (method === 'deleteSlides') return ids.length < live.size ? () => handle.deleteSlides(ids) : null;
     return () => handle.duplicateSlides(ids);
   }
+  const design = prepareDesign(handle, snapshot, mutation);
+  if (design !== undefined) return design;
   const slide = snapshot.slides.find((slide) => slide.id === args[0]);
   if (!slide) return null;
   if (method === 'setSlideNotes') return text(args[1]) ? () => handle.setSlideNotes(slide.id, args[1]) : null;

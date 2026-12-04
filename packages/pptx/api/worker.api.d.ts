@@ -104,7 +104,7 @@ export interface PptxPresence {
  * within one session; they are not promised to survive save and reopen.
  */
 import type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess } from '../../../shared/host-contracts/edits';
-import type { PictureCropFractions, PictureMedia, PlaceholderMapping, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions } from './types';
+import type { PictureCropFractions, PictureMedia, PlaceholderMapping, SlideSize, SlideSizeMode, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions } from './types';
 import type { ArrangeMode, ArrangeRelative, HyperlinkTarget, LineDraft, ParagraphAlignment, ParagraphPropertiesPatch, ShapeFill, ShapeOutline, ShapeRect, ShapeStroke, SlideSnapshot, TextAutofitMode, TextStyle, TextStylePatch, ZOrder } from './types';
 export type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess, } from '../../../shared/host-contracts/edits';
 /** Provenance only: it selects neither permissions nor history. */
@@ -442,7 +442,52 @@ export type PptxEditStep = {
     rect: ShapeRect;
     picture: PictureMedia;
     name?: string;
+}
+/** Hides a slide from the slideshow, or shows it again. */
+ | {
+    op: 'setSlideHidden';
+    target: PptxSlideTarget;
+    hidden: boolean;
+}
+/** Stretches an image over the slide as its background, checked as a picture's image is. */
+ | {
+    op: 'setSlideBackgroundPicture';
+    target: PptxSlideTarget;
+    picture: PictureMedia;
+}
+/** Starts a section at slide `before`; in a deck without sections the slides before it go to a first section. The receipt names it. */
+ | {
+    op: 'addSection';
+    before: PptxSlideTarget;
+    name: string;
+} | {
+    op: 'renameSection';
+    target: PptxSectionTarget;
+    name: string;
+}
+/** Removes a section and keeps its slides, which join the section before it, or the next. */
+ | {
+    op: 'removeSection';
+    target: PptxSectionTarget;
+}
+/** Moves a section and its slides so it becomes section `index`. */
+ | {
+    op: 'moveSection';
+    target: PptxSectionTarget;
+    index: number;
+}
+/**
+ * Resizes the slides; `scale`, the default, scales what slides, layouts and masters hold by one
+ * factor to fit, centred, and `keep` leaves it in place.
+ */
+ | {
+    op: 'setSlideSize';
+    size: SlideSize;
+    mode?: SlideSizeMode;
 };
+export interface PptxSectionTarget {
+    sectionId: string;
+}
 export interface PptxEditRequest {
     /** The version the targets were read at; a changed deck refuses with `stale-version`. */
     expectVersion: string;
@@ -460,7 +505,11 @@ export type PptxEditTarget = PptxTextTarget | ({
     kind: 'shape';
 } & PptxShapeTarget) | ({
     kind: 'slide';
-} & PptxSlideTarget);
+} & PptxSlideTarget) | ({
+    kind: 'section';
+} & PptxSectionTarget) | {
+    kind: 'deck';
+};
 export type PptxEditFailure = OperationFailure<PptxEditFailureCode, PptxEditTarget>;
 export type PptxEditRefusal = OperationRefusal<PptxEditFailure>;
 /** What one step did. Text targets describe the final state; a deletion reports its collapsed boundary. */
@@ -475,6 +524,8 @@ export interface PptxEditReceipt {
     shapeIds?: string[];
     /** The slide an insertion or copy made. */
     slideIds?: string[];
+    /** The section `addSection` made. */
+    sectionIds?: string[];
 }
 /** What one step would do at its resolved pre-batch target; it cannot be committed later. */
 export interface PptxEditPreview {
@@ -1061,15 +1112,15 @@ import type { SessionFailure } from '../../../../shared/office-session/types';
 import type { PresentationHandle } from '../wasm/loader';
 import type { PptxPngOptions, PptxPngTarget } from '../wasm/pngOptions';
 import type { PptxEditRequest, PptxEditResult, PptxReadRequest, PptxReadResult, PptxStoryTarget } from '../edits';
-import type { DeckSnapshot, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, ShapeRect, ShapeDraft, PresetShapeDraft, ShapeReceipt, SlideDisplayList, TextStyle, TextStyleSnapshot } from '../types';
+import type { DeckSnapshot, HyperlinkTarget, MasterSummary, ParagraphAlignment, ParagraphPropertiesPatch, SectionSnapshot, ShapeRect, ShapeDraft, PresetShapeDraft, ShapeReceipt, SlideDisplayList, TextStyle, TextStyleSnapshot } from '../types';
 import type { PresentationSessionOpenOptions, PresentationSlideLayoutSummary, PresentationSlideSummary, PresentationWireFrame } from './methods';
 import type { SlicedFontRead } from './commandSlicedFonts';
 import type { DefaultFontFace } from '../../../../shared/pptxDefaultFonts';
 export type PresentationCommandAccessMethods = Pick<PresentationHandle, 'snapshot' | 'story' | 'findText' | 'validateEdits' | 'exportStructured' | 'exportMarkdown' | 'searchText' | 'listProposals' | 'comments' | 'previewProposal' | 'layoutProposalSlide' | 'layoutProposalDiffSlide' | 'layoutProposalDiffSlideById' | 'proposalSlideStrip' | 'layoutSlide' | 'encodeStateVector' | 'encodeStateAsUpdate'>;
 export type PresentationCommandAccessMethod = keyof PresentationCommandAccessMethods;
 export type PresentationCommandAccessResult = ReturnType<PresentationCommandAccessMethods[PresentationCommandAccessMethod]>;
-export type PresentationCommandMutationMethods = Pick<PresentationHandle, 'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn' | 'addTable' | 'setTableCellFill' | 'setTableCellBorders' | 'mergeTableCells' | 'splitTableCell' | 'distributeTable' | 'setTableStyleOptions' | 'setPictureCrop' | 'replacePicture' | 'resetPicture' | 'setShapeAltText' | 'setShapeFill' | 'setShapeStroke' | 'setShapeAdjust' | 'removeShape' | 'setShapeTransforms' | 'arrangeShapes' | 'groupShapes' | 'ungroupShapes' | 'removeShapes' | 'duplicateShapes' | 'addLine' | 'bringShapeToFront' | 'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal'>;
-export declare const PRESENTATION_COMMAND_MUTATIONS: readonly ["insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "setShapeFill", "setShapeStroke", "setShapeAdjust", "removeShape", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "insertSlide", "deleteSlide", "moveSlide", "duplicateSlide", "deleteSlides", "moveSlides", "duplicateSlides", "setSlideNotes", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal"];
+export type PresentationCommandMutationMethods = Pick<PresentationHandle, 'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn' | 'addTable' | 'setTableCellFill' | 'setTableCellBorders' | 'mergeTableCells' | 'splitTableCell' | 'distributeTable' | 'setTableStyleOptions' | 'setPictureCrop' | 'replacePicture' | 'resetPicture' | 'setShapeAltText' | 'setShapeFill' | 'setShapeStroke' | 'setShapeAdjust' | 'removeShape' | 'setShapeTransforms' | 'arrangeShapes' | 'groupShapes' | 'ungroupShapes' | 'removeShapes' | 'duplicateShapes' | 'addLine' | 'bringShapeToFront' | 'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal' | 'setSlidesLayout' | 'setSlideHidden' | 'setSlidesHidden' | 'setSlideBackground' | 'setSlidesBackground' | 'addSection' | 'renameSection' | 'removeSection' | 'moveSection' | 'setSlideSize' | 'materializeMasters'>;
+export declare const PRESENTATION_COMMAND_MUTATIONS: readonly ["insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "setShapeFill", "setShapeStroke", "setShapeAdjust", "removeShape", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "insertSlide", "deleteSlide", "moveSlide", "duplicateSlide", "deleteSlides", "moveSlides", "duplicateSlides", "setSlideNotes", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "setSlidesLayout", "setSlideHidden", "setSlidesHidden", "setSlideBackground", "setSlidesBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters"];
 export type PresentationCommandMutation = {
     [K in keyof PresentationCommandMutationMethods]: {
         method: K;
@@ -1333,6 +1384,13 @@ export type PresentationCommandPayloads = {
     setReadOnly: PresentationCommandInput & {
         readOnly: boolean;
     };
+    /**
+     * Shows the masters and layouts in place of the slides, so their shapes take the slides' edits,
+     * or the slides again. Entering puts the masters into the live model when the editor writes.
+     */
+    setMasterView: PresentationCommandInput & {
+        enabled: boolean;
+    };
 };
 export type PresentationCommandKind = keyof PresentationCommandPayloads;
 export type PresentationCommandAdmission = 'view' | 'read' | 'local-write' | 'remote-update' | 'mode';
@@ -1370,6 +1428,7 @@ export declare const PRESENTATION_COMMAND_ADMISSION: Readonly<{
     readonly selectTableCells: "view";
     readonly compositionEnd: "view";
     readonly setReadOnly: "mode";
+    readonly setMasterView: "view";
 }>;
 export type PresentationCommandIntent = {
     [K in PresentationCommandKind]: {
@@ -1612,6 +1671,14 @@ export interface PresentationCommandAck extends PresentationCommandIdentity {
         width: number;
         height: number;
     };
+    /** `p:sldSz/@type`, absent for a custom size. */
+    sizeType?: string | null;
+    /** The deck's sections in order, empty without any. */
+    sections?: SectionSnapshot[];
+    /** The masters and layouts in master view order. */
+    masters?: MasterSummary[];
+    /** `slides` lists the masters and layouts. */
+    masterView?: boolean;
     frame?: PresentationCommandFrame | null;
 }
 export interface PresentationCommandOpenOptions extends PresentationSessionOpenOptions, PresentationCommandIdentity {
@@ -2008,7 +2075,7 @@ export declare function frameAssetIds(displayList: SlideDisplayList): Set<string
 import type { MethodPolicies, SessionState } from '../../../../shared/office-session';
 import type { FontCdnConfiguration } from '../../../../shared/office-session/fontCdn';
 import type { PptxEditRequest, PptxEditResult, PptxFindRequest, PptxFindResult, PptxReadRequest, PptxReadResult, PptxValidationResult } from '../edits';
-import type { SlideDisplayList } from '../types';
+import type { SlideBackgroundSummary, SlideDisplayList } from '../types';
 import type { OpenPresentationOptions } from '../wasm/loader';
 import type { PptxPngOptions, PptxPngTarget } from '../wasm/pngOptions';
 /** PNG options a session call carries; an abort signal stays on the caller's side. */
@@ -2059,6 +2126,12 @@ export interface PresentationSlideSummary {
     index: number;
     name: string | null;
     layoutPartPath: string | null;
+    /** The slideshow skips it. */
+    hidden?: boolean;
+    /** The section it is in. */
+    sectionId?: string;
+    /** Its own background; absent when it shows its layout's or master's. */
+    background?: SlideBackgroundSummary;
 }
 export interface PresentationSlideLayoutSummary {
     partPath: string;
@@ -2268,6 +2341,14 @@ export declare const PRESENTATION_REPLAY_MUTATORS: {
     addUndoBoundary: true;
     undo: true;
     redo: true;
+    setSlideHidden: true;
+    setSlideBackground: true;
+    addSection: true;
+    renameSection: true;
+    removeSection: true;
+    moveSection: true;
+    setSlideSize: true;
+    materializeMasters: true;
 };
 export declare function sameReplayValue(left: unknown, right: unknown): boolean;
 export declare function matchingReplayReply(local: PresentationReplayReply, remote: PresentationReplayReply): boolean;
@@ -4161,6 +4242,10 @@ export interface SlideSnapshot {
     background?: ShapeFill;
     /** `true` once an edit changed the background from the one the file declares. */
     backgroundEdited?: boolean;
+    /** An image an edit stretched over the slide as its background. */
+    backgroundPicture?: {
+        mediaPartPath?: string;
+    };
     shapes: ShapeSnapshot[];
 }
 export interface DeckSnapshot {
@@ -4169,6 +4254,72 @@ export interface DeckSnapshot {
     slides: SlideSnapshot[];
     commentFlavor?: CommentFlavor;
     comments?: CommentSnapshot[];
+    /** Named runs of slides in deck order; every slide is in one when any exists. */
+    sections?: SectionSnapshot[];
+}
+/** A named run of slides. */
+export interface SectionSnapshot {
+    id: string;
+    name: string;
+    slideIds: string[];
+}
+export interface SectionReceipt {
+    sectionId: string;
+    /** The section's place among the sections after the edit; `null` once removed. */
+    index: number | null;
+}
+/** A slide size in EMU and its `p:sldSz/@type`, absent for a custom size. */
+export interface SlideSize {
+    widthEmu: number;
+    heightEmu: number;
+    sizeType?: string;
+}
+/** `scale` shrinks or grows everything by one factor to fit, centred; `keep` leaves shapes in place. */
+export type SlideSizeMode = 'scale' | 'keep';
+export interface SlideSizeReceipt {
+    before: SlideSize;
+    after: SlideSize;
+    /** The factor shapes were scaled by, 1 when they kept their size. */
+    scale: number;
+}
+/** A slide background: a fill, an image stretched over the slide, or the layout's or master's. */
+export type SlideBackground = {
+    kind: 'fill';
+    fill: ShapeFill;
+} | {
+    kind: 'picture';
+    picture: PictureMedia;
+} | {
+    kind: 'inherit';
+};
+export interface SlideBackgroundReceipt {
+    slideId: string;
+    before: ShapeFill | null;
+    after: ShapeFill | null;
+    /** The slide shows an image an edit set. */
+    picture?: boolean;
+}
+/** A slide's own background as a toolbar shows it. */
+export type SlideBackgroundSummary = {
+    kind: 'color';
+    color?: string;
+} | {
+    kind: 'gradient';
+} | {
+    kind: 'picture';
+} | {
+    kind: 'none';
+};
+/** A master or layout as the master view lists them: each master, then its layouts. */
+export interface MasterSummary {
+    id: string;
+    index: number;
+    kind: 'master' | 'layout';
+    partPath: string;
+    name: string | null;
+    layoutType: string | null;
+    /** A layout's master. */
+    masterId?: string;
 }
 /** Legacy comments or modern threads. */
 export type CommentFlavor = 'legacy' | 'modern';
@@ -4825,6 +4976,7 @@ export class PptxDocument {
     addCommentJson(args: string): string;
     addLineJson(args: string): string;
     addPictureJson(args: string): string;
+    addSectionJson(args: string): string;
     addShapeJson(args: string): string;
     addTableJson(args: string): string;
     addTextBoxJson(args: string): string;
@@ -4890,9 +5042,12 @@ export class PptxDocument {
     insertTextJson(args: string): string;
     insertTextProfiledJson(args: string): string;
     listProposalsJson(): string;
+    masterView(): boolean;
+    materializeMastersJson(): string;
     mediaBytes(part_path: string): Uint8Array;
     mergeTableCellsJson(args: string): string;
     metafileSvg(part_path: string): Uint8Array | undefined;
+    moveSectionJson(args: string): string;
     moveShapeJson(args: string): string;
     moveShapeProfiledJson(args: string): string;
     moveSlideJson(args: string): string;
@@ -4925,8 +5080,10 @@ export class PptxDocument {
     registerPeerFontsJson(fonts_json: string): void;
     rejectProposalJson(args: string): string;
     removeCommentJson(args: string): string;
+    removeSectionJson(args: string): string;
     removeShapeJson(args: string): string;
     removeShapesJson(args: string): string;
+    renameSectionJson(args: string): string;
     replacePictureJson(args: string): string;
     replayJson(envelope: string): string;
     replyToCommentJson(args: string): string;
@@ -4948,6 +5105,7 @@ export class PptxDocument {
     setCommentFlavorJson(args: string): string;
     setCommentPositionJson(args: string): string;
     setCommentStatusJson(args: string): string;
+    setMasterView(on: boolean): void;
     setParagraphAlignmentJson(args: string): string;
     setParagraphPropertiesJson(args: string): string;
     setPictureCropJson(args: string): string;
@@ -4957,14 +5115,18 @@ export class PptxDocument {
     setShapeRectJson(args: string): string;
     setShapeStrokeJson(args: string): string;
     setShapeTransformsJson(args: string): string;
+    setSlideBackgroundJson(args: string): string;
+    setSlideHiddenJson(args: string): string;
     setSlideLayoutJson(args: string): string;
     setSlideNotesJson(args: string): string;
+    setSlideSizeJson(args: string): string;
     setStoryParagraphsJson(args: string): string;
     setTableCellBordersJson(args: string): string;
     setTableCellFillJson(args: string): string;
     setTableStyleOptionsJson(args: string): string;
     setTextLinkJson(args: string): string;
     setUndoCaptureMode(mode: string): void;
+    slideLayoutMappingJson(args: string): string;
     snapshotJson(): string;
     splitTableCellJson(args: string): string;
     startUpdateObservation(): void;
@@ -5084,6 +5246,7 @@ export interface InitOutput {
     readonly pptxdocument_addCommentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addLineJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addPictureJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_addSectionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addTableJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addTextBoxJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -5128,9 +5291,12 @@ export interface InitOutput {
     readonly pptxdocument_insertTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_insertTextProfiledJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_listProposalsJson: (a: number) => [number, number, number, number];
+    readonly pptxdocument_masterView: (a: number) => number;
+    readonly pptxdocument_materializeMastersJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_mediaBytes: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_mergeTableCellsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_metafileSvg: (a: number, b: number, c: number) => [number, number];
+    readonly pptxdocument_moveSectionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_moveShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_moveShapeProfiledJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_moveSlideJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -5149,8 +5315,10 @@ export interface InitOutput {
     readonly pptxdocument_registerPeerFontsJson: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_rejectProposalJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_removeCommentJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_removeSectionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_removeShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_removeShapesJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_renameSectionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_replacePictureJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_replayJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_replyToCommentJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -5166,6 +5334,7 @@ export interface InitOutput {
     readonly pptxdocument_setCommentFlavorJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentPositionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentStatusJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setMasterView: (a: number, b: number) => void;
     readonly pptxdocument_setParagraphAlignmentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setParagraphPropertiesJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setPictureCropJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -5175,14 +5344,18 @@ export interface InitOutput {
     readonly pptxdocument_setShapeRectJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setShapeStrokeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setShapeTransformsJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setSlideBackgroundJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setSlideHiddenJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setSlideLayoutJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setSlideNotesJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setSlideSizeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setStoryParagraphsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTableCellBordersJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTableCellFillJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTableStyleOptionsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTextLinkJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setUndoCaptureMode: (a: number, b: number, c: number) => [number, number];
+    readonly pptxdocument_slideLayoutMappingJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_snapshotJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_splitTableCellJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_startUpdateObservation: (a: number) => [number, number];
@@ -5250,7 +5423,7 @@ import type { PptxExportOptions, PptxExportResult, PptxMarkdownContent, PptxMark
 import type { Proposal, ProposalAcceptance, ProposalDiffSlide, ProposalEdit, ProposalPreview, ProposalStripEntry } from '../proposals';
 import type { PptxEditRequest, PptxEditResult, PptxFindRequest, PptxFindResult, PptxReadRequest, PptxReadResult, PptxTextField, PptxValidationResult } from '../edits';
 import type { CollaborationReplica, CollaborationUpdateOrigin } from '../collaboration/types';
-import type { CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ArrangeMode, ArrangeRelative, LineDraft, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions } from '../types';
+import type { CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ArrangeMode, ArrangeRelative, LineDraft, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions, MasterSummary, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt } from '../types';
 export type WasmInitInput = InitInput | Promise<InitInput>;
 export interface InspectPresentationOptions {
     includeMedia?: boolean;
@@ -5457,6 +5630,33 @@ export interface PresentationHandle extends CollaborationReplica {
     /** Sets a slide's speaker notes; empty text clears them. */
     setSlideNotes(slideId: string, text: string): void;
     setSlideLayout(slideId: string, layoutId: string, mapping?: Array<[string, string]>): void;
+    /**
+     * Puts the slides on a layout of their master, each slide's placeholders onto the layout's of
+     * the same kind. One undo step.
+     */
+    setSlidesLayout(slideIds: readonly string[], layoutPartPath: string): void;
+    /** Hides a slide from the slideshow, or shows it again; `false` when it already was so. */
+    setSlideHidden(slideId: string, hidden: boolean): boolean;
+    /** Hides or shows the slides. One undo step. */
+    setSlidesHidden(slideIds: readonly string[], hidden: boolean): boolean[];
+    /** Sets a slide's background: a fill, an image stretched over it, or its layout's. */
+    setSlideBackground(slideId: string, background: SlideBackground): SlideBackgroundReceipt;
+    /** Sets the slides' background. One undo step. */
+    setSlidesBackground(slideIds: readonly string[], background: SlideBackground): SlideBackgroundReceipt[];
+    /** Starts a section at a slide; in a deck without sections the slides before it go to a first section. */
+    addSection(beforeSlideId: string, name: string): SectionReceipt;
+    renameSection(sectionId: string, name: string): SectionReceipt;
+    /** Removes a section and keeps its slides, which join the section before it, or the next. */
+    removeSection(sectionId: string): SectionReceipt;
+    /** Moves a section and its slides so it becomes section `toIndex`. */
+    moveSection(sectionId: string, toIndex: number): SectionReceipt;
+    /** Resizes the slides, scaling what slides, layouts and masters hold to fit unless `mode` is `keep`. */
+    setSlideSize(size: SlideSize, mode?: SlideSizeMode): SlideSizeReceipt;
+    /** Puts the masters and layouts into the live model, so their shapes take edits; `false` when they already were. */
+    materializeMasters(): boolean;
+    /** Lists the masters and layouts in place of the slides in metadata, snapshots and slide-indexed drawing. */
+    setMasterView(on: boolean): void;
+    masterView(): boolean;
     addTextBox(slideId: string, draft: ShapeDraft): ShapeReceipt;
     addTextBoxProfiled(slideId: string, draft: ShapeDraft): Profiled<ShapeReceipt>;
     addShape(slideId: string, draft: PresetShapeDraft): ShapeReceipt;
@@ -5542,7 +5742,7 @@ export declare class PresentationPeerError extends Error {
     readonly code: string;
     constructor(code: string, message: string);
 }
-declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
+declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "setSlideHidden", "setSlideBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
 /** @internal */
 export type PresentationReplayOp = {
     [K in typeof replayMethods[number]]: {
@@ -5598,6 +5798,9 @@ type PresentationMetadata = {
         index: number;
         name: string | null;
         layoutPartPath: string | null;
+        hidden?: boolean;
+        sectionId?: string;
+        background?: SlideBackgroundSummary;
     }[];
     layouts?: {
         partPath: string;
@@ -5609,6 +5812,11 @@ type PresentationMetadata = {
         width: number;
         height: number;
     };
+    sizeType?: string;
+    sections?: SectionSnapshot[];
+    masters?: MasterSummary[];
+    /** `slides` lists the masters and layouts. */
+    masterView?: boolean;
 };
 type PptxStoryFormattingTarget = {
     slideId: string;
