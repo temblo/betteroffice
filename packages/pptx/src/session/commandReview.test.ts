@@ -166,3 +166,18 @@ test('comment_steps_get_a_time_when_they_name_none', () => {
   const plain = { expectVersion: 'v', steps: [request.steps[2]] };
   expect(stampCommentSteps(plain as never)).toBe(plain as never);
 });
+
+test('a_first_thread_starts_when_the_only_comments_went_with_their_slide', async () => {
+  const session = await open();
+  try {
+    let ack: PresentationCommandAck = session.state;
+    const [first, second] = ack.slides!.map((slide) => slide.id);
+    ack = await session.command(ack, 1, invoke('addComment', second, { author: 'Ana', text: 'Gone soon', created: CREATED }));
+    ack = await session.command(ack, 2, invoke('deleteSlide', second));
+    expect(ack.outcomes[0]).toMatchObject({ status: 'applied', committed: true });
+    ack = await session.command(ack, 3, invoke('startCommentThread', first, { author: 'Ana', text: 'Modern', created: CREATED,
+      xEmu: 0, yEmu: 0 }));
+    expect(ack.outcomes[0]).toMatchObject({ status: 'applied', committed: true });
+    expect(await session.access<string>(3, 'commentFlavor', [])).toBe('modern');
+  } finally { await session.dispose(); }
+});
