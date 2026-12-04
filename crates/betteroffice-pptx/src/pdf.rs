@@ -34,6 +34,8 @@ use crate::{Error, Presentation, Result};
 const EMU_PER_POINT: f32 = 12_700.0;
 const HIGHLIGHT_ASCENT: f32 = 0.95;
 const HIGHLIGHT_DESCENT: f32 = 0.3;
+/// Decoded picture pixels one export keeps at most, as RGBA bytes; pictures past it are skipped.
+const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024;
 
 /// What to export.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -68,9 +70,9 @@ impl Presentation {
     /// gradients and outlines; pictures as images; and links as PDF links, a slide's to its
     /// page when that slide is exported. Shadows are left out.
     pub fn export_pdf(&self, options: &PdfOptions) -> Result<PdfExport> {
-        let written = match self.write_pdf(options, true)? {
+        let written = match self.write_pdf(options, true, MAX_DECODED_BYTES)? {
             Err(KrillaError::Image(..) | KrillaError::SixteenBitImage(..)) => {
-                self.write_pdf(options, false)?
+                self.write_pdf(options, false, MAX_DECODED_BYTES)?
             }
             written => written,
         };
@@ -78,11 +80,13 @@ impl Presentation {
     }
 
     /// The export, embedding PNG, JPEG, GIF and WebP pictures as they are with `native_images`,
-    /// whose bytes the writer reads only once the document finishes.
+    /// whose bytes the writer reads only once the document finishes, and keeping at most
+    /// `decode_budget` bytes of decoded pictures.
     fn write_pdf(
         &self,
         options: &PdfOptions,
         native_images: bool,
+        decode_budget: usize,
     ) -> Result<std::result::Result<PdfExport, KrillaError>> {
         let visibility = self.slide_visibility()?;
         let pages: Vec<(usize, String)> = match &options.slide_ids {
@@ -130,6 +134,7 @@ impl Presentation {
         let mut skipped_links = 0;
         let mut state = ExportState {
             native_images,
+            decode_budget,
             ..ExportState::default()
         };
         for (slide_index, _) in &pages {
@@ -319,6 +324,8 @@ struct ExportState {
     images: HashMap<String, Option<Image>>,
     decoder: ImageCache,
     native_images: bool,
+    decoded_bytes: usize,
+    decode_budget: usize,
     skipped_images: usize,
     skipped_shadows: usize,
     skipped_runs: usize,
@@ -432,6 +439,15 @@ fn geometry_path(commands: &[GeometryPathCommand], x: f32, y: f32, w: f32, h: f3
         }
     }
     builder.finish()
+}
+
+/// Whether `inner` lies inside `outer`, both as `(x, y, width, height)`.
+fn within(inner: (f32, f32, f32, f32), outer: (f32, f32, f32, f32)) -> bool {
+    const SLACK: f32 = 0.01;
+    inner.0 >= outer.0 - SLACK
+        && inner.1 >= outer.1 - SLACK
+        && inner.0 + inner.2 <= outer.0 + outer.2 + SLACK
+        && inner.1 + inner.3 <= outer.1 + outer.3 + SLACK
 }
 
 fn rect_path(x: f32, y: f32, w: f32, h: f32) -> Option<Path> {
@@ -945,6 +961,11 @@ impl Painter<'_, '_> {
                 .state
                 .decoder
                 .decode_picture(asset_id, &bytes, effects, self.fonts)?;
+            let decoded = self.state.decoded_bytes.checked_add(picture.rgba.len())?;
+            if decoded > self.state.decode_budget {
+                return None;
+            }
+            self.state.decoded_bytes = decoded;
             Some(Image::from_rgba8(
                 picture.rgba,
                 picture.width,
@@ -979,7 +1000,8 @@ impl Painter<'_, '_> {
         if kept_x > 0.0 && kept_y > 0.0 && target.2 > 0.0 && target.3 > 0.0 {
             match asset_id.and_then(|asset_id| self.image(asset_id, effects)) {
                 Some(image) => {
-                    let bounded = !crop.is_whole() || commands.is_some();
+                    let bounded =
+                        !crop.is_whole() || commands.is_some() || !within(target, (x, y, w, h));
                     if bounded {
                         self.surface.push_clip_path(&outline, &FillRule::NonZero);
                     }
@@ -1179,5 +1201,110 @@ impl Painter<'_, '_> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blue_png() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, 4, 4);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer
+            .write_image_data(&[0, 0, 255, 255].repeat(16))
+            .unwrap();
+        writer.finish().unwrap();
+        bytes
+    }
+
+    fn clip_operators(destination: ImageDestination) -> usize {
+        let mut document = Document::new();
+        let mut page = document.start_page_with(PageSettings::from_wh(200.0, 200.0).unwrap());
+        let fonts = FontStore::new();
+        let mut state = ExportState {
+            native_images: true,
+            decode_budget: MAX_DECODED_BYTES,
+            ..ExportState::default()
+        };
+        let images = HashMap::from([("photo".to_owned(), Arc::new(blue_png()))]);
+        let mut links = Vec::new();
+        {
+            let mut surface = page.surface();
+            let mut painter = Painter {
+                surface: &mut surface,
+                fonts: &fonts,
+                state: &mut state,
+                images: &images,
+                links: &mut links,
+            };
+            painter.paint_image(
+                [20.0, 20.0, 100.0, 100.0],
+                Some("photo"),
+                &[],
+                ImageCrop::default(),
+                Some(destination),
+                None,
+                None,
+            );
+            surface.finish();
+        }
+        page.finish();
+        let bytes = document.finish().unwrap();
+        let pdf = lopdf::Document::load_mem(&bytes).unwrap();
+        let page = pdf.get_pages()[&1];
+        let content = pdf.get_page_content(page).unwrap();
+        lopdf::content::Content::decode(&content)
+            .unwrap()
+            .operations
+            .iter()
+            .filter(|operation| operation.operator == "W" || operation.operator == "W*")
+            .count()
+    }
+
+    #[test]
+    fn a_picture_placed_past_its_frame_is_clipped_to_the_frame() {
+        let inside = clip_operators(ImageDestination {
+            x: 30.0,
+            y: 30.0,
+            w: 80.0,
+            h: 80.0,
+        });
+        assert_eq!(inside, 0);
+        let past = clip_operators(ImageDestination {
+            x: 0.0,
+            y: 0.0,
+            w: 200.0,
+            h: 200.0,
+        });
+        assert_eq!(past, 1);
+    }
+
+    #[test]
+    fn decoded_pictures_past_the_export_budget_are_skipped() {
+        let mut presentation = Presentation::open(include_bytes!(
+            "../../../apps/demo/public/betteroffice-demo.pptx"
+        ))
+        .unwrap();
+        presentation
+            .register_font(
+                "Arial",
+                false,
+                false,
+                include_bytes!("../../ooxml-text/tests/fonts/LiberationSans-Regular.ttf"),
+            )
+            .unwrap();
+        let options = PdfOptions::default();
+        let decoded = presentation
+            .write_pdf(&options, false, MAX_DECODED_BYTES)
+            .unwrap()
+            .unwrap();
+        assert_eq!(decoded.skipped_images, 0);
+        let bounded = presentation.write_pdf(&options, false, 0).unwrap().unwrap();
+        assert!(bounded.skipped_images > 0);
+        assert_eq!(bounded.slide_ids, decoded.slide_ids);
     }
 }
