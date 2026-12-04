@@ -738,11 +738,28 @@ impl<'a> Deck<'a> {
             })
     }
 
+    /// A slide of the deck: a master or layout id is refused, as the step is not one for them.
+    pub fn deck_slide(
+        &self,
+        slide_id: &str,
+        requested: &EditTarget,
+    ) -> Result<&'a SlideSnapshot, EditFailure> {
+        if crate::masters::is_master_id(slide_id) {
+            return Err(invalid(
+                format!(
+                    "{} is a master or layout; this step edits slides",
+                    quoted(slide_id)
+                ),
+                requested,
+            ));
+        }
+        self.slide(slide_id, requested)
+    }
+
     /// Whether the slide's source part declares `p:bg`, fills the model cannot
     /// hold included.
     pub fn declares_source_background(&self, slide: &SlideSnapshot) -> bool {
-        crate::deck::source_slide(self.package, slide.source_part_path.as_deref())
-            .is_some_and(|source| source.declares_background)
+        crate::deck::declared_background(self.package, slide.source_part_path.as_deref()).1
     }
 
     /// Resolves a shape through its slide; the flag marks a shape at the top of the slide.

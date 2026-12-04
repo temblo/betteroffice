@@ -111,6 +111,9 @@ pub struct DeckUndoManager {
     clock: Arc<CaptureClock>,
     inner: yrs::undo::UndoManager<()>,
     kept: Arc<AtomicBool>,
+    /// While the master view shows, the undo and redo depths below which entries hold the slide
+    /// view's edits, which undo and redo leave alone there.
+    floor: Option<(usize, usize)>,
     #[cfg(any(feature = "engine", test))]
     history: Option<HistoryObserver>,
 }
@@ -194,7 +197,10 @@ impl DeckSession {
         }
         let txn = self.doc.transact();
         let mut initial = HistoryState::default();
-        for id in crate::deck::live_slide_ids(&txn)? {
+        for id in crate::deck::live_slide_ids(&txn)?
+            .into_iter()
+            .chain(crate::masters::master_ids(&txn))
+        {
             index_slide(&txn, &mut initial, &id);
         }
         for (id, value) in crate::deck::required_map(&txn, COMMENTS)?.iter(&txn) {
@@ -207,7 +213,7 @@ impl DeckSession {
         }
         let state = Arc::new(Mutex::new(initial));
         let mut subscriptions = Vec::new();
-        for root in [SLIDES, SHAPES, STORIES, COMMENTS, META] {
+        for root in [SLIDES, crate::MASTERS, SHAPES, STORIES, COMMENTS, META] {
             let map = crate::deck::required_map(&txn, root)?;
             let state = state.clone();
             subscriptions.push(map.observe_deep(move |txn, events| {
@@ -223,7 +229,7 @@ impl DeckSession {
                 for key in keys {
                     let previous_owner = state.owners.get(&key).cloned();
                     let owner = match root {
-                        SLIDES => Some(key.clone()),
+                        SLIDES | crate::MASTERS => Some(key.clone()),
                         COMMENTS => txn
                             .get_map(COMMENTS)
                             .and_then(|map| map.get(txn, &key))
@@ -234,7 +240,7 @@ impl DeckSession {
                     };
                     if let Some(receipt) = &mut state.receipt {
                         if root == META {
-                            if key == "widthEmu" || key == "heightEmu" {
+                            if key == "widthEmu" || key == "heightEmu" || key == "slideSize" {
                                 receipt.deck_size_changed = true;
                             } else {
                                 receipt
@@ -253,7 +259,7 @@ impl DeckSession {
                             );
                         }
                     }
-                    if root == SLIDES {
+                    if root == SLIDES || root == crate::MASTERS {
                         index_slide(txn, &mut state, &key);
                     } else if let Some(id) = owner {
                         if root == SHAPES {
@@ -274,6 +280,22 @@ impl DeckSession {
                 receipt.slide_order_changed = true;
             }
         }));
+        if let Some(sections) = txn.get_array(crate::SECTION_ORDER) {
+            let order_state = state.clone();
+            subscriptions.push(sections.observe_deep(move |_, _| {
+                if let Some(receipt) = &mut order_state.lock().unwrap().receipt {
+                    receipt.slide_order_changed = true;
+                }
+            }));
+        }
+        if let Some(sections) = txn.get_map(crate::SECTIONS) {
+            let order_state = state.clone();
+            subscriptions.push(sections.observe_deep(move |_, _| {
+                if let Some(receipt) = &mut order_state.lock().unwrap().receipt {
+                    receipt.slide_order_changed = true;
+                }
+            }));
+        }
         undo.history = Some(HistoryObserver {
             state,
             _subscriptions: subscriptions,
@@ -289,6 +311,9 @@ impl DeckSession {
         let applied = if redo { undo.redo() } else { undo.undo() };
         let mut receipt = state.lock().unwrap().receipt.take().unwrap();
         receipt.applied = applied;
+        drop(undo);
+        let drawn = self.slides_drawing_through(&receipt.changed_slide_ids)?;
+        receipt.changed_slide_ids.extend(drawn);
         let txn = self.doc.transact();
         receipt
             .changed_slide_ids
@@ -306,6 +331,7 @@ impl DeckUndoManager {
             inner,
             clock,
             kept,
+            floor: None,
             #[cfg(any(feature = "engine", test))]
             history: None,
         })
@@ -389,11 +415,28 @@ impl DeckUndoManager {
     }
 
     pub fn undo(&mut self) -> bool {
-        self.step(false)
+        self.can_undo() && self.step(false)
     }
 
     pub fn redo(&mut self) -> bool {
-        self.step(true)
+        self.can_redo() && self.step(true)
+    }
+
+    /// Starts or ends the master view's scope: while it lasts, undo and redo act only on the
+    /// edits made in it.
+    pub(crate) fn set_view_floor(&mut self, on: bool) {
+        self.floor = on.then(|| (self.inner.undo_stack().len(), self.inner.redo_stack().len()));
+    }
+
+    /// The floors, lowered to what the stacks hold now: an edit empties the redo stack.
+    fn settled_floor(&mut self) -> Option<(usize, usize)> {
+        let undo = self.inner.undo_stack().len();
+        let redo = self.inner.redo_stack().len();
+        if let Some((undo_floor, redo_floor)) = self.floor.as_mut() {
+            *undo_floor = (*undo_floor).min(undo);
+            *redo_floor = (*redo_floor).min(redo);
+        }
+        self.floor
     }
 
     pub fn clear(&mut self) {
@@ -401,12 +444,18 @@ impl DeckUndoManager {
         self.inner.reset();
     }
 
-    pub fn can_undo(&self) -> bool {
-        self.inner.can_undo()
+    pub fn can_undo(&mut self) -> bool {
+        match self.settled_floor() {
+            Some((floor, _)) => self.inner.undo_stack().len() > floor,
+            None => self.inner.can_undo(),
+        }
     }
 
-    pub fn can_redo(&self) -> bool {
-        self.inner.can_redo()
+    pub fn can_redo(&mut self) -> bool {
+        match self.settled_floor() {
+            Some((_, floor)) => self.inner.redo_stack().len() > floor,
+            None => self.inner.can_redo(),
+        }
     }
 
     pub fn add_undo_barrier(&mut self) {
@@ -447,6 +496,7 @@ fn build_inner(
         .get_map(META)
         .ok_or_else(|| EditError::InvalidState("missing meta map".to_owned()))?;
     let sections = txn.get_map(crate::SECTIONS);
+    let section_order = txn.get_array(crate::SECTION_ORDER);
     let masters = txn.get_map(crate::MASTERS);
     let master_order = txn.get_array(crate::MASTER_ORDER);
     drop(txn);
@@ -467,6 +517,9 @@ fn build_inner(
     inner.expand_scope(doc, &meta);
     if let Some(sections) = &sections {
         inner.expand_scope(doc, sections);
+    }
+    if let Some(section_order) = &section_order {
+        inner.expand_scope(doc, section_order);
     }
     if let Some(masters) = &masters {
         inner.expand_scope(doc, masters);

@@ -488,9 +488,15 @@ pub enum EditStep {
     DeleteSlide {
         target: SlideTarget,
     },
+    /// Moves a slide to deck `index`; with `sectionId`, into that section, `index` lying within
+    /// it once the slide has left its place, its start included, so a slide can open a later
+    /// section or fill an empty one. Without it the slide joins the section of the slide before
+    /// it.
     MoveSlide {
         target: SlideTarget,
         index: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        section_id: Option<String>,
     },
     /// Puts a slide on another layout of its master; `placeholders` moves placeholder shapes onto
     /// the layout's placeholder shapes.
@@ -554,6 +560,10 @@ pub enum EditStep {
     AddSection {
         before: SlideTarget,
         name: String,
+        /// The first section's name, when a deck without sections gets one; `Default Section`
+        /// when omitted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        first_name: Option<String>,
     },
     RenameSection {
         target: SectionTarget,
@@ -925,14 +935,14 @@ enum Effect {
     },
     DuplicateSlide(Option<u32>),
     DeleteSlide,
-    MoveSlide(u32),
+    MoveSlide(u32, Option<String>),
     SlideLayout(String, Vec<(String, u32)>),
     TextBox(ShapeDraft, Vec<TextParagraphDraft>),
     PresetShape(PresetShapeDraft, Option<ShapeStroke>),
     NewPicture(PictureDraft),
     Hidden(bool),
     BackgroundPicture(PictureMedia),
-    AddSection(String),
+    AddSection(String, Option<String>),
     RenameSection(String),
     RemoveSection,
     MoveSection(u32),
@@ -1692,7 +1702,7 @@ fn plan_link(
         crate::paragraph_properties::validate_link_target(link)
             .map_err(|error| invalid(error, &requested))?;
         if let HyperlinkTarget::Slide { slide_id } = link {
-            deck.slide(slide_id, &requested)?;
+            deck.deck_slide(slide_id, &requested)?;
         }
     }
     let changes = match link {
@@ -1746,7 +1756,7 @@ fn plan_notes(
     expect: Option<&TextGuard>,
 ) -> Result<Planned, EditFailure> {
     let requested = EditTarget::Slide(target.clone());
-    let slide = deck.slide(&target.slide_id, &requested)?;
+    let slide = deck.deck_slide(&target.slide_id, &requested)?;
     check_text(expect, &slide.notes, &requested)?;
     validate_xml_text(text).map_err(|error| invalid(error, &requested))?;
     let effect = (slide.notes != text).then(|| Effect::Notes(text.to_owned()));
@@ -2376,39 +2386,168 @@ fn plan_step(
         | EditStep::RenameSection { .. }
         | EditStep::RemoveSection { .. }
         | EditStep::MoveSection { .. }
-        | EditStep::SetSlideSize { .. } => plan_design(deck, index, step, order),
+        | EditStep::SetSlideSize { .. } => plan_design(session, deck, index, step, order),
     }
 }
 
-/// Whether a step names a master or layout, which the batch then puts into the live model.
-fn targets_master(step: &EditStep) -> bool {
-    fn names(value: &serde_json::Value) -> bool {
-        match value {
-            serde_json::Value::String(text) => {
-                ["master:", "layout:", "story:master:", "story:layout:"]
-                    .iter()
-                    .any(|prefix| text.starts_with(prefix))
-            }
-            serde_json::Value::Array(values) => values.iter().any(names),
-            serde_json::Value::Object(map) => {
-                map.iter().any(|(key, value)| key != "text" && names(value))
-            }
-            _ => false,
+/// The slide, master or layout a step targets, read from its target fields alone.
+fn target_slide(step: &EditStep) -> Option<&str> {
+    fn text(target: &TextTarget) -> &str {
+        match target {
+            TextTarget::Range(range) => range.slide_id.as_str(),
+            TextTarget::Search { within, .. } => within.slide_id.as_str(),
         }
     }
-    serde_json::to_value(step).is_ok_and(|value| names(&value))
+    Some(match step {
+        EditStep::InsertText { target, .. }
+        | EditStep::ReplaceText { target, .. }
+        | EditStep::DeleteText { target, .. }
+        | EditStep::FormatText { target, .. }
+        | EditStep::SetParagraphAlignment { target, .. }
+        | EditStep::SetParagraphProperties { target, .. }
+        | EditStep::SetTextLink { target, .. } => text(target),
+        EditStep::SetSlideNotes { target, .. }
+        | EditStep::SetSlideBackground { target, .. }
+        | EditStep::ArrangeShapes { target, .. }
+        | EditStep::GroupShapes { target, .. }
+        | EditStep::UngroupShapes { target, .. }
+        | EditStep::DuplicateShapes { target, .. }
+        | EditStep::RemoveShapes { target, .. }
+        | EditStep::ReorderShapes { target, .. }
+        | EditStep::AddLine { target, .. }
+        | EditStep::AddTable { target, .. }
+        | EditStep::DuplicateSlide { target, .. }
+        | EditStep::DeleteSlide { target }
+        | EditStep::MoveSlide { target, .. }
+        | EditStep::SetSlideLayout { target, .. }
+        | EditStep::AddTextBox { target, .. }
+        | EditStep::AddShape { target, .. }
+        | EditStep::AddPicture { target, .. }
+        | EditStep::SetSlideHidden { target, .. }
+        | EditStep::SetSlideBackgroundPicture { target, .. } => target.slide_id.as_str(),
+        EditStep::SetShapeRect { target, .. }
+        | EditStep::SetShapeFill { target, .. }
+        | EditStep::SetShapeStroke { target, .. }
+        | EditStep::SetShapeAdjust { target, .. }
+        | EditStep::SetShapeTransform { target, .. }
+        | EditStep::CropPicture { target, .. }
+        | EditStep::ReplacePicture { target, .. }
+        | EditStep::ResetPicture { target, .. }
+        | EditStep::SetAltText { target, .. }
+        | EditStep::InsertTableRow { target, .. }
+        | EditStep::DeleteTableRow { target, .. }
+        | EditStep::InsertTableColumn { target, .. }
+        | EditStep::DeleteTableColumn { target, .. }
+        | EditStep::SetTableCellFill { target, .. }
+        | EditStep::SetTableCellBorders { target, .. }
+        | EditStep::MergeTableCells { target, .. }
+        | EditStep::SplitTableCell { target, .. }
+        | EditStep::DistributeTable { target, .. }
+        | EditStep::SetTableStyleOptions { target, .. } => target.slide_id.as_str(),
+        EditStep::InsertSlide { after, .. } => after.as_deref()?,
+        EditStep::AddSection { before, .. } => before.slide_id.as_str(),
+        EditStep::RenameSection { .. }
+        | EditStep::RemoveSection { .. }
+        | EditStep::MoveSection { .. }
+        | EditStep::SetSlideSize { .. } => return None,
+    })
+}
+
+/// Refuses a move into a section unless deck `to` lies within that section once the slide has
+/// left its place. `sections` is `None` once an earlier step changed sections or added, copied
+/// or deleted slides, which a move into a section must come before.
+fn check_section_move(
+    sections: Option<&[(String, Vec<String>)]>,
+    target: &SlideTarget,
+    to: u32,
+    section_id: &str,
+) -> Result<(), EditFailure> {
+    let requested = EditTarget::Slide(target.clone());
+    let Some(sections) = sections else {
+        return Err(unsupported(
+            "a move into a section comes before steps that add, copy or delete slides or change sections",
+            &requested,
+        ));
+    };
+    let mut start = 0;
+    for (id, slides) in sections {
+        let end = start
+            + slides
+                .iter()
+                .filter(|slide| **slide != target.slide_id)
+                .count() as u32;
+        if id == section_id {
+            return if (start..=end).contains(&to) {
+                Ok(())
+            } else {
+                Err(invalid(
+                    format!(
+                        "index {to} is outside section {}, which spans {start} to {end}",
+                        quoted(id)
+                    ),
+                    &requested,
+                ))
+            };
+        }
+        start = end;
+    }
+    Err(failure(
+        EditFailureCode::MissingTarget,
+        format!("section {} was not found", quoted(section_id)),
+        Some(&requested),
+    ))
+}
+
+/// Moves a slide in a plan's sections as the engine does.
+fn move_in_sections(
+    sections: &mut [(String, Vec<String>)],
+    slide_id: &str,
+    to: u32,
+    section_id: Option<&str>,
+) {
+    if sections.is_empty() {
+        return;
+    }
+    for (_, slides) in sections.iter_mut() {
+        slides.retain(|slide| slide != slide_id);
+    }
+    let mut start = 0;
+    let mut chosen = None;
+    for (at, (id, slides)) in sections.iter().enumerate() {
+        let end = start + slides.len() as u32;
+        let fits = match section_id {
+            Some(section) => id == section,
+            None if to == 0 => true,
+            None => start < to && to <= end,
+        };
+        if fits {
+            chosen = Some((at, (to - start.min(to)) as usize));
+            break;
+        }
+        start = end;
+    }
+    if let Some((at, within)) = chosen {
+        let slides = &mut sections[at].1;
+        slides.insert(within.min(slides.len()), slide_id.to_owned());
+    }
+}
+
+/// Whether a step targets a master or layout, which the batch then puts into the live model.
+fn targets_master(step: &EditStep) -> bool {
+    target_slide(step).is_some_and(crate::masters::is_master_id)
 }
 
 /// Plans hidden slides, picture backgrounds, sections and the slide size, in request order with
 /// the slide steps.
 fn plan_design(
+    session: &DeckSession,
     deck: &Deck<'_>,
     index: u32,
     step: &EditStep,
     order: &mut Vec<String>,
 ) -> Result<Planned, EditFailure> {
     let listed = |slide_id: &str, requested: &EditTarget| {
-        deck.slide(slide_id, requested)?;
+        deck.deck_slide(slide_id, requested)?;
         if order.iter().any(|id| id == slide_id) {
             Ok(())
         } else {
@@ -2456,7 +2595,11 @@ fn plan_design(
         }
         EditStep::SetSlideBackgroundPicture { target, picture } => {
             let requested = EditTarget::Slide(target.clone());
-            listed(&target.slide_id, &requested)?;
+            if crate::masters::is_master_id(&target.slide_id) {
+                deck.slide(&target.slide_id, &requested)?;
+            } else {
+                listed(&target.slide_id, &requested)?;
+            }
             crate::picture::validate_picture(&picture.content_type, &picture.media_bytes)
                 .map_err(|error| invalid(error, &requested))?;
             Ok(Planned::property(
@@ -2468,15 +2611,22 @@ fn plan_design(
                 Some(Effect::BackgroundPicture(picture.clone())),
             ))
         }
-        EditStep::AddSection { before, name } => {
+        EditStep::AddSection {
+            before,
+            name,
+            first_name,
+        } => {
             let requested = EditTarget::Slide(before.clone());
             listed(&before.slide_id, &requested)?;
             name_check(name, &requested)?;
+            if let Some(first_name) = first_name {
+                name_check(first_name, &requested)?;
+            }
             Ok(Planned::structural(
                 index,
                 before,
                 Vec::new(),
-                Some(Effect::AddSection(name.clone())),
+                Some(Effect::AddSection(name.clone(), first_name.clone())),
             ))
         }
         EditStep::RenameSection { target, name } => {
@@ -2550,18 +2700,11 @@ fn plan_design(
         }
         EditStep::SetSlideSize { size, mode } => {
             let requested = EditTarget::Deck;
-            let (width, height) = deck.size();
-            for extent in [size.width_emu, size.height_emu] {
-                if !(914_400..=51_206_400).contains(&extent) {
-                    return Err(invalid(
-                        format!("a slide is 914400 to 51206400 EMU a side, not {extent}"),
-                        &requested,
-                    ));
-                }
-            }
-            let effect =
-                (width != size.width_emu || height != size.height_emu || size.size_type.is_some())
-                    .then(|| Effect::SlideSize(size.clone(), *mode));
+            crate::design::validate_slide_size(size).map_err(|error| invalid(error, &requested))?;
+            let current = session
+                .slide_size()
+                .map_err(|error| invalid(error, &requested))?;
+            let effect = (current != *size).then(|| Effect::SlideSize(size.clone(), *mode));
             Ok(Planned::property(
                 index,
                 requested,
@@ -2585,7 +2728,7 @@ fn plan_slide(
 ) -> Result<Planned, EditFailure> {
     let made = format!("\u{0}new:{index}");
     let place = |order: &[String], slide_id: &str, requested: &EditTarget| {
-        deck.slide(slide_id, requested)?;
+        deck.deck_slide(slide_id, requested)?;
         order.iter().position(|id| id == slide_id).ok_or_else(|| {
             failure(
                 EditFailureCode::MissingTarget,
@@ -2673,7 +2816,11 @@ fn plan_slide(
             planned.slides = vec![target.slide_id.clone()];
             Ok(planned)
         }
-        EditStep::MoveSlide { target, index: to } => {
+        EditStep::MoveSlide {
+            target,
+            index: to,
+            section_id,
+        } => {
             let requested = EditTarget::Slide(target.clone());
             let from = place(order, &target.slide_id, &requested)?;
             if *to as usize >= order.len() {
@@ -2684,7 +2831,8 @@ fn plan_slide(
             }
             let moved = order.remove(from);
             order.insert(*to as usize, moved);
-            let effect = (from != *to as usize).then_some(Effect::MoveSlide(*to));
+            let effect = (from != *to as usize || section_id.is_some())
+                .then(|| Effect::MoveSlide(*to, section_id.clone()));
             Ok(Planned::property(
                 index,
                 requested,
@@ -3235,8 +3383,11 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
             Some(Effect::DeleteSlide) => {
                 stage.delete_slide(&context, slide)?;
             }
-            Some(Effect::MoveSlide(index)) => {
+            Some(Effect::MoveSlide(index, None)) => {
                 stage.move_slide(&context, slide, *index)?;
+            }
+            Some(Effect::MoveSlide(index, Some(section))) => {
+                stage.move_slide_in_section(&context, slide, *index, section)?;
             }
             Some(Effect::SlideLayout(path, mapping)) => {
                 stage.set_slide_layout(&context, slide, path, mapping)?;
@@ -3270,8 +3421,8 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
             Some(Effect::BackgroundPicture(picture)) => {
                 stage.set_slide_background_picture(&context, slide, picture)?;
             }
-            Some(Effect::AddSection(name)) => {
-                let receipt = stage.add_section(&context, slide, name)?;
+            Some(Effect::AddSection(name, first_name)) => {
+                let receipt = stage.add_section(&context, slide, name, first_name.as_deref())?;
                 return Ok(Made {
                     sections: vec![receipt.section_id],
                     ..Made::default()
@@ -3397,12 +3548,52 @@ impl DeckSession {
             let deck = Deck::new(&planning, &self.package);
             let mut order: Vec<String> =
                 before.slides.iter().map(|slide| slide.id.clone()).collect();
+            let mut sections: Option<Vec<(String, Vec<String>)>> = Some(
+                before
+                    .sections
+                    .iter()
+                    .map(|section| (section.id.clone(), section.slide_ids.clone()))
+                    .collect(),
+            );
             for (index, step) in request.steps.iter().enumerate() {
                 let index = index as u32;
+                if let EditStep::MoveSlide {
+                    target,
+                    index: to,
+                    section_id: Some(section),
+                } = step
+                    && let Err(failure) =
+                        check_section_move(sections.as_deref(), target, *to, section)
+                {
+                    return refuse(failure.at(index));
+                }
                 let planned = match plan_step(self, &deck, index, step, &mut order) {
                     Ok(planned) => planned,
                     Err(failure) => return refuse(failure.at(index)),
                 };
+                match step {
+                    EditStep::MoveSlide {
+                        target,
+                        index: to,
+                        section_id,
+                    } => {
+                        if let Some(sections) = sections.as_mut() {
+                            move_in_sections(
+                                sections,
+                                &target.slide_id,
+                                *to,
+                                section_id.as_deref(),
+                            );
+                        }
+                    }
+                    EditStep::InsertSlide { .. }
+                    | EditStep::DuplicateSlide { .. }
+                    | EditStep::DeleteSlide { .. }
+                    | EditStep::AddSection { .. }
+                    | EditStep::RemoveSection { .. }
+                    | EditStep::MoveSection { .. } => sections = None,
+                    _ => {}
+                }
                 if let Some(earlier) = steps.iter().find(|earlier| earlier.conflicts(&planned)) {
                     let mut conflict = failure(
                         EditFailureCode::OverlappingSteps,
@@ -3460,6 +3651,7 @@ impl DeckSession {
             }
         };
         if staged == plan.before
+            && stage.slide_size()? == self.slide_size()?
             && crate::save::collect_east_asian_fonts(&stage.doc, &staged)?
                 == crate::save::collect_east_asian_fonts(&self.doc, &plan.before)?
             && (plan.masters_before.is_empty()
@@ -3577,6 +3769,18 @@ impl DeckSession {
             EditHistory::None => Adoption::Untracked,
         };
         self.adopt(&staged.stage, staged.update, adoption)?;
-        Ok(Ok(plan.application(true, self.version(), &staged.created)))
+        let resized = plan
+            .steps
+            .iter()
+            .any(|planned| matches!(planned.effect, Some(Effect::SlideSize(..))));
+        let mut application = plan.application(true, self.version(), &staged.created);
+        let mut changed: BTreeSet<String> = application.changed_slides.iter().cloned().collect();
+        if resized {
+            changed.extend(self.slide_ids()?);
+        } else {
+            changed.extend(self.slides_drawing_through(&changed)?);
+        }
+        application.changed_slides = changed.into_iter().collect();
+        Ok(Ok(application))
     }
 }

@@ -108,14 +108,16 @@ fn sections_are_added_renamed_moved_removed_and_saved() {
     let session = DeckSession::open(&deck(7_101), 7_102).unwrap();
     let slides = ids(&session);
     let intro = session
-        .add_section(&context(), &slides[2], "Middle")
+        .add_section(&context(), &slides[2], "Middle", None)
         .unwrap();
     assert_eq!(intro.index, Some(1));
     assert_eq!(
         section_names(&session),
         [("Default Section".to_owned(), 2), ("Middle".to_owned(), 3)]
     );
-    let end = session.add_section(&context(), &slides[4], "End").unwrap();
+    let end = session
+        .add_section(&context(), &slides[4], "End", None)
+        .unwrap();
     session
         .rename_section(&context(), &intro.section_id, "Center")
         .unwrap();
@@ -198,7 +200,7 @@ fn new_slides_join_the_section_of_the_slide_before_them() {
     let session = DeckSession::open(&deck(7_111), 7_112).unwrap();
     let slides = ids(&session);
     session
-        .add_section(&context(), &slides[2], "Second")
+        .add_section(&context(), &slides[2], "Second", None)
         .unwrap();
     session.insert_slide(&context(), 2, Some(CONTENT)).unwrap();
     session.duplicate_slide(&context(), &slides[4], 6).unwrap();
@@ -217,12 +219,15 @@ fn concurrent_section_edits_and_slide_moves_converge() {
     let left = DeckSession::open(&bytes, 7_202).unwrap();
     let right = DeckSession::open(&bytes, 7_203).unwrap();
     let slides = ids(&left);
-    let shared = left.add_section(&context(), &slides[3], "Shared").unwrap();
+    let shared = left
+        .add_section(&context(), &slides[3], "Shared", None)
+        .unwrap();
     sync(&left, &right);
 
     left.rename_section(&context(), &shared.section_id, "Renamed")
         .unwrap();
-    left.add_section(&context(), &slides[1], "Left").unwrap();
+    left.add_section(&context(), &slides[1], "Left", None)
+        .unwrap();
     right.move_slide(&context(), &slides[4], 0).unwrap();
     right
         .move_section(&context(), &shared.section_id, 0)
@@ -371,7 +376,6 @@ fn keeping_content_only_changes_the_size() {
         .unwrap();
     let after = session.snapshot().unwrap();
     assert_eq!(after.slides, before.slides);
-    assert!(!session.masters_materialized());
     let (_, reopened) = reopen(&session, 7_513);
     assert_eq!(reopened.package().presentation.width_emu, 9_906_000);
     assert!(
@@ -718,4 +722,699 @@ fn a_layout_change_maps_titles_to_titles_and_bodies_by_index() {
             .slide_layout_mapping(&slide.id, "ppt/none.xml")
             .is_err()
     );
+}
+
+const FOUR_THREE: SlideSize = SlideSize {
+    width_emu: 9_144_000,
+    height_emu: 6_858_000,
+    size_type: None,
+};
+
+fn shape_by_id(snapshot: &pptx_edit::DeckSnapshot, id: &str) -> pptx_edit::ShapeSnapshot {
+    snapshot
+        .slides
+        .iter()
+        .flat_map(|slide| &slide.shapes)
+        .find(|shape| shape.id == id)
+        .unwrap_or_else(|| panic!("shape {id} is missing"))
+        .clone()
+}
+
+#[test]
+fn a_grown_table_scales_once_with_the_slide_size() {
+    let session = DeckSession::open(&deck(8_001), 8_002).unwrap();
+    let slide = ids(&session)[0].clone();
+    let table = session
+        .add_table(
+            &context(),
+            &slide,
+            &pptx_edit::TableDraft {
+                name: Some("Grid".into()),
+                rect: None,
+                rows: 2,
+                columns: 2,
+                cells: Vec::new(),
+            },
+        )
+        .unwrap()
+        .shape_id;
+    session
+        .insert_table_row(
+            &context(),
+            &slide,
+            &table,
+            1,
+            pptx_edit::TableInsertPosition::After,
+            &[],
+        )
+        .unwrap();
+    let grown = shape_by_id(&session.snapshot().unwrap(), &table);
+    session
+        .set_slide_size(&context(), &FOUR_THREE, SlideSizeMode::Scale)
+        .unwrap();
+    let scaled = shape_by_id(&session.snapshot().unwrap(), &table);
+    let expected = (grown.height as f64 * 0.75).round() as i64;
+    assert!(
+        (scaled.height - expected).abs() <= 2,
+        "{} scaled to {}, not {expected}",
+        grown.height,
+        scaled.height
+    );
+    assert!((scaled.width - (grown.width as f64 * 0.75).round() as i64).abs() <= 2);
+    let (_, reopened) = reopen(&session, 8_003);
+    let read = reopened.snapshot().unwrap().slides[0]
+        .shapes
+        .iter()
+        .find(|shape| shape.name == "Grid")
+        .unwrap()
+        .clone();
+    assert!(
+        (read.height - scaled.height).abs() <= 2,
+        "{} vs {}",
+        read.height,
+        scaled.height
+    );
+}
+
+#[test]
+fn masters_two_replicas_materialize_scale_once() {
+    let bytes = deck(8_011);
+    let left = DeckSession::open(&bytes, 8_012).unwrap();
+    let right =
+        DeckSession::open_from_update_with_source(&left.encode_state_as_update_v1(), &bytes, 8_013)
+            .unwrap();
+    left.materialize_masters().unwrap();
+    right.materialize_masters().unwrap();
+    sync(&left, &right);
+    left.set_slide_size(&context(), &FOUR_THREE, SlideSizeMode::Scale)
+        .unwrap();
+    sync(&left, &right);
+    let saved = left.save().unwrap();
+    assert_eq!(saved, right.save().unwrap());
+    let reopened = DeckSession::open(&saved, 8_014).unwrap();
+    let layout = reopened
+        .package()
+        .layouts
+        .iter()
+        .find(|layout| layout.part_path == TITLE)
+        .unwrap();
+    assert_eq!(
+        pptx_edit_test_base(&layout.shapes[0]).x,
+        (685_800.0_f64 * 0.75).round() as i64,
+        "the layout is scaled once"
+    );
+}
+
+#[test]
+fn masters_from_an_update_without_the_source_do_not_duplicate() {
+    let bytes = deck(8_021);
+    let left = DeckSession::open(&bytes, 8_022).unwrap();
+    let right = DeckSession::open_from_update(&left.encode_state_as_update_v1(), 8_023).unwrap();
+    left.materialize_masters().unwrap();
+    let _ = right.materialize_masters();
+    sync(&left, &right);
+    left.set_slide_size(&context(), &FOUR_THREE, SlideSizeMode::Scale)
+        .unwrap();
+    let saved = left.save().unwrap();
+    let reopened = DeckSession::open(&saved, 8_024).unwrap();
+    let layout = reopened
+        .package()
+        .layouts
+        .iter()
+        .find(|layout| layout.part_path == TITLE)
+        .unwrap();
+    assert_eq!(
+        pptx_edit_test_base(&layout.shapes[0]).x,
+        (685_800.0_f64 * 0.75).round() as i64,
+        "the layout is scaled once"
+    );
+}
+
+#[test]
+fn master_and_layout_ids_are_refused_where_slides_are_meant() {
+    let session = DeckSession::open(&deck(8_031), 8_032).unwrap();
+    session.materialize_masters().unwrap();
+    let layout = "layout:1";
+    assert!(session.duplicate_slide(&context(), layout, 0).is_err());
+    assert!(
+        session
+            .set_slide_notes(&context(), layout, "notes")
+            .is_err()
+    );
+    assert!(
+        session
+            .set_slide_layout(&context(), layout, CONTENT, &[])
+            .is_err()
+    );
+    assert!(session.set_slide_hidden(&context(), layout, true).is_err());
+    assert!(
+        session
+            .add_comment(&context(), layout, "A", "A", "hi", "", 0, 0)
+            .is_err()
+    );
+    assert_eq!(session.slide_ids().unwrap().len(), 5);
+    let notes = batch(
+        &session,
+        serde_json::json!([{"op": "setSlideNotes", "target": {"slideId": layout}, "text": "x"}]),
+    );
+    assert_eq!(notes["ok"], false, "{notes}");
+    for step in [
+        serde_json::json!({"op": "duplicateSlide", "target": {"slideId": layout}}),
+        serde_json::json!({"op": "setSlideHidden", "target": {"slideId": layout}, "hidden": true}),
+        serde_json::json!({"op": "insertSlide", "after": layout}),
+        serde_json::json!({"op": "setSlideLayout", "target": {"slideId": layout},
+                           "layoutPartPath": CONTENT}),
+    ] {
+        let refused = batch(&session, serde_json::json!([step]));
+        assert_eq!(refused["ok"], false, "{refused}");
+    }
+}
+
+#[test]
+fn a_layout_background_is_set_through_a_batch_and_saved() {
+    let session = DeckSession::open(&deck(8_041), 8_042).unwrap();
+    let layout = session
+        .masters()
+        .into_iter()
+        .find(|entry| entry.part_path == TITLE)
+        .unwrap();
+    let outcome = batch(
+        &session,
+        serde_json::json!([{"op": "setSlideBackground", "target": {"slideId": layout.id},
+                            "background": {"type": "solid", "color": {"rgb": "112233"}}}]),
+    );
+    assert_eq!(outcome["ok"], true, "{outcome}");
+    let (bytes, _) = reopen(&session, 8_043);
+    assert!(
+        part(&bytes, TITLE).contains("112233"),
+        "{}",
+        part(&bytes, TITLE)
+    );
+}
+
+#[test]
+fn two_replicas_adding_the_first_section_make_one_default() {
+    let bytes = deck(8_051);
+    let left = DeckSession::open(&bytes, 8_052).unwrap();
+    let right = DeckSession::open(&bytes, 8_053).unwrap();
+    let slides = ids(&left);
+    left.add_section(&context(), &slides[2], "Left", None)
+        .unwrap();
+    right
+        .add_section(&context(), &slides[3], "Right", None)
+        .unwrap();
+    sync(&left, &right);
+    assert_eq!(left.sections().unwrap(), right.sections().unwrap());
+    assert_eq!(
+        section_names(&left),
+        [
+            ("Default Section".to_owned(), 2),
+            ("Left".to_owned(), 1),
+            ("Right".to_owned(), 2)
+        ]
+    );
+}
+
+#[test]
+fn a_section_move_keeps_a_slide_inserted_into_it_at_once() {
+    let bytes = deck(8_061);
+    let left = DeckSession::open(&bytes, 8_062).unwrap();
+    let right = DeckSession::open(&bytes, 8_063).unwrap();
+    let slides = ids(&left);
+    let moved = left
+        .add_section(&context(), &slides[2], "Moved", None)
+        .unwrap();
+    sync(&left, &right);
+    left.move_section(&context(), &moved.section_id, 0).unwrap();
+    let inserted = right.insert_slide(&context(), 3, None).unwrap().slide_id;
+    sync(&left, &right);
+    assert_eq!(left.sections().unwrap(), right.sections().unwrap());
+    let sections = left.sections().unwrap();
+    assert_eq!(sections[0].name, "Moved");
+    assert_eq!(
+        sections[0].slide_ids,
+        [
+            slides[2].clone(),
+            inserted,
+            slides[3].clone(),
+            slides[4].clone()
+        ]
+    );
+}
+
+#[test]
+fn a_section_move_and_a_slide_move_at_once_list_the_slide_once() {
+    let bytes = deck(8_071);
+    let left = DeckSession::open(&bytes, 8_072).unwrap();
+    let right = DeckSession::open(&bytes, 8_073).unwrap();
+    let slides = ids(&left);
+    let moved = left
+        .add_section(&context(), &slides[2], "Moved", None)
+        .unwrap();
+    sync(&left, &right);
+    left.move_section(&context(), &moved.section_id, 1).unwrap();
+    left.move_section(&context(), &moved.section_id, 0).unwrap();
+    right.move_slide(&context(), &slides[3], 0).unwrap();
+    sync(&left, &right);
+    assert_eq!(left.snapshot().unwrap(), right.snapshot().unwrap());
+    let sections = left.sections().unwrap();
+    assert_eq!(
+        sections[0].slide_ids,
+        [slides[2].clone(), slides[4].clone()]
+    );
+    assert_eq!(
+        sections[1].slide_ids,
+        [slides[3].clone(), slides[0].clone(), slides[1].clone()]
+    );
+}
+
+#[test]
+fn a_rule_at_the_origin_scales_and_centres() {
+    let session = DeckSession::open(&deck(8_081), 8_082).unwrap();
+    let slide = ids(&session)[0].clone();
+    let line = session
+        .add_line(
+            &context(),
+            &slide,
+            &pptx_edit::LineDraft {
+                name: "Rule".into(),
+                start: pptx_edit::LinePoint { x: 0, y: 0 },
+                end: pptx_edit::LinePoint { x: 4_000_000, y: 0 },
+                stroke: pptx_edit::ShapeStroke {
+                    color: Some("#000000".into()),
+                    width_pt: Some(4.0),
+                    dash: None,
+                    head_end: None,
+                    tail_end: None,
+                },
+            },
+        )
+        .unwrap()
+        .shape_id;
+    session
+        .set_slide_size(&context(), &FOUR_THREE, SlideSizeMode::Scale)
+        .unwrap();
+    let rule = shape_by_id(&session.snapshot().unwrap(), &line);
+    assert_eq!(
+        (rule.x, rule.y, rule.width, rule.height),
+        (0, 857_250, 3_000_000, 0)
+    );
+    let width = rule.outline.as_ref().unwrap().width.unwrap();
+    assert!((width - 3.0 * 12_700.0).abs() < 1.0, "line width {width}");
+}
+
+#[test]
+fn scaling_scales_text_sizes_insets_and_comments() {
+    let session = DeckSession::open(&deck(8_091), 8_092).unwrap();
+    let slide = ids(&session)[0].clone();
+    let text_box = session
+        .add_text_box(
+            &context(),
+            &slide,
+            &pptx_edit::ShapeDraft {
+                name: "Box".into(),
+                rect: pptx_edit::ShapeRect {
+                    x: 1_000_000,
+                    y: 1_000_000,
+                    width: 4_000_000,
+                    height: 1_000_000,
+                },
+                text: "Sized".into(),
+                style: TextStyle {
+                    font_size_pt: Some(20.0),
+                    ..TextStyle::default()
+                },
+                autofit: None,
+                text_insets: Some(pptx_edit::TextInsets {
+                    left: Some(200_000),
+                    top: Some(100_000),
+                    right: None,
+                    bottom: None,
+                }),
+            },
+        )
+        .unwrap()
+        .shape_id;
+    let comment = session
+        .add_comment(&context(), &slide, "A", "A", "hi", "", 1_000_000, 2_000_000)
+        .unwrap();
+    session
+        .set_slide_size(&context(), &FOUR_THREE, SlideSizeMode::Scale)
+        .unwrap();
+    let snapshot = session.snapshot().unwrap();
+    let scaled = shape_by_id(&snapshot, &text_box);
+    assert_eq!(
+        scaled.text_stories[0].paragraphs[0].runs[0]
+            .style
+            .font_size_pt,
+        Some(15.0)
+    );
+    let insets = scaled.text_insets.unwrap();
+    assert_eq!((insets.left, insets.top), (Some(150_000), Some(75_000)));
+    let placed = snapshot
+        .comments
+        .iter()
+        .find(|entry| entry.id == comment.comment_id)
+        .unwrap();
+    assert_eq!((placed.x_emu, placed.y_emu), (750_000, 1_500_000 + 857_250));
+}
+
+#[test]
+fn two_replicas_resizing_at_once_keep_one_size_and_its_scale() {
+    let bytes = deck(8_101);
+    let left = DeckSession::open(&bytes, 8_102).unwrap();
+    let right = DeckSession::open(&bytes, 8_103).unwrap();
+    let shape = left.snapshot().unwrap().slides[0].shapes[0].clone();
+    left.set_slide_size(&context(), &FOUR_THREE, SlideSizeMode::Scale)
+        .unwrap();
+    right
+        .set_slide_size(
+            &context(),
+            &SlideSize {
+                width_emu: 12_192_000,
+                height_emu: 9_144_000,
+                size_type: None,
+            },
+            SlideSizeMode::Keep,
+        )
+        .unwrap();
+    sync(&left, &right);
+    let merged = left.snapshot().unwrap();
+    assert_eq!(merged, right.snapshot().unwrap());
+    let placed = &merged.slides[0].shapes[0];
+    if merged.width_emu == 9_144_000 {
+        assert_eq!(merged.height_emu, 6_858_000);
+        assert_eq!(placed.width, (shape.width as f64 * 0.75).round() as i64);
+    } else {
+        assert_eq!(
+            (merged.width_emu, merged.height_emu),
+            (12_192_000, 9_144_000)
+        );
+        assert_eq!(placed.width, shape.width, "kept content keeps its size");
+    }
+}
+
+#[test]
+fn batch_slide_size_refuses_unknown_types_and_applies_a_custom_size() {
+    let session = DeckSession::open(&deck(8_111), 8_112).unwrap();
+    session
+        .set_slide_size(
+            &context(),
+            &SlideSize {
+                width_emu: 9_144_000,
+                height_emu: 6_858_000,
+                size_type: Some("screen4x3".into()),
+            },
+            SlideSizeMode::Keep,
+        )
+        .unwrap();
+    let custom = batch(
+        &session,
+        serde_json::json!([{"op": "setSlideSize", "size": {"widthEmu": 9_144_000,
+                                                            "heightEmu": 6_858_000}}]),
+    );
+    assert_eq!(custom["ok"], true, "{custom}");
+    assert_eq!(session.slide_size().unwrap().size_type, None);
+    let request: pptx_edit::EditRequest = serde_json::from_value(serde_json::json!({
+        "expectVersion": session.version(),
+        "source": "agent",
+        "steps": [{"op": "setSlideSize", "size": {"widthEmu": 9_144_000, "heightEmu": 6_858_000,
+                                                  "sizeType": "bogus"}}],
+    }))
+    .unwrap();
+    let outcome = session.apply_edits(&request).expect("refused, not failed");
+    let outcome: serde_json::Value =
+        serde_json::from_str(&pptx_edit::outcome_json(&outcome).unwrap()).unwrap();
+    assert_eq!(outcome["failure"]["code"], "invalid-step", "{outcome}");
+}
+
+#[test]
+fn a_text_box_named_like_a_layout_does_not_materialize_masters() {
+    let session = DeckSession::open(&deck(8_121), 8_122).unwrap();
+    let slide = ids(&session)[0].clone();
+    let outcome = batch(
+        &session,
+        serde_json::json!([{"op": "addTextBox", "target": {"slideId": slide},
+                            "rect": {"x": 0, "y": 0, "width": 1_000_000, "height": 500_000},
+                            "text": "layout:1", "name": "master:0"}]),
+    );
+    assert_eq!(outcome["ok"], true, "{outcome}");
+    assert!(!session.masters_materialized());
+}
+
+#[test]
+fn hiding_and_showing_a_slide_again_saves_the_source_unchanged() {
+    let bytes = deck(8_131);
+    let untouched = DeckSession::open(&bytes, 8_132).unwrap().save().unwrap();
+    let session = DeckSession::open(&bytes, 8_133).unwrap();
+    let slide = ids(&session)[1].clone();
+    session.set_slide_hidden(&context(), &slide, true).unwrap();
+    session.set_slide_hidden(&context(), &slide, false).unwrap();
+    assert_eq!(session.save().unwrap(), untouched);
+}
+
+#[test]
+fn the_first_section_takes_the_name_the_caller_gives() {
+    let session = DeckSession::open(&deck(8_141), 8_142).unwrap();
+    let slides = ids(&session);
+    session
+        .add_section(
+            &context(),
+            &slides[2],
+            "Middle",
+            Some("Sección predeterminada"),
+        )
+        .unwrap();
+    assert_eq!(
+        section_names(&session),
+        [
+            ("Sección predeterminada".to_owned(), 2),
+            ("Middle".to_owned(), 3)
+        ]
+    );
+    let (bytes, _) = reopen(&session, 8_143);
+    assert!(part(&bytes, "ppt/presentation.xml").contains(r#"name="Sección predeterminada""#));
+    let outcome = batch(
+        &DeckSession::open(&deck(8_144), 8_145).unwrap(),
+        serde_json::json!([{"op": "addSection", "before": {"slideId": slides[1]}, "name": "Two",
+                            "firstName": "Uno"}]),
+    );
+    assert_eq!(outcome["ok"], true, "{outcome}");
+}
+
+#[test]
+fn slides_open_a_later_section_and_fill_an_empty_one() {
+    let session = DeckSession::open(&deck(8_151), 8_152).unwrap();
+    let slides = ids(&session);
+    let second = session
+        .add_section(&context(), &slides[3], "Second", None)
+        .unwrap()
+        .section_id;
+    session
+        .move_slide_in_section(&context(), &slides[0], 2, &second)
+        .unwrap();
+    let sections = session.sections().unwrap();
+    assert_eq!(
+        sections[0].slide_ids,
+        [slides[1].clone(), slides[2].clone()]
+    );
+    assert_eq!(
+        sections[1].slide_ids,
+        [slides[0].clone(), slides[3].clone(), slides[4].clone()]
+    );
+    let inserted = session
+        .insert_slide_in_section(&context(), 2, &second, None, false)
+        .unwrap()
+        .slide_id;
+    assert_eq!(session.sections().unwrap()[1].slide_ids[0], inserted);
+    let last = session
+        .add_section(&context(), &slides[4], "Last", None)
+        .unwrap()
+        .section_id;
+    session.move_slide(&context(), &slides[4], 0).unwrap();
+    assert!(session.sections().unwrap()[2].slide_ids.is_empty());
+    session
+        .move_slide_in_section(&context(), &slides[1], 5, &last)
+        .unwrap();
+    assert_eq!(
+        session.sections().unwrap()[2].slide_ids,
+        [slides[1].clone()]
+    );
+    assert!(
+        session
+            .move_slide_in_section(&context(), &slides[2], 0, &last)
+            .is_err(),
+        "an index outside the section is refused"
+    );
+    let (_, reopened) = reopen(&session, 8_153);
+    assert_eq!(section_names(&reopened), section_names(&session));
+    assert_eq!(reopened.slide_ids().unwrap().len(), 6);
+
+    let outcome = batch(
+        &session,
+        serde_json::json!([{"op": "moveSlide", "target": {"slideId": slides[1]}, "index": 2,
+                            "sectionId": second}]),
+    );
+    assert_eq!(outcome["ok"], true, "{outcome}");
+    assert_eq!(session.sections().unwrap()[1].slide_ids[0], slides[1]);
+    let outside = batch(
+        &session,
+        serde_json::json!([{"op": "moveSlide", "target": {"slideId": slides[1]}, "index": 0,
+                            "sectionId": last}]),
+    );
+    assert_eq!(outside["failure"]["code"], "invalid-step", "{outside}");
+}
+
+#[test]
+fn undo_in_the_master_view_leaves_slide_edits_alone() {
+    let session = DeckSession::open(&deck(8_161), 8_162).unwrap();
+    let slide = ids(&session)[0].clone();
+    session.set_slide_hidden(&context(), &slide, true).unwrap();
+    session.materialize_masters().unwrap();
+    session.set_master_view(true);
+    assert!(!session.can_undo(), "the slide edit is out of view");
+    assert!(!session.undo());
+    assert_eq!(session.snapshot().unwrap().slides[0].hidden, Some(true));
+    let layout = "layout:1";
+    let title = session.master_shape_ids(layout).unwrap()[0].clone();
+    session
+        .move_shape(&context(), layout, &title, 10, 20)
+        .unwrap();
+    session.add_undo_barrier();
+    assert!(session.can_undo());
+    assert!(session.undo());
+    assert!(!session.can_undo());
+    assert!(session.can_redo());
+    assert!(session.redo());
+    session.set_master_view(false);
+    assert!(session.undo(), "the slides undo the master edit they show");
+    assert!(session.undo());
+    assert_eq!(session.snapshot().unwrap().slides[0].hidden, None);
+}
+
+#[cfg(feature = "engine")]
+#[test]
+fn undoing_a_layout_edit_reports_the_slides_on_it() {
+    let session = DeckSession::open(&deck(8_171), 8_172).unwrap();
+    session.materialize_masters().unwrap();
+    let layout = session
+        .masters()
+        .into_iter()
+        .find(|entry| entry.part_path == TITLE)
+        .unwrap();
+    let title = session.master_shape_ids(&layout.id).unwrap()[0].clone();
+    session
+        .move_shape(&context(), &layout.id, &title, 10, 20)
+        .unwrap();
+    session.add_undo_barrier();
+    let snapshot = session.snapshot().unwrap();
+    let on_layout: Vec<String> = snapshot
+        .slides
+        .iter()
+        .filter(|slide| slide.layout_part_path.as_deref() == Some(TITLE))
+        .map(|slide| slide.id.clone())
+        .collect();
+    assert!(!on_layout.is_empty());
+    let receipt = session.history_step(false).unwrap().changed_slide_ids;
+    for slide in &on_layout {
+        assert!(
+            receipt.contains(slide),
+            "{slide} is missing from {receipt:?}"
+        );
+    }
+}
+
+#[test]
+fn a_background_image_the_file_holds_is_not_written_twice() {
+    let session = DeckSession::open(&deck(8_181), 8_182).unwrap();
+    let slide = ids(&session)[0].clone();
+    session
+        .add_picture(
+            &context(),
+            &slide,
+            &pptx_edit::PictureDraft {
+                name: "Image".into(),
+                rect: pptx_edit::ShapeRect {
+                    x: 0,
+                    y: 0,
+                    width: 1_000_000,
+                    height: 500_000,
+                },
+                content_type: "image/png".into(),
+                media_bytes: png(),
+            },
+        )
+        .unwrap();
+    let (_, reopened) = reopen(&session, 8_183);
+    let second = reopened.slide_ids().unwrap()[1].clone();
+    reopened
+        .set_slide_background_draft(
+            &context(),
+            &second,
+            &SlideBackgroundDraft::Picture {
+                picture: PictureMedia {
+                    content_type: "image/png".into(),
+                    media_bytes: png(),
+                },
+            },
+        )
+        .unwrap();
+    let (bytes, again) = reopen(&reopened, 8_184);
+    let media: Vec<String> = ooxml_opc::unzip_parts(&bytes)
+        .unwrap()
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| name.starts_with("ppt/media/"))
+        .collect();
+    assert_eq!(media.len(), 1, "{media:?}");
+    assert_eq!(
+        again.package().slides[1]
+            .background_picture
+            .as_ref()
+            .unwrap()
+            .media_part_path
+            .as_deref(),
+        Some(media[0].as_str())
+    );
+}
+
+#[test]
+fn a_placeholder_with_its_own_place_but_no_extent_scales_its_layout_extent() {
+    let bytes = deck(8_191);
+    let mut parts = ooxml_opc::unzip_parts(&bytes).unwrap();
+    let (_, xml) = parts
+        .iter_mut()
+        .find(|(name, _)| name == "ppt/slides/slide2.xml")
+        .unwrap();
+    let text = String::from_utf8(xml.clone()).unwrap();
+    let placed = text.replacen(
+        "<p:spPr/>",
+        r#"<p:spPr><a:xfrm><a:off x="100000" y="200000"/><a:ext cx="0" cy="0"/></a:xfrm></p:spPr>"#,
+        1,
+    );
+    assert_ne!(placed, text, "{text}");
+    *xml = placed.into_bytes();
+    let bytes = ooxml_opc::rezip_parts(&parts).unwrap();
+    let session = DeckSession::open(&bytes, 8_192).unwrap();
+    let before = session.snapshot().unwrap().slides[1].shapes[0].clone();
+    assert_eq!((before.x, before.y, before.width), (100_000, 200_000, 0));
+    let layout = session
+        .package()
+        .layouts
+        .iter()
+        .find(|layout| layout.part_path == TITLE)
+        .unwrap();
+    let extent = pptx_edit_test_base(&layout.shapes[0]);
+    session
+        .set_slide_size(&context(), &FOUR_THREE, SlideSizeMode::Scale)
+        .unwrap();
+    let after = session.snapshot().unwrap().slides[1].shapes[0].clone();
+    let width = (extent.width as f64 * 0.75).round() as i64;
+    assert_eq!(
+        (after.x, after.y, after.width),
+        (75_000, 150_000 + 857_250, width)
+    );
+    let (_, reopened) = reopen(&session, 8_193);
+    let read = reopened.snapshot().unwrap().slides[1].shapes[0].clone();
+    assert_eq!((read.x, read.y, read.width), (after.x, after.y, width));
 }

@@ -39,10 +39,11 @@ use crate::{
 };
 
 /// 3.0 follows 2.9: hidden slides, sections, slide size types, picture backgrounds and masters
-/// and layouts in the live model. A 2.10 would read as 2.1.
-const SCHEMA_VERSION: f64 = 3.0;
+/// and layouts in the live model. A 2.10 would read as 2.1. 3.1 orders sections apart from the
+/// slide order and stores the slide size as one value, which a 3.0 engine would not read.
+const SCHEMA_VERSION: f64 = 3.1;
 /// Versions [`migrate_doc`] can carry forward. Anything else is unreadable.
-const MIGRATABLE_SCHEMA_VERSIONS: [f64; 12] = [
+const MIGRATABLE_SCHEMA_VERSIONS: [f64; 13] = [
     1.0,
     2.0,
     2.1,
@@ -54,6 +55,7 @@ const MIGRATABLE_SCHEMA_VERSIONS: [f64; 12] = [
     2.7,
     2.8,
     2.9,
+    3.0,
     SCHEMA_VERSION,
 ];
 const MAX_GEOMETRY: i64 = 1_000_000_000_000_000;
@@ -407,7 +409,12 @@ impl DeckSession {
                         .then(|| master.part_path.clone()),
                     hidden: false,
                     section_id: None,
-                    background: None,
+                    background: match slide_ref(&txn, &master.id) {
+                        Ok(entry) => crate::design::background_summary(&entry, &txn, &self.package),
+                        Err(_) => declared_background(&self.package, Some(&master.part_path))
+                            .0
+                            .map(|fill| crate::design::fill_summary(&fill)),
+                    },
                 });
             }
         }
@@ -479,7 +486,7 @@ impl DeckSession {
         index: u32,
         layout_part_path: Option<&str>,
     ) -> EditResult<SlideReceipt> {
-        self.insert_slide_impl(context, index, layout_part_path, false)
+        self.insert_slide_impl(context, index, None, layout_part_path, false)
     }
 
     /// Inserts a slide and instantiates its layout's editable text placeholders.
@@ -489,13 +496,33 @@ impl DeckSession {
         index: u32,
         layout_part_path: Option<&str>,
     ) -> EditResult<SlideReceipt> {
-        self.insert_slide_impl(context, index, layout_part_path, true)
+        self.insert_slide_impl(context, index, None, layout_part_path, true)
+    }
+
+    /// Inserts a slide at deck `index` in section `section_id`, which `index` must lie within:
+    /// its start included, so a slide can open a section or fill an empty one.
+    pub fn insert_slide_in_section(
+        &self,
+        context: &EditCtx,
+        index: u32,
+        section_id: &str,
+        layout_part_path: Option<&str>,
+        instantiate_placeholders: bool,
+    ) -> EditResult<SlideReceipt> {
+        self.insert_slide_impl(
+            context,
+            index,
+            Some(section_id),
+            layout_part_path,
+            instantiate_placeholders,
+        )
     }
 
     fn insert_slide_impl(
         &self,
         context: &EditCtx,
         index: u32,
+        section_id: Option<&str>,
         layout_part_path: Option<&str>,
         instantiate_placeholders: bool,
     ) -> EditResult<SlideReceipt> {
@@ -519,7 +546,7 @@ impl DeckSession {
         let (order, slides, shapes, stories, position, length) = {
             let txn = self.doc.transact();
             let order = required_order(&txn)?;
-            let (position, length) = slide_insert_position(&order, &txn, index)?;
+            let (position, length) = crate::design::slide_place(&txn, index, section_id)?;
             (
                 order,
                 required_map(&txn, SLIDES)?,
@@ -712,7 +739,7 @@ impl DeckSession {
                 EditError::InvalidState(format!("unknown slide layout {layout_part_path:?}"))
             })?;
         let txn = self.doc.transact();
-        let slide = slide_ref(&txn, slide_id)?;
+        let slide = deck_slide_ref(&txn, slide_id)?;
         let current_path = map_string(&slide, &txn, "layoutPartPath");
         if current_path.as_deref() == Some(layout_part_path) && mapping.is_empty() {
             return Ok(None);
@@ -790,8 +817,8 @@ impl DeckSession {
         let (new_id, order, position, slides, shapes, stories, mut slide, copies) = {
             let txn = self.doc.transact();
             let order = required_order(&txn)?;
-            let (position, _) = slide_insert_position(&order, &txn, index)?;
-            let source = slide_ref(&txn, slide_id)?;
+            let (position, _) = crate::design::slide_place(&txn, index, None)?;
+            let source = deck_slide_ref(&txn, slide_id)?;
             let slides = required_map(&txn, SLIDES)?;
             let shapes = required_map(&txn, SHAPES)?;
             let stories = required_map(&txn, STORIES)?;
@@ -909,7 +936,7 @@ impl DeckSession {
 
     pub fn set_slide_notes(&self, context: &EditCtx, slide_id: &str, text: &str) -> EditResult<()> {
         crate::model::validate_xml_text(text)?;
-        let slide = slide_ref(&self.doc.transact(), slide_id)?;
+        let slide = deck_slide_ref(&self.doc.transact(), slide_id)?;
         self.automatic_undo_barrier();
         let mut txn = self.transact_for(context);
         slide.insert(&mut txn, "notes", text);
@@ -918,8 +945,8 @@ impl DeckSession {
         Ok(())
     }
 
-    /// Replaces a slide's background; `None` removes the declaration so the
-    /// layout or master background shows.
+    /// Replaces a slide's background, or a materialized layout's or master's; `None` removes the
+    /// declaration so the layout or master background shows.
     pub fn set_slide_background(
         &self,
         context: &EditCtx,
@@ -931,7 +958,7 @@ impl DeckSession {
         }
         let background = background.map(normalized_background);
         let read = self.doc.transact();
-        let slide = deck_slide_ref(&read, slide_id)?;
+        let slide = slide_ref(&read, slide_id)?;
         let (before, _) = slide_background(&slide, &read, &self.package);
         drop(read);
         self.automatic_undo_barrier();
@@ -960,7 +987,7 @@ impl DeckSession {
         let mut txn = self.transact_for(context);
         let order = required_order(&txn)?;
         let index = live_slide_index(&txn, slide_id)?;
-        let slide = slide_ref(&txn, slide_id)?;
+        let slide = deck_slide_ref(&txn, slide_id)?;
         let tree = shape_tree(
             &required_map(&txn, SHAPES)?,
             &txn,
@@ -982,19 +1009,58 @@ impl DeckSession {
         slide_id: &str,
         to_index: u32,
     ) -> EditResult<SlideReceipt> {
-        let mut txn = self.transact_for(context);
-        let order = required_order(&txn)?;
-        let length = live_slide_order(&txn)?.len() as u32;
-        if to_index >= length {
-            return Err(EditError::OutOfBounds {
-                index: to_index,
-                length,
-            });
-        }
-        let from_index = live_slide_index(&txn, slide_id)?;
-        if from_index != to_index {
+        self.move_slide_impl(context, slide_id, to_index, None)
+    }
+
+    /// Moves a slide to deck `to_index` in section `section_id`, which `to_index` must lie
+    /// within once the slide has left its place: its start included.
+    pub fn move_slide_in_section(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        to_index: u32,
+        section_id: &str,
+    ) -> EditResult<SlideReceipt> {
+        self.move_slide_impl(context, slide_id, to_index, Some(section_id))
+    }
+
+    fn move_slide_impl(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        to_index: u32,
+        section_id: Option<&str>,
+    ) -> EditResult<SlideReceipt> {
+        let (order, from_index, anchor) = {
+            let txn = self.doc.transact();
+            let deck = crate::design::deck_order(&txn)?;
+            let length = deck.slides.len() as u32;
+            if to_index >= length {
+                return Err(EditError::OutOfBounds {
+                    index: to_index,
+                    length,
+                });
+            }
+            let from_index = live_slide_index(&txn, slide_id)?;
+            let (anchor, _) =
+                crate::design::slide_anchor(&deck, Some(slide_id), to_index, section_id)?;
+            let stays = from_index == to_index
+                && section_id.is_none_or(|id| {
+                    deck.sections.iter().any(|section| {
+                        section.id == id
+                            && section.slides.iter().any(|(_, slide)| slide == slide_id)
+                    })
+                });
+            (
+                required_order(&txn)?,
+                from_index,
+                (!stays).then_some(anchor),
+            )
+        };
+        if let Some(anchor) = anchor {
+            let mut txn = self.transact_for(context);
             remove_slide_entries(&order, &mut txn, slide_id);
-            let (position, _) = slide_insert_position(&order, &txn, to_index)?;
+            let position = crate::design::anchor_position(&txn, &anchor)?;
             order.insert(&mut txn, position, slide_id);
         }
         Ok(SlideReceipt {
@@ -2453,7 +2519,9 @@ fn migrate_doc_schema(doc: &Doc, version: f64) -> EditResult<()> {
         if version < 2.5 {
             meta.insert(&mut txn, "highlightsPendingSource", true);
         }
-        meta.insert(&mut txn, "sectionsPendingSource", true);
+        if version < 3.0 {
+            meta.insert(&mut txn, "sectionsPendingSource", true);
+        }
         meta.insert(&mut txn, "schemaVersion", SCHEMA_VERSION);
         return Ok(());
     } else {
@@ -3140,8 +3208,8 @@ pub(crate) fn slide_scope(
         index: slide_index,
         slide_part_paths,
         slide,
-        width_emu: required_i64(&meta, &txn, "widthEmu")?,
-        height_emu: required_i64(&meta, &txn, "heightEmu")?,
+        width_emu: crate::design::deck_extent(&meta, &txn)?.0,
+        height_emu: crate::design::deck_extent(&meta, &txn)?.1,
     })
 }
 
@@ -3160,8 +3228,8 @@ pub(crate) fn snapshot_doc(doc: &Doc, package: &PptxPackage) -> EditResult<DeckS
         )?);
     }
     Ok(DeckSnapshot {
-        width_emu: required_i64(&meta, &txn, "widthEmu")?,
-        height_emu: required_i64(&meta, &txn, "heightEmu")?,
+        width_emu: crate::design::deck_extent(&meta, &txn)?.0,
+        height_emu: crate::design::deck_extent(&meta, &txn)?.1,
         slides: slide_snapshots,
         comment_flavor: snapshot_flavor(&txn)?,
         comments: snapshot_comments(&txn)?,
@@ -3190,8 +3258,8 @@ pub(crate) fn snapshot_selected_slides(
         }
     }
     Ok(DeckSnapshot {
-        width_emu: required_i64(&meta, &txn, "widthEmu")?,
-        height_emu: required_i64(&meta, &txn, "heightEmu")?,
+        width_emu: crate::design::deck_extent(&meta, &txn)?.0,
+        height_emu: crate::design::deck_extent(&meta, &txn)?.1,
         slides: selected,
         comment_flavor: snapshot_flavor(&txn)?,
         comments: Vec::new(),
@@ -3222,8 +3290,7 @@ pub(crate) fn slide_background<T: ReadTxn>(
     package: &PptxPackage,
 ) -> (Option<ShapeFill>, bool) {
     let source_part_path = map_string(slide, txn, "sourcePartPath");
-    let source = source_slide(package, source_part_path.as_deref());
-    let declared = source.and_then(|source| source.background.clone());
+    let (declared, declares) = declared_background(package, source_part_path.as_deref());
     let stored = map_string(slide, txn, "backgroundJson")
         .and_then(|json| serde_json::from_str::<ShapeFill>(&json).ok())
         .filter(|fill| validate_background(fill).is_ok())
@@ -3235,11 +3302,47 @@ pub(crate) fn slide_background<T: ReadTxn>(
         return (Some(background), true);
     }
     if map_bool(slide, txn, "backgroundCleared") == Some(true) {
-        let declares =
-            declared.is_some() || source.is_some_and(|source| source.declares_background);
-        return (None, declares);
+        return (None, declared.is_some() || declares);
     }
     (declared, false)
+}
+
+/// The fill a slide, layout or master part declares as its background, and whether it declares
+/// `p:bg` at all, fills the model cannot hold included.
+pub(crate) fn declared_background(
+    package: &PptxPackage,
+    part_path: Option<&str>,
+) -> (Option<ShapeFill>, bool) {
+    if let Some(source) = source_slide(package, part_path) {
+        return (source.background.clone(), source.declares_background);
+    }
+    let Some(path) = part_path else {
+        return (None, false);
+    };
+    if let Some(layout) = package
+        .layouts
+        .iter()
+        .find(|layout| layout.part_path == path)
+    {
+        return (
+            layout.background.clone(),
+            layout.background.is_some()
+                || layout.background_picture.is_some()
+                || layout.background_reference.is_some(),
+        );
+    }
+    package
+        .masters
+        .iter()
+        .find(|master| master.part_path == path)
+        .map_or((None, false), |master| {
+            (
+                master.background.clone(),
+                master.background.is_some()
+                    || master.background_picture.is_some()
+                    || master.background_reference.is_some(),
+            )
+        })
 }
 
 pub(crate) fn source_slide<'a>(
@@ -3913,22 +4016,10 @@ pub(crate) fn required_order<T: ReadTxn>(txn: &T) -> EditResult<ArrayRef> {
         .ok_or_else(|| EditError::InvalidState("missing slide order".to_owned()))
 }
 
-/// The visible slide order as `(raw order index, id)`: the first entry of each id that has a slide.
+/// The visible slide order as `(raw order index, id)`: the first entry of each id that has a
+/// slide, section by section.
 pub(crate) fn live_slide_order<T: ReadTxn>(txn: &T) -> EditResult<Vec<(u32, String)>> {
-    let order = required_order(txn)?;
-    let slides = required_map(txn, SLIDES)?;
-    let mut seen = HashSet::new();
-    Ok(order
-        .iter(txn)
-        .enumerate()
-        .filter_map(|(index, value)| {
-            let id = out_string(&value)?;
-            let live = slides.contains_key(txn, &id)
-                && !entry_is_deleted(&slides, txn, &id)
-                && seen.insert(id.clone());
-            live.then_some((index as u32, id))
-        })
-        .collect())
+    Ok(crate::design::deck_order(txn)?.slides)
 }
 
 pub(crate) fn live_slide_ids<T: ReadTxn>(txn: &T) -> EditResult<Vec<String>> {
@@ -3944,29 +4035,6 @@ pub(crate) fn live_slide_index<T: ReadTxn>(txn: &T, slide_id: &str) -> EditResul
         .position(|(_, id)| id == slide_id)
         .map(|index| index as u32)
         .ok_or_else(|| EditError::SlideNotFound(slide_id.to_owned()))
-}
-
-/// The raw order index that places a new entry at visible `index`, and the visible length.
-/// Right after the slide before `index`, so a slide lands in that slide's section; the first
-/// slide's place for index 0.
-fn slide_insert_position<T: ReadTxn>(
-    order: &ArrayRef,
-    txn: &T,
-    index: u32,
-) -> EditResult<(u32, u32)> {
-    let live = live_slide_order(txn)?;
-    let length = live.len() as u32;
-    if index > length {
-        return Err(EditError::OutOfBounds { index, length });
-    }
-    if index == 0 {
-        return Ok((
-            live.first()
-                .map_or(order.len(txn), |(position, _)| *position),
-            length,
-        ));
-    }
-    Ok((live[index as usize - 1].0 + 1, length))
 }
 
 pub(crate) fn remove_slide_entries(order: &ArrayRef, txn: &mut TransactionMut<'_>, slide_id: &str) {

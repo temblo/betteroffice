@@ -1,7 +1,7 @@
 //! Masters and layouts edited as slides are: an edit materializes them into the live model,
 //! where their shapes take a slide's edits, and saving patches their parts.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use pptx_parse::{PptxPackage, ShapeNode};
@@ -121,12 +121,14 @@ fn part_shapes<'a>(package: &'a PptxPackage, part_path: &str) -> &'a [ShapeNode]
         .unwrap_or_default()
 }
 
-/// The ids of the materialized masters and layouts.
+/// The ids of the materialized masters and layouts, each once: replicas that materialized
+/// different reads of the package list an id twice.
 pub(crate) fn master_ids<T: ReadTxn>(txn: &T) -> Vec<String> {
     let Some(order) = txn.get_array(MASTER_ORDER) else {
         return Vec::new();
     };
     let masters = txn.get_map(MASTERS);
+    let mut seen = HashSet::new();
     order
         .iter(txn)
         .filter_map(|value| out_string(&value))
@@ -135,6 +137,7 @@ pub(crate) fn master_ids<T: ReadTxn>(txn: &T) -> Vec<String> {
                 .as_ref()
                 .is_some_and(|masters| live_entry(masters, txn, id).is_some())
         })
+        .filter(|id| seen.insert(id.clone()))
         .collect()
 }
 
@@ -158,6 +161,7 @@ pub(crate) fn baseline_parent(
         )?);
     }
     record_inherited(&mut shapes, &context);
+    let (background, _) = crate::deck::declared_background(package, Some(&summary.part_path));
     Ok(SlideSnapshot {
         header_footer: None,
         title: None,
@@ -168,7 +172,7 @@ pub(crate) fn baseline_parent(
         layout_part_path: layout_part_path.map(str::to_owned),
         name: summary.name.clone(),
         notes: String::new(),
-        background: None,
+        background,
         background_edited: false,
         background_picture: None,
         shapes,
@@ -176,6 +180,40 @@ pub(crate) fn baseline_parent(
 }
 
 impl DeckSession {
+    /// The slides that draw through any of the masters or layouts among `ids`.
+    pub(crate) fn slides_drawing_through(
+        &self,
+        ids: &std::collections::BTreeSet<String>,
+    ) -> EditResult<Vec<String>> {
+        let parts: HashSet<String> = self
+            .masters()
+            .into_iter()
+            .filter(|summary| ids.contains(&summary.id))
+            .map(|summary| summary.part_path)
+            .collect();
+        if parts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let txn = self.doc.transact();
+        let mut output = Vec::new();
+        for slide_id in crate::deck::live_slide_ids(&txn)? {
+            let slide = crate::deck::deck_slide_ref(&txn, &slide_id)?;
+            let Some(layout) = crate::deck::map_string(&slide, &txn, "layoutPartPath") else {
+                continue;
+            };
+            let master = self
+                .package
+                .layouts
+                .iter()
+                .find(|entry| entry.part_path == layout)
+                .and_then(|entry| crate::deck::layout_master_path(&self.package, entry));
+            if parts.contains(&layout) || master.is_some_and(|master| parts.contains(master)) {
+                output.push(slide_id);
+            }
+        }
+        Ok(output)
+    }
+
     /// The deck's masters and layouts in master view order.
     pub fn masters(&self) -> Vec<MasterSummary> {
         master_view(&self.package)
@@ -190,21 +228,31 @@ impl DeckSession {
     }
 
     /// Puts every master and layout into the live model, so their shapes take edits; `false` when
-    /// they already were. Replicas doing it at once write the same items.
+    /// they already were. The items come from a client derived from exactly what they hold, so
+    /// replicas that read the same masters write the same items and merge them, whatever else
+    /// their packages hold.
     pub fn materialize_masters(&self) -> EditResult<bool> {
         if self.masters_materialized() || self.package.masters.is_empty() {
             return Ok(false);
         }
         let package = Arc::clone(&self.package);
-        let mut seed = b"pptx-masters-3.0:1".to_vec();
-        for value in [
-            serde_json::to_vec(&package.masters),
-            serde_json::to_vec(&package.layouts),
-        ] {
-            let bytes = value.map_err(|error| EditError::Json(error.to_string()))?;
-            seed.extend(Sha256::digest(&bytes));
-        }
+        let mut seed = b"pptx-masters-3.1:1".to_vec();
         seed.extend(crate::deck::fingerprint_from_doc(&self.doc)?.as_bytes());
+        for (summary, layout_part_path) in master_view(&package) {
+            let theme = pptx_parse::slide_theme(
+                &package,
+                Some(&summary.part_path),
+                layout_part_path.as_deref(),
+            );
+            for value in [
+                serde_json::to_vec(&(&summary, &layout_part_path)),
+                serde_json::to_vec(part_shapes(&package, &summary.part_path)),
+                serde_json::to_vec(&theme),
+            ] {
+                let bytes = value.map_err(|error| EditError::Json(error.to_string()))?;
+                seed.extend(Sha256::digest(&bytes));
+            }
+        }
         crate::design::write_deterministically(&self.doc, &seed, |txn| {
             let masters = txn.get_or_insert_map(MASTERS);
             let order = txn.get_or_insert_array(MASTER_ORDER);
@@ -337,8 +385,13 @@ impl DeckSession {
     }
 
     /// Shows the masters and layouts in place of the slides in slide-indexed reads and drawing.
+    /// While they show, undo and redo act only on the edits made since: an edit to a slide the
+    /// view hides waits until the slides show again. Leaving keeps every entry, so undo there
+    /// reaches master edits too, which the slides show.
     pub fn set_master_view(&self, on: bool) {
-        self.master_view.set(on);
+        if self.master_view.replace(on) != on {
+            self.undo.borrow_mut().set_view_floor(on);
+        }
     }
 
     pub fn master_view(&self) -> bool {

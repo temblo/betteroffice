@@ -74,6 +74,8 @@ pub struct SectionWrite {
 pub struct ParentWrite {
     pub part_path: String,
     pub shapes: Vec<ShapeWrite>,
+    /// A new `p:bg`; `None` keeps the part's.
+    pub background: Option<BackgroundWrite>,
 }
 
 /// Changed speaker notes; empty text clears the body placeholder.
@@ -755,6 +757,7 @@ pub fn write_pptx_with_edits(
             }
         }
     }
+    keep_referenced_media(&replacements, &new_parts, &mut removed_paths, &mut budget)?;
     prune_unused_media(
         package,
         &mut replacements,
@@ -790,6 +793,47 @@ fn attribute_values(element: &XmlElement, values: &mut HashSet<String>) {
             attribute_values(child, values);
         }
     }
+}
+
+/// Keeps the source media a relationship this save wrote still names, such as an image a new
+/// picture reuses, among the parts that only removed slides reached.
+fn keep_referenced_media(
+    replacements: &HashMap<String, Vec<u8>>,
+    new_parts: &[(String, Vec<u8>)],
+    removed_paths: &mut HashSet<String>,
+    budget: &mut ParseBudget<'_>,
+) -> Result<(), PptxError> {
+    if !removed_paths
+        .iter()
+        .any(|path| path.starts_with("ppt/media/"))
+    {
+        return Ok(());
+    }
+    for (path, bytes) in replacements
+        .iter()
+        .chain(new_parts.iter().map(|(path, bytes)| (path, bytes)))
+    {
+        let Some(source) = relationships_source(path) else {
+            continue;
+        };
+        if removed_paths.contains(path) {
+            continue;
+        }
+        let root = parse_xml(bytes, path, budget)?;
+        for element in root.children.iter().filter_map(|child| match child {
+            XmlNode::Element(element) => Some(element),
+            _ => None,
+        }) {
+            if element.attribute("Type") == Some(IMAGE_RELATIONSHIP_TYPE)
+                && element.attribute("TargetMode") != Some("External")
+                && let Some(target) = element.attribute("Target")
+                && let Ok(resolved) = crate::relationships::resolve_target(&source, target)
+            {
+                removed_paths.remove(&resolved);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Drops the image relationships of slides this save rewrote that their XML no longer names,
@@ -2475,7 +2519,7 @@ fn patch_parent_parts(
         patch_linked_slide(
             &mut root,
             &parent.shapes,
-            None,
+            parent.background.as_ref(),
             Some(&theme),
             &parent.part_path,
             package.shape_elements,
@@ -4417,7 +4461,18 @@ fn add_picture_media(
         .new_parts
         .iter()
         .find(|(path, bytes)| path.starts_with("ppt/media/") && *bytes == picture.media_bytes)
-        .map(|(path, _)| path.clone());
+        .map(|(path, _)| path.clone())
+        .or_else(|| {
+            sink.package
+                .media
+                .iter()
+                .find(|media| {
+                    media.part_path.starts_with("ppt/media/")
+                        && media.bytes == picture.media_bytes
+                        && sink.package.part_bytes(&media.part_path).is_some()
+                })
+                .map(|media| media.part_path.clone())
+        });
     let media_part_path = match written {
         Some(path) => path,
         None => {

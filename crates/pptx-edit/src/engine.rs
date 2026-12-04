@@ -326,6 +326,8 @@ struct InsertSlideArgs {
     layout_part_path: Option<String>,
     #[serde(default)]
     instantiate_placeholders: bool,
+    #[serde(default)]
+    section_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -355,6 +357,8 @@ struct SetSlideLayoutArgs {
 struct MoveSlideArgs {
     slide_id: String,
     to_index: u32,
+    #[serde(default)]
+    section_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -383,6 +387,8 @@ struct SlideBackgroundArgs {
 struct AddSectionArgs {
     before_slide_id: String,
     name: String,
+    #[serde(default)]
+    first_name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1339,6 +1345,9 @@ impl Document {
 
     pub fn duplicate_slide_json(&self, args: &str) -> Result<String, EngineError> {
         let args: MoveSlideArgs = parse_args(args)?;
+        if args.section_id.is_some() {
+            return Err(message_error("duplicateSlide takes no sectionId"));
+        }
         json(
             self.session
                 .duplicate_slide(&local_context(), &args.slide_id, args.to_index)
@@ -1412,7 +1421,12 @@ impl Document {
         let args: AddSectionArgs = parse_args(args)?;
         json(
             self.session
-                .add_section(&local_context(), &args.before_slide_id, &args.name)
+                .add_section(
+                    &local_context(),
+                    &args.before_slide_id,
+                    &args.name,
+                    args.first_name.as_deref(),
+                )
                 .map_err(message_error)?,
         )
     }
@@ -1468,9 +1482,18 @@ impl Document {
     pub fn move_slide_json(&self, args: &str) -> Result<String, EngineError> {
         let args: MoveSlideArgs = parse_args(args)?;
         json(
-            self.session
-                .move_slide(&local_context(), &args.slide_id, args.to_index)
-                .map_err(message_error)?,
+            match &args.section_id {
+                Some(section) => self.session.move_slide_in_section(
+                    &local_context(),
+                    &args.slide_id,
+                    args.to_index,
+                    section,
+                ),
+                None => self
+                    .session
+                    .move_slide(&local_context(), &args.slide_id, args.to_index),
+            }
+            .map_err(message_error)?,
         )
     }
 
@@ -1963,7 +1986,15 @@ impl Document {
     }
 
     fn insert_slide(&self, args: InsertSlideArgs) -> Result<SlideReceipt, EngineError> {
-        if args.instantiate_placeholders {
+        if let Some(section) = &args.section_id {
+            self.session.insert_slide_in_section(
+                &local_context(),
+                args.index,
+                section,
+                args.layout_part_path.as_deref(),
+                args.instantiate_placeholders,
+            )
+        } else if args.instantiate_placeholders {
             self.session.insert_slide_with_placeholders(
                 &local_context(),
                 args.index,

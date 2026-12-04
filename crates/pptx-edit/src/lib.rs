@@ -105,6 +105,9 @@ pub(crate) const STORIES: &str = "pptx:stories";
 pub(crate) const COMMENTS: &str = "pptx:comments";
 /// Section id to `{name, guid}`; each section's header sits in the slide order before its slides.
 pub(crate) const SECTIONS: &str = "pptx:sections";
+/// Section ids in the order the deck shows them, once a move set it; a section it does not list
+/// follows the section whose header comes before its own in the slide order.
+pub(crate) const SECTION_ORDER: &str = "pptx:section-order";
 /// Masters and layouts an edit materialized, by id, laid out as slides are.
 pub(crate) const MASTERS: &str = "pptx:masters";
 pub(crate) const MASTER_ORDER: &str = "pptx:master-order";
@@ -516,11 +519,11 @@ impl DeckSession {
     }
 
     pub fn can_undo(&self) -> bool {
-        self.undo.borrow().can_undo()
+        self.undo.borrow_mut().can_undo()
     }
 
     pub fn can_redo(&self) -> bool {
-        self.undo.borrow().can_redo()
+        self.undo.borrow_mut().can_redo()
     }
 
     pub fn undo_capture_mode(&self) -> UndoCaptureMode {

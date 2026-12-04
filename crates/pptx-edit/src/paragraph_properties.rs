@@ -515,7 +515,7 @@ impl DeckSession {
             validate_link_target(target)?;
             if let HyperlinkTarget::Slide { slide_id } = target {
                 let txn = self.doc.transact();
-                crate::deck::slide_ref(&txn, slide_id)?;
+                crate::deck::deck_slide_ref(&txn, slide_id)?;
             }
         }
         if start >= end {

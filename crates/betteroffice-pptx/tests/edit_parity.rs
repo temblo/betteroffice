@@ -819,10 +819,10 @@ fn slide_design_and_masters_match_session() {
     );
     assert_eq!(
         pair.facade
-            .add_section(&pair.context, &slides[1], "Second")
+            .add_section(&pair.context, &slides[1], "Second", None)
             .unwrap(),
         pair.session
-            .add_section(&pair.context, &slides[1], "Second")
+            .add_section(&pair.context, &slides[1], "Second", None)
             .unwrap()
     );
     let background = SlideBackgroundDraft::Picture {

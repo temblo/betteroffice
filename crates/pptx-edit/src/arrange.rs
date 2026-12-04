@@ -419,11 +419,7 @@ fn shape_entry<T: ReadTxn>(txn: &T, shape_id: &str) -> EditResult<MapRef> {
 }
 
 fn slide_size<T: ReadTxn>(txn: &T) -> EditResult<(i64, i64)> {
-    let meta = required_map(txn, META)?;
-    Ok((
-        required_i64(&meta, txn, "widthEmu")?,
-        required_i64(&meta, txn, "heightEmu")?,
-    ))
+    crate::design::deck_extent(&required_map(txn, META)?, txn)
 }
 
 /// Refuses shapes a group cannot hold.

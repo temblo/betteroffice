@@ -571,6 +571,20 @@ impl Presentation {
         Ok(self.session.move_slide(context, slide_id, to_index)?)
     }
 
+    /// Moves a slide to deck `to_index` in a section, `to_index` lying within it once the slide
+    /// has left its place, its start included.
+    pub fn move_slide_in_section(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        to_index: u32,
+        section_id: &str,
+    ) -> Result<SlideReceipt> {
+        Ok(self
+            .session
+            .move_slide_in_section(context, slide_id, to_index, section_id)?)
+    }
+
     /// Changes layout and maps existing placeholders.
     pub fn set_slide_layout(
         &self,
@@ -643,14 +657,17 @@ impl Presentation {
     }
 
     /// Starts a section at a slide; in a deck without sections the slides before it go to a
-    /// first section.
+    /// first section named `first_name`, `Default Section` when `None`.
     pub fn add_section(
         &self,
         context: &EditCtx,
         before_slide_id: &str,
         name: &str,
+        first_name: Option<&str>,
     ) -> Result<SectionReceipt> {
-        Ok(self.session.add_section(context, before_slide_id, name)?)
+        Ok(self
+            .session
+            .add_section(context, before_slide_id, name, first_name)?)
     }
 
     pub fn rename_section(

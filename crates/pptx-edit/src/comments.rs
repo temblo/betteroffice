@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use yrs::types::AsPrelim;
 use yrs::{Map, MapPrelim, MapRef, ReadTxn, Transact, TransactionMut, WriteTxn};
 
-use crate::deck::{SourceImport, map_bool, map_number, map_string, required_map, slide_ref};
+use crate::deck::{SourceImport, map_bool, map_number, map_string, required_map};
 use crate::{
     BOOTSTRAP_CLIENT_ID, COMMENTS, CommentReceipt, CommentSnapshot, DeckSession, EditCtx,
     EditError, EditResult, META, MIGRATE_ORIGIN, doc_with_client_id, hydrate_doc,
@@ -145,7 +145,7 @@ pub(crate) fn comment_keys<T: ReadTxn>(txn: &T) -> EditResult<Vec<CommentKey>> {
             )));
         };
         let slide_id = map_string(&entry, txn, "slideId").unwrap_or_default();
-        if slide_ref(txn, &slide_id).is_err() {
+        if crate::deck::deck_slide_ref(txn, &slide_id).is_err() {
             continue;
         }
         keys.push((map_string(&entry, txn, "created"), id.to_owned(), slide_id));
@@ -385,7 +385,7 @@ impl DeckSession {
         }
         let comments = {
             let txn = self.doc.transact();
-            crate::deck::slide_ref(&txn, slide_id)?;
+            crate::deck::deck_slide_ref(&txn, slide_id)?;
             required_map(&txn, COMMENTS)?
         };
         self.automatic_undo_barrier();

@@ -279,9 +279,9 @@ fn sections_write(
         live.into_iter()
             .map(|section| SectionWrite {
                 slides: section
-                    .slide_ids
+                    .slides
                     .iter()
-                    .filter_map(|id| index.get(id.as_str()).copied())
+                    .filter_map(|(_, id)| index.get(id.as_str()).copied())
                     .collect(),
                 name: section.name,
                 id: section.guid,
@@ -318,6 +318,7 @@ pub(crate) fn parent_writes(
         }
         let context = SlideContext::new(package, Some(&summary.part_path), layout.as_deref());
         writes.push(ParentWrite {
+            background: background_write(session, live, &base)?,
             part_path: summary.part_path.clone(),
             shapes: Writes::new(
                 &unlocked,

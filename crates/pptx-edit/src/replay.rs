@@ -82,12 +82,12 @@ enum Op {
     InsertSlide(u32, Option<String>, bool),
     DuplicateSlide(String, u32),
     DeleteSlide(String),
-    MoveSlide(String, u32),
+    MoveSlide(String, u32, Option<String>),
     SetSlideNotes(String, String),
     SetSlideLayout(String, String, Vec<(String, u32)>),
     SetSlideHidden(String, bool),
     SetSlideBackground(String, crate::SlideBackgroundDraft),
-    AddSection(String, String),
+    AddSection(String, String, Option<String>),
     RenameSection(String, String),
     RemoveSection(String),
     MoveSection(String, u32),
@@ -476,8 +476,8 @@ impl WireOp {
                 Op::DeleteSlide(id)
             }
             "moveSlide" => {
-                let (id, index) = tuple(a, 2, 2)?;
-                Op::MoveSlide(id, index)
+                let (id, index, section) = tuple(a, 2, 3)?;
+                Op::MoveSlide(id, index, section)
             }
             "setSlideLayout" => {
                 let (id, layout, mapping): (String, String, Option<Vec<(String, String)>>) =
@@ -513,8 +513,8 @@ impl WireOp {
                 Op::SetSlideBackground(id, background)
             }
             "addSection" => {
-                let (before, name) = tuple(a, 2, 2)?;
-                Op::AddSection(before, name)
+                let (before, name, first) = tuple(a, 2, 3)?;
+                Op::AddSection(before, name, first)
             }
             "renameSection" => {
                 let (id, name) = tuple(a, 2, 2)?;
@@ -794,7 +794,10 @@ impl Op {
             }
             Self::DuplicateSlide(id, at) => value(session.duplicate_slide(&ctx, id, *at)?),
             Self::DeleteSlide(id) => value(session.delete_slide(&ctx, id)?),
-            Self::MoveSlide(id, at) => value(session.move_slide(&ctx, id, *at)?),
+            Self::MoveSlide(id, at, None) => value(session.move_slide(&ctx, id, *at)?),
+            Self::MoveSlide(id, at, Some(section)) => {
+                value(session.move_slide_in_section(&ctx, id, *at, section)?)
+            }
             Self::SetSlideLayout(id, layout, mapping) => {
                 session.set_slide_layout(&ctx, id, layout, mapping)?;
                 Ok(Value::Null)
@@ -807,7 +810,9 @@ impl Op {
             Self::SetSlideBackground(id, background) => {
                 value(session.set_slide_background_draft(&ctx, id, background)?)
             }
-            Self::AddSection(before, name) => value(session.add_section(&ctx, before, name)?),
+            Self::AddSection(before, name, first) => {
+                value(session.add_section(&ctx, before, name, first.as_deref())?)
+            }
             Self::RenameSection(id, name) => value(session.rename_section(&ctx, id, name)?),
             Self::RemoveSection(id) => value(session.remove_section(&ctx, id)?),
             Self::MoveSection(id, index) => value(session.move_section(&ctx, id, *index)?),
