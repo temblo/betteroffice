@@ -722,7 +722,6 @@ impl DeckSession {
         Ok(true)
     }
 
-    /// The deck's sections in order.
     /// Each slide's id and whether the slideshow skips it, in deck order.
     pub fn slide_visibility(&self) -> EditResult<Vec<(String, bool)>> {
         let txn = self.doc.transact();
@@ -736,6 +735,7 @@ impl DeckSession {
             .collect()
     }
 
+    /// The deck's sections in order.
     pub fn sections(&self) -> EditResult<Vec<SectionSnapshot>> {
         section_snapshots(&self.doc.transact())
     }
