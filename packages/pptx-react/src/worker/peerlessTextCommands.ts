@@ -2,6 +2,7 @@ import type { HyperlinkTarget, ParagraphPropertiesPatch, TextStyle } from '@bett
 import type { PresentationCommandAck } from '@betteroffice/pptx/worker';
 import type { PptxTextEnvironment } from '../commands/evaluate';
 import type { FormattingAction } from '../components/toolbarTypes';
+import { nextFontSize } from '../commands/evaluate';
 import { peerlessInputReference, type PeerlessViewSnapshot, type PeerlessViewStore } from './peerlessViewStore';
 
 export function peerlessTextContext(view: PeerlessViewSnapshot): PptxTextEnvironment | null {
@@ -53,6 +54,27 @@ export function peerlessHighlightCommand(store: PeerlessViewStore,
   return payload && store.dispatch({ kind: 'formatText', payload: { ...payload, patch: { highlight: color } } });
 }
 
+type FormatAction = FormattingAction | { type: 'fontSizeStep'; direction: 'increase' | 'decrease'; sizes: readonly number[] };
+
+/** The style a run-formatting action sets, toggles read from `formatting`; `null` for alignment. */
+export function formattingPatch(formatting: PeerlessViewSnapshot['editState']['toolbar']['formatting'],
+  action: FormatAction, fallbackPoints: number): TextStyle | null {
+  switch (action) {
+    case 'bold': return { bold: formatting?.bold !== true };
+    case 'italic': return { italic: formatting?.italic !== true };
+    case 'underline': return { underline: formatting?.underline != null && formatting.underline !== 'none' ? 'none' : 'sng' };
+    case 'strikethrough': return { strike: formatting?.strike === 'sngStrike' || formatting?.strike === 'dblStrike' ? 'noStrike' : 'sngStrike' };
+  }
+  switch (action.type) {
+    case 'fontFamily': return { fontFamily: action.value };
+    case 'fontSize': return { fontSizePt: action.value };
+    case 'textColor': return { color: action.value };
+    case 'fontSizeStep':
+      return { fontSizePt: nextFontSize(formatting?.fontSizePt ?? fallbackPoints, action.sizes, action.direction === 'increase' ? 1 : -1) };
+    default: return null;
+  }
+}
+
 export function formatPeerlessText(store: PeerlessViewStore, action: FormattingAction |
   { type: 'fontSizeStep'; direction: 'increase' | 'decrease'; sizes: readonly number[] },
   inputTime = performance.now()): Promise<PresentationCommandAck> | null {
@@ -67,21 +89,8 @@ export function formatPeerlessText(store: PeerlessViewStore, action: FormattingA
   if (typeof action !== 'string' && action.type === 'align') {
     return store.dispatch({ kind: 'setParagraphAlignment', payload: { ...payload, alignment: action.value } });
   }
-  const formatting = view.editState.toolbar.formatting;
-  let patch: TextStyle;
-  switch (action) {
-    case 'bold': patch = { bold: formatting?.bold !== true }; break;
-    case 'italic': patch = { italic: formatting?.italic !== true }; break;
-    case 'underline': patch = { underline: formatting?.underline != null && formatting.underline !== 'none' ? 'none' : 'sng' }; break;
-    case 'strikethrough': patch = { strike: formatting?.strike === 'sngStrike' || formatting?.strike === 'dblStrike' ? 'noStrike' : 'sngStrike' }; break;
-    default:
-      switch (action.type) {
-        case 'fontFamily': patch = { fontFamily: action.value }; break;
-        case 'fontSize': patch = { fontSizePt: action.value }; break;
-        case 'textColor': patch = { color: action.value }; break;
-        default: return null;
-      }
-  }
+  const patch = formattingPatch(view.editState.toolbar.formatting, action, 18);
+  if (!patch) return null;
   return store.dispatch({ kind: 'formatText', payload: { ...payload, patch,
     ...(typeof action === 'string' ? { toggle: action } : {}) } });
 }

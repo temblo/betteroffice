@@ -1,5 +1,7 @@
+import type { PptxEditStep, PptxStoryText, TextStylePatch } from '@betteroffice/pptx';
 import type { PresentationCommandAck } from '@betteroffice/pptx/worker';
 import { commandCellRange } from '../commands/cellGates';
+import { peerlessTableCells, type PeerlessCellRange, type PeerlessTableCells } from './peerlessTableCells';
 import type { PptxCommandEnvironment } from '../commands/evaluate';
 import type { PptxCommandArgs } from '../commands/types';
 import { invokePeerless } from './peerlessObjectCommands';
@@ -64,4 +66,37 @@ export function peerlessPictureCommand<K extends PictureCommand>(run: PeerlessPr
     default:
       return invokePeerless(run, { method: 'setShapeAltText', args: [slideId, shapeId, args as PptxCommandArgs['altText']] });
   }
+}
+
+/** A `formatText` step over the whole text of each cell of `range` that has text. */
+export function cellFormatSteps(slideId: string, table: PeerlessTableCells, range: PeerlessCellRange,
+  stories: readonly Pick<PptxStoryText, 'storyId' | 'text'>[], patch: TextStylePatch): PptxEditStep[] {
+  const lengths = new Map(stories.map((story) => [story.storyId, story.text.length]));
+  return table.cells.flatMap((cell): PptxEditStep[] => {
+    const end = cell.storyId ? lengths.get(cell.storyId) ?? 0 : 0;
+    const inside = cell.row >= range.firstRow && cell.row <= range.lastRow &&
+      cell.column >= range.firstColumn && cell.column <= range.lastColumn;
+    return inside && end > 0 && cell.storyId ? [{ op: 'formatText', patch,
+      target: { kind: 'range', slideId, shapeId: table.shapeId, storyId: cell.storyId, start: 0, end } }] : [];
+  });
+}
+
+/** Formats the text of every selected table cell as one change; `null` without selected cells. */
+export async function peerlessCellFormat(run: PeerlessPresentation, env: PptxCommandEnvironment,
+  patch: TextStylePatch): Promise<PresentationCommandAck | null> {
+  const table = env.table;
+  const slideId = env.slide?.id;
+  if (!table?.cells || !slideId) return null;
+  await run.store.fence();
+  run.require();
+  const primitives = run.store.getSnapshot().confirmed?.displayList.primitives;
+  const cells = primitives ? peerlessTableCells(primitives, table.shapeId) : null;
+  if (!cells) return null;
+  const { result } = await run.client.read({ slideIds: [slideId] });
+  run.require();
+  if (!result.ok) return null;
+  const steps = cellFormatSteps(slideId, cells, commandCellRange(table), result.stories, patch);
+  if (!steps.length) return null;
+  return run.store.dispatch({ kind: 'applyEdits', payload: { request: { expectVersion: result.version, steps },
+    inputTime: performance.now(), undoGroup: 'format' } });
 }

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import { flushSync } from 'react-dom';
 import type { Translations } from '@betteroffice/pptx-i18n';
-import type { ParagraphPropertiesPatch, Proposal } from '@betteroffice/pptx';
+import type { ParagraphPropertiesPatch, Proposal, TextStylePatch } from '@betteroffice/pptx';
 import type { PresentationCommandAck } from '@betteroffice/pptx/worker';
 import type { PeerlessReviewState } from '../worker/PeerlessReview';
 import { invokePeerless } from '../worker/peerlessObjectCommands';
@@ -9,7 +9,8 @@ import { useMenuTranslation } from '../i18n/useMenuTranslation';
 import type { PptxEditorTool } from '../components/toolbarTypes';
 import type { PeerlessPresentation } from '../worker/usePeerlessPresentation';
 import {
-  formatPeerlessText, peerlessHighlightCommand, peerlessLinkCommand, peerlessParagraphCommand, peerlessTextContext,
+  formatPeerlessText, formattingPatch, peerlessHighlightCommand, peerlessLinkCommand, peerlessParagraphCommand,
+  peerlessTextContext,
 } from '../worker/peerlessTextCommands';
 import { commitComposition, hitConfirmedGeometry } from '../worker/peerlessViewStore';
 import { peerlessHistory } from '../worker/peerlessHistory';
@@ -24,7 +25,7 @@ import {
 } from './evaluate';
 import { clipboardRefusal, pptxMenuGates } from './menuGates';
 import { pptxCellGates } from './cellGates';
-import { peerlessPictureCommand, peerlessTableCommand } from '../worker/peerlessCellCommands';
+import { peerlessCellFormat, peerlessPictureCommand, peerlessTableCommand } from '../worker/peerlessCellCommands';
 import type { PptxCommandArgs, PptxCommandFailureCode, PptxCommandId, PptxCommandResult } from './types';
 
 interface Origin extends PptxCommandOrigin { run: PeerlessPresentation; slideId: string | null; target: string | null; id: PptxCommandId }
@@ -125,6 +126,11 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
       async perform<K extends PptxCommandId>(id: K, args: PptxCommandArgs[K], env: PptxCommandEnvironment) {
         if (!run?.current) return { ok: false, failure: commandReason('editor-unavailable', env) };
         const text = (action: Parameters<typeof formatPeerlessText>[1]) => formatPeerlessText(run.store, action);
+        const cells = (patch: TextStylePatch) => peerlessCellFormat(run, env, patch);
+        const format = (action: Parameters<typeof formatPeerlessText>[1]) => {
+          const patch = env.table?.cells ? formattingPatch(run.store.getSnapshot().editState.toolbar.formatting, action, 18) : null;
+          return patch ? cells(patch) : text(action);
+        };
         let operation: Promise<PresentationCommandAck | null> | null = null;
         switch (id) {
           case 'cut': case 'copy': case 'paste': case 'pasteAsPlainText': {
@@ -233,11 +239,11 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
           }
           case 'save': await save(); return { ok: true, status: 'executed' };
           case 'undo': case 'redo': operation = peerlessHistory(run.store, id); break;
-          case 'bold': case 'italic': case 'underline': case 'strikethrough': operation = text(id); break;
-          case 'fontFamily': operation = text({ type: 'fontFamily', value: (args as PptxCommandArgs['fontFamily']).family }); break;
-          case 'fontSize': operation = text({ type: 'fontSize', value: (args as PptxCommandArgs['fontSize']).points }); break;
-          case 'fontSizeStep': operation = text({ type: 'fontSizeStep', direction: (args as PptxCommandArgs['fontSizeStep']).direction, sizes: env.fontSizes }); break;
-          case 'textColor': operation = text({ type: 'textColor', value: (args as PptxCommandArgs['textColor']).color }); break;
+          case 'bold': case 'italic': case 'underline': case 'strikethrough': operation = format(id); break;
+          case 'fontFamily': operation = format({ type: 'fontFamily', value: (args as PptxCommandArgs['fontFamily']).family }); break;
+          case 'fontSize': operation = format({ type: 'fontSize', value: (args as PptxCommandArgs['fontSize']).points }); break;
+          case 'fontSizeStep': operation = format({ type: 'fontSizeStep', direction: (args as PptxCommandArgs['fontSizeStep']).direction, sizes: env.fontSizes }); break;
+          case 'textColor': operation = format({ type: 'textColor', value: (args as PptxCommandArgs['textColor']).color }); break;
           case 'alignment': operation = text({ type: 'align', value: (args as PptxCommandArgs['alignment']).value }); break;
           case 'bulletList': case 'numberedList': case 'listLevel': case 'lineSpacing': case 'spaceBefore': case 'spaceAfter': {
             const current = env.text && env.text !== 'unsupported' ? env.text : null;
@@ -262,7 +268,11 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
             operation = peerlessParagraphCommand(run.store, properties);
             break;
           }
-          case 'highlight': operation = peerlessHighlightCommand(run.store, (args as PptxCommandArgs['highlight']).color); break;
+          case 'highlight': {
+            const color = (args as PptxCommandArgs['highlight']).color;
+            operation = env.table?.cells ? cells({ highlight: color }) : peerlessHighlightCommand(run.store, color);
+            break;
+          }
           case 'link': operation = peerlessLinkCommand(run.store, (args as PptxCommandArgs['link']).target); break;
           default: return { ok: false, failure: commandReason('unsupported-command', env) };
         }
