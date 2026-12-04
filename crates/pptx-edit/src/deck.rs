@@ -98,6 +98,10 @@ pub(crate) struct SlideMetadata {
     /// How many comment threads the slide has, resolved ones included.
     #[serde(skip_serializing_if = "is_zero")]
     comments: usize,
+    /// Changes whenever a comment or reply on the slide is added, edited, moved, resolved or
+    /// removed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comments_stamp: Option<String>,
 }
 
 #[cfg(any(feature = "engine", test))]
@@ -138,9 +142,6 @@ pub(crate) struct DeckMetadata {
     /// `slides` lists the masters and layouts.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     master_view: bool,
-    /// Changes whenever a comment or reply is added, edited, moved, resolved or removed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    comments_stamp: Option<String>,
 }
 
 pub(crate) fn seed_doc(doc: &Doc, package: &PptxPackage, fingerprint: &str) -> EditResult<()> {
@@ -448,6 +449,7 @@ impl DeckSession {
                     animations: 0,
                     animations_stamp: None,
                     comments: 0,
+                    comments_stamp: None,
                 });
             }
         }
@@ -475,6 +477,13 @@ impl DeckSession {
                     .iter()
                     .filter(|comment| comment.slide_id == slide_id && comment.parent_id.is_none())
                     .count(),
+                comments_stamp: crate::comments::comments_stamp(
+                    &comments
+                        .iter()
+                        .filter(|comment| comment.slide_id == slide_id)
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                ),
                 id: slide_id,
             });
         }
@@ -500,7 +509,6 @@ impl DeckSession {
             sections,
             masters,
             master_view: self.master_view(),
-            comments_stamp: crate::comments::comments_stamp(&comments),
         })
     }
 
@@ -5389,13 +5397,21 @@ mod tests {
                 {
                     entry["sectionId"] = section.id.clone().into();
                 }
-                let threads = snapshot
+                let on_slide: Vec<_> = snapshot
                     .comments
                     .iter()
-                    .filter(|comment| comment.slide_id == slide.id && comment.parent_id.is_none())
+                    .filter(|comment| comment.slide_id == slide.id)
+                    .cloned()
+                    .collect();
+                let threads = on_slide
+                    .iter()
+                    .filter(|comment| comment.parent_id.is_none())
                     .count();
                 if threads > 0 {
                     entry["comments"] = threads.into();
+                }
+                if let Some(stamp) = crate::comments::comments_stamp(&on_slide) {
+                    entry["commentsStamp"] = stamp.into();
                 }
                 entry
             })
@@ -5421,9 +5437,6 @@ mod tests {
         });
         if let Some(kind) = session.slide_size().unwrap().size_type {
             expected["sizeType"] = kind.into();
-        }
-        if let Some(stamp) = crate::comments::comments_stamp(&snapshot.comments) {
-            expected["commentsStamp"] = stamp.into();
         }
         assert_eq!(
             serde_json::to_value(session.session_metadata().unwrap()).unwrap(),
