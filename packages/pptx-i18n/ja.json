@@ -153,7 +153,42 @@
       "open": "終点に開いた矢印",
       "ovalStart": "始点に円、終点に矢印",
       "diamonds": "両端にひし形"
-    }
+    },
+    "insertTable": "表の挿入",
+    "tableSize": "{rows} × {columns} の表",
+    "cellFill": "セルの塗りつぶし",
+    "cellBorders": "セルの罫線",
+    "borderEdges": {
+      "all": "すべての罫線",
+      "outside": "外枠",
+      "inside": "内側の罫線",
+      "none": "罫線なし",
+      "top": "上罫線",
+      "bottom": "下罫線",
+      "left": "左罫線",
+      "right": "右罫線",
+      "insideHorizontal": "内側の横罫線",
+      "insideVertical": "内側の縦罫線"
+    },
+    "mergeCells": "セルの結合",
+    "splitCell": "セルの分割",
+    "distributeTable": "幅や高さを揃える",
+    "distributeRows": "行の高さを揃える",
+    "distributeColumns": "列の幅を揃える",
+    "tableStyleOptions": "表のスタイルのオプション",
+    "tableStyle": {
+      "firstRow": "タイトル行",
+      "lastRow": "集計行",
+      "firstCol": "最初の列",
+      "lastCol": "最後の列",
+      "bandRow": "縞模様 (行)",
+      "bandCol": "縞模様 (列)"
+    },
+    "cropPicture": "トリミング",
+    "replaceImage": "図の変更",
+    "resetPicture": "図のリセット",
+    "resetPictureAndSize": "図と大きさのリセット",
+    "altText": "代替テキスト"
   },
   "slides": {
     "panelLabel": "スライド",
@@ -206,7 +241,19 @@
     "defaultLineName": "線",
     "rotate": "回転",
     "lineStart": "線の始点を移動",
-    "lineEnd": "線の終点を移動"
+    "lineEnd": "線の終点を移動",
+    "crop": {
+      "nw": "左上をトリミング",
+      "n": "上をトリミング",
+      "ne": "右上をトリミング",
+      "e": "右をトリミング",
+      "se": "右下をトリミング",
+      "s": "下をトリミング",
+      "sw": "左下をトリミング",
+      "w": "左をトリミング",
+      "area": "トリミング範囲。Enter キーで確定、Escape キーで取り消します。"
+    },
+    "selectedCells": "選択したセル"
   },
   "presentation": {
     "label": "スライド ショー",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "段落をその方向にさらに移動できません。",
       "rangeRequired": "テキストを選択するか、カーソルをリンク内に置いてください。",
       "moreShapesRequired": "先に図形をさらに選択してください。",
-      "groupRequired": "先にグループを選択してください。"
+      "groupRequired": "先にグループを選択してください。",
+      "cellRangeRequired": "先に複数のセルを選択してください。",
+      "mergedCellRequired": "先に結合したセルにカーソルを置いてください。",
+      "pictureRequired": "先に図を選択してください。"
     },
     "cut": "切り取り",
     "copy": "コピー",

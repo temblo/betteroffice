@@ -153,7 +153,42 @@
       "open": "Otwarta strzałka na końcu",
       "ovalStart": "Owal na początku, strzałka na końcu",
       "diamonds": "Romby na obu końcach"
-    }
+    },
+    "insertTable": "Wstaw tabelę",
+    "tableSize": "Tabela {rows} × {columns}",
+    "cellFill": "Wypełnienie komórki",
+    "cellBorders": "Obramowanie komórki",
+    "borderEdges": {
+      "all": "Wszystkie krawędzie",
+      "outside": "Krawędzie zewnętrzne",
+      "inside": "Krawędzie wewnętrzne",
+      "none": "Bez obramowania",
+      "top": "Krawędź górna",
+      "bottom": "Krawędź dolna",
+      "left": "Krawędź lewa",
+      "right": "Krawędź prawa",
+      "insideHorizontal": "Wewnętrzna krawędź pozioma",
+      "insideVertical": "Wewnętrzna krawędź pionowa"
+    },
+    "mergeCells": "Scal komórki",
+    "splitCell": "Podziel komórkę",
+    "distributeTable": "Rozłóż",
+    "distributeRows": "Rozłóż wiersze",
+    "distributeColumns": "Rozłóż kolumny",
+    "tableStyleOptions": "Opcje stylu tabeli",
+    "tableStyle": {
+      "firstRow": "Wiersz nagłówka",
+      "lastRow": "Wiersz sumy",
+      "firstCol": "Pierwsza kolumna",
+      "lastCol": "Ostatnia kolumna",
+      "bandRow": "Paski w wierszach",
+      "bandCol": "Paski w kolumnach"
+    },
+    "cropPicture": "Przytnij",
+    "replaceImage": "Zmień obraz",
+    "resetPicture": "Resetuj obraz",
+    "resetPictureAndSize": "Resetuj obraz i rozmiar",
+    "altText": "Tekst alternatywny"
   },
   "slides": {
     "panelLabel": "Slajdy",
@@ -206,7 +241,19 @@
     "defaultLineName": "Linia",
     "rotate": "Obróć",
     "lineStart": "Przesuń początek linii",
-    "lineEnd": "Przesuń koniec linii"
+    "lineEnd": "Przesuń koniec linii",
+    "crop": {
+      "nw": "Przytnij: górny lewy róg",
+      "n": "Przytnij: góra",
+      "ne": "Przytnij: górny prawy róg",
+      "e": "Przytnij: prawa strona",
+      "se": "Przytnij: dolny prawy róg",
+      "s": "Przytnij: dół",
+      "sw": "Przytnij: dolny lewy róg",
+      "w": "Przytnij: lewa strona",
+      "area": "Obszar przycinania. Enter stosuje przycięcie, Escape anuluje."
+    },
+    "selectedCells": "Zaznaczone komórki"
   },
   "presentation": {
     "label": "Prezentacja slajdów",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "Akapitów nie można przesunąć dalej w tym kierunku.",
       "rangeRequired": "Zaznacz tekst lub umieść kursor w linku.",
       "moreShapesRequired": "Najpierw zaznacz więcej kształtów.",
-      "groupRequired": "Najpierw zaznacz grupę."
+      "groupRequired": "Najpierw zaznacz grupę.",
+      "cellRangeRequired": "Najpierw zaznacz kilka komórek.",
+      "mergedCellRequired": "Najpierw umieść kursor w scalonej komórce.",
+      "pictureRequired": "Najpierw zaznacz obraz."
     },
     "cut": "Wytnij",
     "copy": "Kopiuj",

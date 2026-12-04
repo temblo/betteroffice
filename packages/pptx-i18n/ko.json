@@ -153,7 +153,42 @@
       "open": "끝에 열린 화살표",
       "ovalStart": "시작에 타원, 끝에 화살표",
       "diamonds": "양쪽 끝에 마름모"
-    }
+    },
+    "insertTable": "표 삽입",
+    "tableSize": "{rows} × {columns} 표",
+    "cellFill": "셀 채우기",
+    "cellBorders": "셀 테두리",
+    "borderEdges": {
+      "all": "모든 테두리",
+      "outside": "바깥쪽 테두리",
+      "inside": "안쪽 테두리",
+      "none": "테두리 없음",
+      "top": "위쪽 테두리",
+      "bottom": "아래쪽 테두리",
+      "left": "왼쪽 테두리",
+      "right": "오른쪽 테두리",
+      "insideHorizontal": "안쪽 가로 테두리",
+      "insideVertical": "안쪽 세로 테두리"
+    },
+    "mergeCells": "셀 병합",
+    "splitCell": "셀 분할",
+    "distributeTable": "균등 분배",
+    "distributeRows": "행 높이를 같게",
+    "distributeColumns": "열 너비를 같게",
+    "tableStyleOptions": "표 스타일 옵션",
+    "tableStyle": {
+      "firstRow": "머리글 행",
+      "lastRow": "요약 행",
+      "firstCol": "첫째 열",
+      "lastCol": "마지막 열",
+      "bandRow": "줄무늬 행",
+      "bandCol": "줄무늬 열"
+    },
+    "cropPicture": "자르기",
+    "replaceImage": "그림 바꾸기",
+    "resetPicture": "그림 원래대로",
+    "resetPictureAndSize": "그림 및 크기 원래대로",
+    "altText": "대체 텍스트"
   },
   "slides": {
     "panelLabel": "슬라이드",
@@ -206,7 +241,19 @@
     "defaultLineName": "선",
     "rotate": "회전",
     "lineStart": "선 시작점 이동",
-    "lineEnd": "선 끝점 이동"
+    "lineEnd": "선 끝점 이동",
+    "crop": {
+      "nw": "왼쪽 위 자르기",
+      "n": "위쪽 자르기",
+      "ne": "오른쪽 위 자르기",
+      "e": "오른쪽 자르기",
+      "se": "오른쪽 아래 자르기",
+      "s": "아래쪽 자르기",
+      "sw": "왼쪽 아래 자르기",
+      "w": "왼쪽 자르기",
+      "area": "자르기 영역. Enter 키로 적용하고 Escape 키로 취소합니다."
+    },
+    "selectedCells": "선택한 셀"
   },
   "presentation": {
     "label": "슬라이드 프레젠테이션",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "문단을 해당 방향으로 더 이동할 수 없습니다.",
       "rangeRequired": "텍스트를 선택하거나 링크 안에 커서를 놓으세요.",
       "moreShapesRequired": "먼저 도형을 더 선택하세요.",
-      "groupRequired": "먼저 그룹을 선택하세요."
+      "groupRequired": "먼저 그룹을 선택하세요.",
+      "cellRangeRequired": "먼저 여러 셀을 선택하세요.",
+      "mergedCellRequired": "먼저 병합된 셀 안에 커서를 놓으세요.",
+      "pictureRequired": "먼저 그림을 선택하세요."
     },
     "cut": "잘라내기",
     "copy": "복사",

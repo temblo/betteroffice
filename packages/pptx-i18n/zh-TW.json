@@ -153,7 +153,42 @@
       "open": "終點開放式箭號",
       "ovalStart": "起點橢圓，終點箭號",
       "diamonds": "兩端菱形"
-    }
+    },
+    "insertTable": "插入表格",
+    "tableSize": "{rows} × {columns} 表格",
+    "cellFill": "儲存格填滿",
+    "cellBorders": "儲存格框線",
+    "borderEdges": {
+      "all": "所有框線",
+      "outside": "外框線",
+      "inside": "內框線",
+      "none": "無框線",
+      "top": "上框線",
+      "bottom": "下框線",
+      "left": "左框線",
+      "right": "右框線",
+      "insideHorizontal": "內部水平框線",
+      "insideVertical": "內部垂直框線"
+    },
+    "mergeCells": "合併儲存格",
+    "splitCell": "分割儲存格",
+    "distributeTable": "均分",
+    "distributeRows": "均分列高",
+    "distributeColumns": "均分欄寬",
+    "tableStyleOptions": "表格樣式選項",
+    "tableStyle": {
+      "firstRow": "標題列",
+      "lastRow": "總計列",
+      "firstCol": "第一欄",
+      "lastCol": "最後一欄",
+      "bandRow": "帶狀列",
+      "bandCol": "帶狀欄"
+    },
+    "cropPicture": "裁剪",
+    "replaceImage": "變更圖片",
+    "resetPicture": "重設圖片",
+    "resetPictureAndSize": "重設圖片和大小",
+    "altText": "替代文字"
   },
   "slides": {
     "panelLabel": "投影片",
@@ -206,7 +241,19 @@
     "defaultLineName": "直線",
     "rotate": "旋轉",
     "lineStart": "移動直線起點",
-    "lineEnd": "移動直線終點"
+    "lineEnd": "移動直線終點",
+    "crop": {
+      "nw": "裁剪左上",
+      "n": "裁剪上方",
+      "ne": "裁剪右上",
+      "e": "裁剪右側",
+      "se": "裁剪右下",
+      "s": "裁剪下方",
+      "sw": "裁剪左下",
+      "w": "裁剪左側",
+      "area": "裁剪區域。按 Enter 套用裁剪，按 Escape 取消。"
+    },
+    "selectedCells": "選取的儲存格"
   },
   "presentation": {
     "label": "投影片放映",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "段落無法再朝該方向移動。",
       "rangeRequired": "請選取文字，或將游標置於連結中。",
       "moreShapesRequired": "請先選取更多圖形。",
-      "groupRequired": "請先選取群組。"
+      "groupRequired": "請先選取群組。",
+      "cellRangeRequired": "請先選取多個儲存格。",
+      "mergedCellRequired": "請先將游標置於合併的儲存格中。",
+      "pictureRequired": "請先選取一張圖片。"
     },
     "cut": "剪下",
     "copy": "複製",

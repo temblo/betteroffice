@@ -153,7 +153,42 @@
       "open": "Seta aberta no fim",
       "ovalStart": "Oval no início, seta no fim",
       "diamonds": "Losangos nas duas pontas"
-    }
+    },
+    "insertTable": "Inserir tabela",
+    "tableSize": "Tabela {rows} × {columns}",
+    "cellFill": "Preenchimento da célula",
+    "cellBorders": "Bordas da célula",
+    "borderEdges": {
+      "all": "Todas as bordas",
+      "outside": "Bordas externas",
+      "inside": "Bordas internas",
+      "none": "Sem bordas",
+      "top": "Borda superior",
+      "bottom": "Borda inferior",
+      "left": "Borda esquerda",
+      "right": "Borda direita",
+      "insideHorizontal": "Borda horizontal interna",
+      "insideVertical": "Borda vertical interna"
+    },
+    "mergeCells": "Mesclar células",
+    "splitCell": "Dividir célula",
+    "distributeTable": "Distribuir",
+    "distributeRows": "Distribuir linhas",
+    "distributeColumns": "Distribuir colunas",
+    "tableStyleOptions": "Opções de estilo de tabela",
+    "tableStyle": {
+      "firstRow": "Linha de cabeçalho",
+      "lastRow": "Linha de totais",
+      "firstCol": "Primeira coluna",
+      "lastCol": "Última coluna",
+      "bandRow": "Linhas em tiras",
+      "bandCol": "Colunas em tiras"
+    },
+    "cropPicture": "Cortar",
+    "replaceImage": "Alterar imagem",
+    "resetPicture": "Redefinir imagem",
+    "resetPictureAndSize": "Redefinir imagem e tamanho",
+    "altText": "Texto alternativo"
   },
   "slides": {
     "panelLabel": "Slides",
@@ -206,7 +241,19 @@
     "defaultLineName": "Linha",
     "rotate": "Girar",
     "lineStart": "Mover o início da linha",
-    "lineEnd": "Mover o fim da linha"
+    "lineEnd": "Mover o fim da linha",
+    "crop": {
+      "nw": "Cortar canto superior esquerdo",
+      "n": "Cortar parte superior",
+      "ne": "Cortar canto superior direito",
+      "e": "Cortar lado direito",
+      "se": "Cortar canto inferior direito",
+      "s": "Cortar parte inferior",
+      "sw": "Cortar canto inferior esquerdo",
+      "w": "Cortar lado esquerdo",
+      "area": "Área de corte. Enter aplica o corte e Esc cancela."
+    },
+    "selectedCells": "Células selecionadas"
   },
   "presentation": {
     "label": "Apresentação de slides",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "Os parágrafos não podem se mover mais nessa direção.",
       "rangeRequired": "Selecione um texto ou coloque o cursor em um link.",
       "moreShapesRequired": "Selecione mais formas primeiro.",
-      "groupRequired": "Selecione um grupo primeiro."
+      "groupRequired": "Selecione um grupo primeiro.",
+      "cellRangeRequired": "Selecione várias células primeiro.",
+      "mergedCellRequired": "Coloque o cursor em uma célula mesclada primeiro.",
+      "pictureRequired": "Selecione uma imagem primeiro."
     },
     "cut": "Recortar",
     "copy": "Copiar",

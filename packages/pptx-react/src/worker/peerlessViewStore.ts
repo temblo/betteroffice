@@ -96,6 +96,8 @@ export interface PeerlessViewStore {
   beginComposition(id: string, inputTime: number): void;
   updateComposition(text: string): void;
   installMedia(media: PresentationCommandFrame['media']): void;
+  /** The encoded bytes of an image the frames carried. */
+  mediaBytes(assetId: string): ArrayBuffer | undefined;
   installThumbnail(frame: PresentationCommandFrame): boolean;
   dispose(): void;
 }
@@ -828,6 +830,9 @@ export function createPeerlessViewStore(
         notify(presentation);
       }
       if (changed) notify(structure);
+    },
+    mediaBytes(assetId) {
+      return media.get(assetId) ?? view.confirmed?.frame.media.find((asset) => asset.assetId === assetId)?.bytes;
     },
     installThumbnail(frame) {
       if (disposed || frame.incarnation !== identity.incarnation || frame.documentEpoch !== identity.epoch) return false;

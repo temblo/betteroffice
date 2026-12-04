@@ -23,6 +23,8 @@ import {
   commandReason, DEFAULT_BULLET, DEFAULT_FONT_FAMILIES, DEFAULT_FONT_SIZES, DEFAULT_NUMBER_SCHEME, type PptxCommandEnvironment,
 } from './evaluate';
 import { clipboardRefusal, pptxMenuGates } from './menuGates';
+import { pptxCellGates } from './cellGates';
+import { peerlessPictureCommand, peerlessTableCommand } from '../worker/peerlessCellCommands';
 import type { PptxCommandArgs, PptxCommandFailureCode, PptxCommandId, PptxCommandResult } from './types';
 
 interface Origin extends PptxCommandOrigin { run: PeerlessPresentation; slideId: string | null; target: string | null; id: PptxCommandId }
@@ -31,9 +33,11 @@ const supported = new Set<PptxCommandId>(['bold', 'italic', 'underline', 'strike
   'cut', 'copy', 'paste', 'pasteAsPlainText', 'deleteObject', 'deleteSlide', 'duplicateSlide', 'tableInsert', 'tableDelete',
   'textColor', 'alignment', 'bulletList', 'numberedList', 'listLevel', 'lineSpacing', 'spaceBefore', 'spaceAfter',
   'highlight', 'link', 'tool', 'insertImage', 'save', 'undo', 'redo', 'shapeFill', 'shapeStrokeColor', 'shapeStrokeWidth', 'shapeAdjustment', 'zOrder', 'insertSlide',
-  'rotate', 'flip', 'align', 'group', 'ungroup', 'shapeGeometry', 'duplicate', 'shapeStrokeDash', 'shapeArrows', 'zoom', 'proposalsPanel', 'proposalSelect', 'proposalDiff', 'proposalAccept', 'proposalReject', 'slideshow', 'exportPng']);
+  'rotate', 'flip', 'align', 'group', 'ungroup', 'shapeGeometry', 'duplicate', 'shapeStrokeDash', 'shapeArrows', 'zoom', 'proposalsPanel', 'proposalSelect', 'proposalDiff', 'proposalAccept', 'proposalReject', 'slideshow', 'exportPng',
+  'insertTable', 'tableCellFill', 'tableBorders', 'mergeCells', 'splitCell', 'tableDistribute', 'tableStyleOptions',
+  'cropPicture', 'replaceImage', 'resetPicture', 'altText']);
 
-const IMMEDIATE = new Set<PptxCommandId>(['tool', 'insertImage', 'cut', 'copy', 'paste', 'pasteAsPlainText']);
+const IMMEDIATE = new Set<PptxCommandId>(['tool', 'insertImage', 'replaceImage', 'cropPicture', 'cut', 'copy', 'paste', 'pasteAsPlainText']);
 
 function target(run: PeerlessPresentation): string | null {
   const selected = run.store.getSnapshot().selection;
@@ -53,8 +57,13 @@ function receipt(ack: PresentationCommandAck | null, env: PptxCommandEnvironment
 }
 
 export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
-  tool, setTool, openPicture, save, focus, i18n, zoom, setZoom, review, proposals, setReview, exportPng, fontFamilies,
-}: { tool: PptxEditorTool; setTool(tool: PptxEditorTool): void; openPicture(): void; save(): Promise<void>;
+  tool, setTool, openPicture, openReplacement, startCrop, save, focus, i18n, zoom, setZoom, review, proposals, setReview, exportPng, fontFamilies,
+}: { tool: PptxEditorTool; setTool(tool: PptxEditorTool): void; openPicture(): void;
+  /** Picks a file whose image replaces the selected picture's. */
+  openReplacement?(): void;
+  /** Shows crop handles on the selected picture; false when no picture is selected. */
+  startCrop?(): boolean;
+  save(): Promise<void>;
   focus(): void; i18n?: Translations; zoom: number | 'fit'; setZoom(value: number | 'fit'): void; review: PeerlessReviewState; proposals: Proposal[]; setReview: Dispatch<SetStateAction<PeerlessReviewState>>; exportPng(): Promise<void>;
   fontFamilies?: readonly string[] },
   hiddenCommands?: ReadonlySet<PptxCommandId>) {
@@ -92,7 +101,8 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
         clipboardRead: typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function',
         clipboardWrite: typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function',
         fontFamilies: latestFontFamilies.current ?? DEFAULT_FONT_FAMILIES, fontSizes: DEFAULT_FONT_SIZES, proposals: { open: review.open, pending: proposals.map((proposal) => ({ id: proposal.id, label: proposal.note ?? proposal.agentId, stale: proposal.staleTargets.length > 0 })), canvas: { available: proposals.filter((proposal) => proposal.changes.some((change) => change.slideId === slideId || change.kind && change.kind !== 'content' || change.oldText !== change.newText || JSON.stringify(change.before) !== JSON.stringify(change.after))).map((proposal) => ({ id: proposal.id, label: proposal.note ?? proposal.agentId, stale: proposal.staleTargets.length > 0 })), selectedId: review.selectedId, diff: review.diff } },
-        hostDisabled: (id) => !supported.has(id), gates: pptxMenuGates, translate: t };
+        hostDisabled: (id) => !supported.has(id),
+        gates: (id, args, current) => pptxMenuGates(id, args, current) ?? pptxCellGates(id, args, current), translate: t };
     };
     const value: PptxCommandBinding = {
       environment,
@@ -109,7 +119,7 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
         const origin = captured as Origin;
         if (!run?.current || origin.run !== run) return 'document-replaced';
         if (origin.slideId !== (run.store.getSnapshot().confirmed?.frame.slideId ?? null)) return 'target-changed';
-        if (!['undo', 'redo', 'save', 'tool', 'insertImage'].includes(origin.id) && origin.target !== target(run)) return 'target-changed';
+        if (!['undo', 'redo', 'save', 'tool', 'insertImage', 'insertTable'].includes(origin.id) && origin.target !== target(run)) return 'target-changed';
         return null;
       },
       async perform<K extends PptxCommandId>(id: K, args: PptxCommandArgs[K], env: PptxCommandEnvironment) {
@@ -201,6 +211,26 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
           case 'zOrder': operation = peerlessObjectCommand(run, { kind: 'zOrder', value: (args as PptxCommandArgs['zOrder']).value }); break;
           case 'tool': setTool((args as PptxCommandArgs['tool']).value); return { ok: true, status: 'executed' };
           case 'insertImage': openPicture(); return { ok: true, status: 'opened' };
+          case 'insertTable': {
+            const { rows, columns } = args as PptxCommandArgs['insertTable'];
+            operation = invokePeerless(run, { method: 'addTable', args: [env.slide!.id, { rows, columns }] });
+            break;
+          }
+          case 'tableCellFill': case 'tableBorders': case 'mergeCells': case 'splitCell': case 'tableDistribute': case 'tableStyleOptions':
+            operation = peerlessTableCommand(run, env, id, args as never);
+            break;
+          case 'cropPicture': case 'replaceImage': case 'resetPicture': case 'altText': {
+            if (id === 'cropPicture' && args === null) {
+              return startCrop?.() ? { ok: true, status: 'opened' } : { ok: false, failure: commandReason('picture-required', env) };
+            }
+            if (id === 'replaceImage' && args === null) {
+              if (!openReplacement) return { ok: false, failure: commandReason('unsupported-command', env) };
+              openReplacement();
+              return { ok: true, status: 'opened' };
+            }
+            operation = peerlessPictureCommand(run, id, args as never);
+            break;
+          }
           case 'save': await save(); return { ok: true, status: 'executed' };
           case 'undo': case 'redo': operation = peerlessHistory(run.store, id); break;
           case 'bold': case 'italic': case 'underline': case 'strikethrough': operation = text(id); break;
@@ -245,7 +275,7 @@ export function usePeerlessCommandBinding(run: PeerlessPresentation | null, {
       chrome: () => ({ i18n, hiddenToolbarCommands: latestHiddenCommands.current }), focusEditor: focus,
     };
     return value;
-  }, [run, tool, setTool, openPicture, save, focus, i18n, zoom, setZoom, review, proposals, setReview, exportPng, t]);
+  }, [run, tool, setTool, openPicture, openReplacement, startCrop, save, focus, i18n, zoom, setZoom, review, proposals, setReview, exportPng, t]);
   useLayoutEffect(() => {
     controller.attach(binding);
     return () => controller.detach(binding);

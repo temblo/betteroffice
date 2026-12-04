@@ -153,7 +153,42 @@
       "open": "Freccia aperta alla fine",
       "ovalStart": "Ovale all’inizio, freccia alla fine",
       "diamonds": "Rombi a entrambe le estremità"
-    }
+    },
+    "insertTable": "Inserisci tabella",
+    "tableSize": "Tabella {rows} × {columns}",
+    "cellFill": "Riempimento cella",
+    "cellBorders": "Bordi cella",
+    "borderEdges": {
+      "all": "Tutti i bordi",
+      "outside": "Bordi esterni",
+      "inside": "Bordi interni",
+      "none": "Nessun bordo",
+      "top": "Bordo superiore",
+      "bottom": "Bordo inferiore",
+      "left": "Bordo sinistro",
+      "right": "Bordo destro",
+      "insideHorizontal": "Bordo orizzontale interno",
+      "insideVertical": "Bordo verticale interno"
+    },
+    "mergeCells": "Unisci celle",
+    "splitCell": "Dividi cella",
+    "distributeTable": "Distribuisci",
+    "distributeRows": "Distribuisci righe",
+    "distributeColumns": "Distribuisci colonne",
+    "tableStyleOptions": "Opzioni stile tabella",
+    "tableStyle": {
+      "firstRow": "Riga di intestazione",
+      "lastRow": "Riga dei totali",
+      "firstCol": "Prima colonna",
+      "lastCol": "Ultima colonna",
+      "bandRow": "Righe a bande",
+      "bandCol": "Colonne a bande"
+    },
+    "cropPicture": "Ritaglia",
+    "replaceImage": "Cambia immagine",
+    "resetPicture": "Reimposta immagine",
+    "resetPictureAndSize": "Reimposta immagine e dimensioni",
+    "altText": "Testo alternativo"
   },
   "slides": {
     "panelLabel": "Diapositive",
@@ -206,7 +241,19 @@
     "defaultLineName": "Linea",
     "rotate": "Ruota",
     "lineStart": "Sposta l’inizio della linea",
-    "lineEnd": "Sposta la fine della linea"
+    "lineEnd": "Sposta la fine della linea",
+    "crop": {
+      "nw": "Ritaglia in alto a sinistra",
+      "n": "Ritaglia in alto",
+      "ne": "Ritaglia in alto a destra",
+      "e": "Ritaglia a destra",
+      "se": "Ritaglia in basso a destra",
+      "s": "Ritaglia in basso",
+      "sw": "Ritaglia in basso a sinistra",
+      "w": "Ritaglia a sinistra",
+      "area": "Area di ritaglio. Invio applica il ritaglio, Esc lo annulla."
+    },
+    "selectedCells": "Celle selezionate"
   },
   "presentation": {
     "label": "Presentazione con diapositive",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "Impossibile spostare ulteriormente i paragrafi in questa direzione.",
       "rangeRequired": "Seleziona del testo oppure posiziona il cursore in un collegamento.",
       "moreShapesRequired": "Seleziona prima altre forme.",
-      "groupRequired": "Seleziona prima un gruppo."
+      "groupRequired": "Seleziona prima un gruppo.",
+      "cellRangeRequired": "Seleziona prima più celle.",
+      "mergedCellRequired": "Posiziona prima il cursore in una cella unita.",
+      "pictureRequired": "Seleziona prima un'immagine."
     },
     "cut": "Taglia",
     "copy": "Copia",

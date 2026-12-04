@@ -1,5 +1,8 @@
 import type { HyperlinkTarget, LineDash, LineEndType, ParagraphAlignment } from '@betteroffice/pptx';
-import type { PresentationCommandArrangementState } from '@betteroffice/pptx/worker';
+import type {
+  PresentationCommandAltTextState, PresentationCommandArrangementState, PresentationCommandPictureState,
+  PresentationCommandTableState,
+} from '@betteroffice/pptx/worker';
 import type { TFunction, TranslationKey } from '@betteroffice/pptx-i18n';
 import {
   adjustmentLimit,
@@ -77,6 +80,10 @@ export interface PptxShapeEnvironment {
   order: { index: number; count: number } | null;
   /** Every selected shape's geometry and structure. */
   arrangement?: PresentationCommandArrangementState;
+  /** One selected picture's crop. */
+  picture?: PresentationCommandPictureState | null;
+  /** One selected shape's alternative text. */
+  altText?: PresentationCommandAltTextState | null;
 }
 
 export interface PptxProposalEnvironment {
@@ -106,7 +113,7 @@ export interface PptxCommandEnvironment {
   /** The current slide, or `null` in a deck without slides. */
   slide: { id: string; layoutPartPath: string | null } | null;
   slideCount?: number;
-  table?: { shapeId: string; row: number; column: number } | null;
+  table?: PresentationCommandTableState | null;
   clipboardRead?: boolean;
   clipboardWrite?: boolean;
   layouts: readonly PptxCommandChoice<'insertSlide'>[];
@@ -151,6 +158,9 @@ const REASON_KEYS: Record<PptxCommandFailureCode, TranslationKey> = {
   'range-required': 'commands.reasons.rangeRequired',
   'more-shapes-required': 'commands.reasons.moreShapesRequired',
   'group-required': 'commands.reasons.groupRequired',
+  'cell-range-required': 'commands.reasons.cellRangeRequired',
+  'merged-cell-required': 'commands.reasons.mergedCellRequired',
+  'picture-required': 'commands.reasons.pictureRequired',
   'review-active': 'commands.reasons.reviewActive',
   'preview-pending': 'commands.reasons.previewPending',
   'preview-failed': 'commands.reasons.previewFailed',

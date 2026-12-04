@@ -153,7 +153,42 @@
       "open": "Open arrow at end",
       "ovalStart": "Oval start, arrow end",
       "diamonds": "Diamonds at both ends"
-    }
+    },
+    "insertTable": "Insert table",
+    "tableSize": "{rows} × {columns} table",
+    "cellFill": "Cell fill",
+    "cellBorders": "Cell borders",
+    "borderEdges": {
+      "all": "All borders",
+      "outside": "Outside borders",
+      "inside": "Inside borders",
+      "none": "No borders",
+      "top": "Top border",
+      "bottom": "Bottom border",
+      "left": "Left border",
+      "right": "Right border",
+      "insideHorizontal": "Inside horizontal border",
+      "insideVertical": "Inside vertical border"
+    },
+    "mergeCells": "Merge cells",
+    "splitCell": "Split cell",
+    "distributeTable": "Distribute",
+    "distributeRows": "Distribute rows",
+    "distributeColumns": "Distribute columns",
+    "tableStyleOptions": "Table style options",
+    "tableStyle": {
+      "firstRow": "Header row",
+      "lastRow": "Total row",
+      "firstCol": "First column",
+      "lastCol": "Last column",
+      "bandRow": "Banded rows",
+      "bandCol": "Banded columns"
+    },
+    "cropPicture": "Crop",
+    "replaceImage": "Change picture",
+    "resetPicture": "Reset picture",
+    "resetPictureAndSize": "Reset picture and size",
+    "altText": "Alt text"
   },
   "slides": {
     "panelLabel": "Slides",
@@ -206,7 +241,19 @@
     "defaultLineName": "Line",
     "rotate": "Rotate",
     "lineStart": "Move line start",
-    "lineEnd": "Move line end"
+    "lineEnd": "Move line end",
+    "crop": {
+      "nw": "Crop top left",
+      "n": "Crop top",
+      "ne": "Crop top right",
+      "e": "Crop right",
+      "se": "Crop bottom right",
+      "s": "Crop bottom",
+      "sw": "Crop bottom left",
+      "w": "Crop left",
+      "area": "Crop area. Enter applies the crop, Escape cancels."
+    },
+    "selectedCells": "Selected cells"
   },
   "presentation": {
     "label": "Slide presentation",
@@ -278,7 +325,10 @@
       "listLevelBoundary": "The paragraphs cannot move further in that direction.",
       "rangeRequired": "Select text, or place the cursor in a link.",
       "moreShapesRequired": "Select more shapes first.",
-      "groupRequired": "Select a group first."
+      "groupRequired": "Select a group first.",
+      "cellRangeRequired": "Select several cells first.",
+      "mergedCellRequired": "Place the cursor in a merged cell first.",
+      "pictureRequired": "Select a picture first."
     },
     "cut": "Cut",
     "copy": "Copy",

@@ -153,7 +153,42 @@
       "open": "Flèche ouverte à la fin",
       "ovalStart": "Ovale au début, flèche à la fin",
       "diamonds": "Losanges aux deux extrémités"
-    }
+    },
+    "insertTable": "Insérer un tableau",
+    "tableSize": "Tableau de {rows} × {columns}",
+    "cellFill": "Remplissage de cellule",
+    "cellBorders": "Bordures de cellule",
+    "borderEdges": {
+      "all": "Toutes les bordures",
+      "outside": "Bordures extérieures",
+      "inside": "Bordures intérieures",
+      "none": "Aucune bordure",
+      "top": "Bordure supérieure",
+      "bottom": "Bordure inférieure",
+      "left": "Bordure gauche",
+      "right": "Bordure droite",
+      "insideHorizontal": "Bordure horizontale intérieure",
+      "insideVertical": "Bordure verticale intérieure"
+    },
+    "mergeCells": "Fusionner les cellules",
+    "splitCell": "Fractionner la cellule",
+    "distributeTable": "Répartir",
+    "distributeRows": "Répartir les lignes",
+    "distributeColumns": "Répartir les colonnes",
+    "tableStyleOptions": "Options de style de tableau",
+    "tableStyle": {
+      "firstRow": "Ligne d’en-tête",
+      "lastRow": "Ligne des totaux",
+      "firstCol": "Première colonne",
+      "lastCol": "Dernière colonne",
+      "bandRow": "Lignes à bandes",
+      "bandCol": "Colonnes à bandes"
+    },
+    "cropPicture": "Rogner",
+    "replaceImage": "Changer l’image",
+    "resetPicture": "Réinitialiser l’image",
+    "resetPictureAndSize": "Réinitialiser l’image et la taille",
+    "altText": "Texte de remplacement"
   },
   "slides": {
     "panelLabel": "Diapositives",
@@ -206,7 +241,19 @@
     "defaultLineName": "Ligne",
     "rotate": "Faire pivoter",
     "lineStart": "Déplacer le début de la ligne",
-    "lineEnd": "Déplacer la fin de la ligne"
+    "lineEnd": "Déplacer la fin de la ligne",
+    "crop": {
+      "nw": "Rogner en haut à gauche",
+      "n": "Rogner en haut",
+      "ne": "Rogner en haut à droite",
+      "e": "Rogner à droite",
+      "se": "Rogner en bas à droite",
+      "s": "Rogner en bas",
+      "sw": "Rogner en bas à gauche",
+      "w": "Rogner à gauche",
+      "area": "Zone de rognage. Entrée applique le rognage, Échap l’annule."
+    },
+    "selectedCells": "Cellules sélectionnées"
   },
   "presentation": {
     "label": "Présentation",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "Les paragraphes ne peuvent pas aller plus loin dans cette direction.",
       "rangeRequired": "Sélectionnez du texte ou placez le curseur dans un lien.",
       "moreShapesRequired": "Sélectionnez d’abord davantage de formes.",
-      "groupRequired": "Sélectionnez d’abord un groupe."
+      "groupRequired": "Sélectionnez d’abord un groupe.",
+      "cellRangeRequired": "Sélectionnez d’abord plusieurs cellules.",
+      "mergedCellRequired": "Placez d’abord le curseur dans une cellule fusionnée.",
+      "pictureRequired": "Sélectionnez d’abord une image."
     },
     "cut": "Couper",
     "copy": "Copier",

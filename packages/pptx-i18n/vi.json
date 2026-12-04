@@ -153,7 +153,42 @@
       "open": "Mũi tên mở ở cuối",
       "ovalStart": "Hình bầu dục ở đầu, mũi tên ở cuối",
       "diamonds": "Hình thoi ở cả hai đầu"
-    }
+    },
+    "insertTable": "Chèn bảng",
+    "tableSize": "Bảng {rows} × {columns}",
+    "cellFill": "Màu nền ô",
+    "cellBorders": "Viền ô",
+    "borderEdges": {
+      "all": "Tất cả đường viền",
+      "outside": "Viền ngoài",
+      "inside": "Viền trong",
+      "none": "Không viền",
+      "top": "Viền trên",
+      "bottom": "Viền dưới",
+      "left": "Viền trái",
+      "right": "Viền phải",
+      "insideHorizontal": "Viền ngang bên trong",
+      "insideVertical": "Viền dọc bên trong"
+    },
+    "mergeCells": "Gộp ô",
+    "splitCell": "Tách ô",
+    "distributeTable": "Phân bố đều",
+    "distributeRows": "Phân bố đều các hàng",
+    "distributeColumns": "Phân bố đều các cột",
+    "tableStyleOptions": "Tùy chọn kiểu bảng",
+    "tableStyle": {
+      "firstRow": "Hàng tiêu đề",
+      "lastRow": "Hàng tổng",
+      "firstCol": "Cột đầu tiên",
+      "lastCol": "Cột cuối cùng",
+      "bandRow": "Hàng xen kẽ",
+      "bandCol": "Cột xen kẽ"
+    },
+    "cropPicture": "Cắt",
+    "replaceImage": "Đổi hình ảnh",
+    "resetPicture": "Đặt lại hình ảnh",
+    "resetPictureAndSize": "Đặt lại hình ảnh và kích cỡ",
+    "altText": "Văn bản thay thế"
   },
   "slides": {
     "panelLabel": "Trang chiếu",
@@ -206,7 +241,19 @@
     "defaultLineName": "Đường thẳng",
     "rotate": "Xoay",
     "lineStart": "Di chuyển điểm đầu đường",
-    "lineEnd": "Di chuyển điểm cuối đường"
+    "lineEnd": "Di chuyển điểm cuối đường",
+    "crop": {
+      "nw": "Cắt góc trên trái",
+      "n": "Cắt cạnh trên",
+      "ne": "Cắt góc trên phải",
+      "e": "Cắt cạnh phải",
+      "se": "Cắt góc dưới phải",
+      "s": "Cắt cạnh dưới",
+      "sw": "Cắt góc dưới trái",
+      "w": "Cắt cạnh trái",
+      "area": "Vùng cắt. Enter áp dụng việc cắt, Escape hủy bỏ."
+    },
+    "selectedCells": "Các ô đã chọn"
   },
   "presentation": {
     "label": "Trình chiếu trang chiếu",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "Các đoạn không thể di chuyển thêm theo hướng đó.",
       "rangeRequired": "Chọn văn bản hoặc đặt con trỏ vào một liên kết.",
       "moreShapesRequired": "Hãy chọn thêm hình trước.",
-      "groupRequired": "Hãy chọn một nhóm trước."
+      "groupRequired": "Hãy chọn một nhóm trước.",
+      "cellRangeRequired": "Hãy chọn nhiều ô trước.",
+      "mergedCellRequired": "Hãy đặt con trỏ vào một ô đã gộp trước.",
+      "pictureRequired": "Hãy chọn một hình ảnh trước."
     },
     "cut": "Cắt",
     "copy": "Sao chép",

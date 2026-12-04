@@ -1,5 +1,5 @@
 import { useRef, type RefObject } from 'react';
-import { insertPeerlessPicture, type PeerlessInsertionOrigin } from './usePeerlessInsertion';
+import { insertPeerlessPicture, replacePeerlessPicture, type PeerlessInsertionOrigin } from './usePeerlessInsertion';
 import { useTranslation } from '../i18n';
 
 export function PeerlessImagePicker({ input, origin, onError }: {
@@ -15,7 +15,7 @@ export function PeerlessImagePicker({ input, origin, onError }: {
       event.currentTarget.value = '';
       if (!file || !target || preparing.current) return;
       preparing.current = true;
-      void insertPeerlessPicture(target, file).catch((error: unknown) => {
+      void (target.replace ? replacePeerlessPicture(target, target.replace, file) : insertPeerlessPicture(target, file)).catch((error: unknown) => {
         if (target.run.current) onError(error instanceof Error ? error : new Error(String(error)));
       }).finally(() => { preparing.current = false; });
     }} />;

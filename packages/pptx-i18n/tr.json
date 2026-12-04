@@ -153,7 +153,42 @@
       "open": "Sonda açık ok",
       "ovalStart": "Başta oval, sonda ok",
       "diamonds": "İki uçta eşkenar dörtgen"
-    }
+    },
+    "insertTable": "Tablo ekle",
+    "tableSize": "{rows} × {columns} tablo",
+    "cellFill": "Hücre dolgusu",
+    "cellBorders": "Hücre kenarlıkları",
+    "borderEdges": {
+      "all": "Tüm kenarlıklar",
+      "outside": "Dış kenarlıklar",
+      "inside": "İç kenarlıklar",
+      "none": "Kenarlık yok",
+      "top": "Üst kenarlık",
+      "bottom": "Alt kenarlık",
+      "left": "Sol kenarlık",
+      "right": "Sağ kenarlık",
+      "insideHorizontal": "İç yatay kenarlık",
+      "insideVertical": "İç dikey kenarlık"
+    },
+    "mergeCells": "Hücreleri birleştir",
+    "splitCell": "Hücreyi böl",
+    "distributeTable": "Eşit dağıt",
+    "distributeRows": "Satırları eşit dağıt",
+    "distributeColumns": "Sütunları eşit dağıt",
+    "tableStyleOptions": "Tablo stili seçenekleri",
+    "tableStyle": {
+      "firstRow": "Üst bilgi satırı",
+      "lastRow": "Toplam satırı",
+      "firstCol": "İlk sütun",
+      "lastCol": "Son sütun",
+      "bandRow": "Bantlı satırlar",
+      "bandCol": "Bantlı sütunlar"
+    },
+    "cropPicture": "Kırp",
+    "replaceImage": "Resmi değiştir",
+    "resetPicture": "Resmi sıfırla",
+    "resetPictureAndSize": "Resmi ve boyutu sıfırla",
+    "altText": "Alternatif metin"
   },
   "slides": {
     "panelLabel": "Slaytlar",
@@ -206,7 +241,19 @@
     "defaultLineName": "Çizgi",
     "rotate": "Döndür",
     "lineStart": "Çizginin başını taşı",
-    "lineEnd": "Çizginin sonunu taşı"
+    "lineEnd": "Çizginin sonunu taşı",
+    "crop": {
+      "nw": "Sol üstten kırp",
+      "n": "Üstten kırp",
+      "ne": "Sağ üstten kırp",
+      "e": "Sağdan kırp",
+      "se": "Sağ alttan kırp",
+      "s": "Alttan kırp",
+      "sw": "Sol alttan kırp",
+      "w": "Soldan kırp",
+      "area": "Kırpma alanı. Enter kırpmayı uygular, Escape iptal eder."
+    },
+    "selectedCells": "Seçili hücreler"
   },
   "presentation": {
     "label": "Slayt gösterisi",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "Paragraflar bu yönde daha fazla hareket edemez.",
       "rangeRequired": "Metin seçin veya imleci bir bağlantının içine yerleştirin.",
       "moreShapesRequired": "Önce daha fazla şekil seçin.",
-      "groupRequired": "Önce bir grup seçin."
+      "groupRequired": "Önce bir grup seçin.",
+      "cellRangeRequired": "Önce birkaç hücre seçin.",
+      "mergedCellRequired": "Önce imleci birleştirilmiş bir hücreye yerleştirin.",
+      "pictureRequired": "Önce bir resim seçin."
     },
     "cut": "Kes",
     "copy": "Kopyala",

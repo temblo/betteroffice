@@ -153,7 +153,42 @@
       "open": "سهم مفتوح في النهاية",
       "ovalStart": "شكل بيضاوي في البداية وسهم في النهاية",
       "diamonds": "معينات في الطرفين"
-    }
+    },
+    "insertTable": "إدراج جدول",
+    "tableSize": "جدول {rows} × {columns}",
+    "cellFill": "تعبئة الخلية",
+    "cellBorders": "حدود الخلية",
+    "borderEdges": {
+      "all": "كل الحدود",
+      "outside": "الحدود الخارجية",
+      "inside": "الحدود الداخلية",
+      "none": "بلا حدود",
+      "top": "الحد العلوي",
+      "bottom": "الحد السفلي",
+      "left": "الحد الأيسر",
+      "right": "الحد الأيمن",
+      "insideHorizontal": "الحد الأفقي الداخلي",
+      "insideVertical": "الحد الرأسي الداخلي"
+    },
+    "mergeCells": "دمج الخلايا",
+    "splitCell": "تقسيم الخلية",
+    "distributeTable": "توزيع",
+    "distributeRows": "توزيع الصفوف",
+    "distributeColumns": "توزيع الأعمدة",
+    "tableStyleOptions": "خيارات نمط الجدول",
+    "tableStyle": {
+      "firstRow": "صف الرأس",
+      "lastRow": "صف الإجمالي",
+      "firstCol": "العمود الأول",
+      "lastCol": "العمود الأخير",
+      "bandRow": "صفوف مخططة",
+      "bandCol": "أعمدة مخططة"
+    },
+    "cropPicture": "اقتصاص",
+    "replaceImage": "تغيير الصورة",
+    "resetPicture": "إعادة تعيين الصورة",
+    "resetPictureAndSize": "إعادة تعيين الصورة والحجم",
+    "altText": "النص البديل"
   },
   "slides": {
     "panelLabel": "الشرائح",
@@ -206,7 +241,19 @@
     "defaultLineName": "خط",
     "rotate": "تدوير",
     "lineStart": "نقل بداية الخط",
-    "lineEnd": "نقل نهاية الخط"
+    "lineEnd": "نقل نهاية الخط",
+    "crop": {
+      "nw": "اقتصاص أعلى اليسار",
+      "n": "اقتصاص من الأعلى",
+      "ne": "اقتصاص أعلى اليمين",
+      "e": "اقتصاص من اليمين",
+      "se": "اقتصاص أسفل اليمين",
+      "s": "اقتصاص من الأسفل",
+      "sw": "اقتصاص أسفل اليسار",
+      "w": "اقتصاص من اليسار",
+      "area": "منطقة الاقتصاص. Enter يطبق الاقتصاص وEscape يلغيه."
+    },
+    "selectedCells": "الخلايا المحددة"
   },
   "presentation": {
     "label": "عرض الشرائح",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "لا يمكن نقل الفقرات أكثر في هذا الاتجاه.",
       "rangeRequired": "حدد نصًا، أو ضع المؤشر داخل رابط.",
       "moreShapesRequired": "حدد مزيدًا من الأشكال أولًا.",
-      "groupRequired": "حدد مجموعة أولًا."
+      "groupRequired": "حدد مجموعة أولًا.",
+      "cellRangeRequired": "حدد عدة خلايا أولًا.",
+      "mergedCellRequired": "ضع المؤشر داخل خلية مدمجة أولًا.",
+      "pictureRequired": "حدد صورة أولًا."
     },
     "cut": "قص",
     "copy": "نسخ",

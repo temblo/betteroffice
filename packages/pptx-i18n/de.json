@@ -153,7 +153,42 @@
       "open": "Offener Pfeil am Ende",
       "ovalStart": "Oval am Anfang, Pfeil am Ende",
       "diamonds": "Rauten an beiden Enden"
-    }
+    },
+    "insertTable": "Tabelle einfügen",
+    "tableSize": "Tabelle mit {rows} × {columns}",
+    "cellFill": "Zellenfüllung",
+    "cellBorders": "Zellenrahmen",
+    "borderEdges": {
+      "all": "Alle Rahmenlinien",
+      "outside": "Außenrahmen",
+      "inside": "Innenrahmen",
+      "none": "Kein Rahmen",
+      "top": "Rahmen oben",
+      "bottom": "Rahmen unten",
+      "left": "Rahmen links",
+      "right": "Rahmen rechts",
+      "insideHorizontal": "Innere horizontale Rahmenlinie",
+      "insideVertical": "Innere vertikale Rahmenlinie"
+    },
+    "mergeCells": "Zellen verbinden",
+    "splitCell": "Zelle teilen",
+    "distributeTable": "Verteilen",
+    "distributeRows": "Zeilen gleichmäßig verteilen",
+    "distributeColumns": "Spalten gleichmäßig verteilen",
+    "tableStyleOptions": "Tabellenformatoptionen",
+    "tableStyle": {
+      "firstRow": "Kopfzeile",
+      "lastRow": "Ergebniszeile",
+      "firstCol": "Erste Spalte",
+      "lastCol": "Letzte Spalte",
+      "bandRow": "Gebänderte Zeilen",
+      "bandCol": "Gebänderte Spalten"
+    },
+    "cropPicture": "Zuschneiden",
+    "replaceImage": "Grafik ändern",
+    "resetPicture": "Grafik zurücksetzen",
+    "resetPictureAndSize": "Grafik und Größe zurücksetzen",
+    "altText": "Alternativtext"
   },
   "slides": {
     "panelLabel": "Folien",
@@ -206,7 +241,19 @@
     "defaultLineName": "Linie",
     "rotate": "Drehen",
     "lineStart": "Linienanfang verschieben",
-    "lineEnd": "Linienende verschieben"
+    "lineEnd": "Linienende verschieben",
+    "crop": {
+      "nw": "Oben links zuschneiden",
+      "n": "Oben zuschneiden",
+      "ne": "Oben rechts zuschneiden",
+      "e": "Rechts zuschneiden",
+      "se": "Unten rechts zuschneiden",
+      "s": "Unten zuschneiden",
+      "sw": "Unten links zuschneiden",
+      "w": "Links zuschneiden",
+      "area": "Zuschneidebereich. Die Eingabetaste wendet den Zuschnitt an, Escape bricht ab."
+    },
+    "selectedCells": "Ausgewählte Zellen"
   },
   "presentation": {
     "label": "Präsentation",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "Die Absätze können nicht weiter in diese Richtung verschoben werden.",
       "rangeRequired": "Markieren Sie Text, oder setzen Sie den Cursor in einen Link.",
       "moreShapesRequired": "Wählen Sie zuerst weitere Formen aus.",
-      "groupRequired": "Wählen Sie zuerst eine Gruppe aus."
+      "groupRequired": "Wählen Sie zuerst eine Gruppe aus.",
+      "cellRangeRequired": "Markieren Sie zuerst mehrere Zellen.",
+      "mergedCellRequired": "Setzen Sie den Cursor zuerst in eine verbundene Zelle.",
+      "pictureRequired": "Wählen Sie zuerst ein Bild aus."
     },
     "cut": "Ausschneiden",
     "copy": "Kopieren",

@@ -7,9 +7,15 @@ import { useTranslation } from '../i18n';
 import { slidePoint, type SlidePoint } from '../interactions';
 import { setPeerlessGestureActive } from './peerlessViewStore';
 import { invokePeerless } from './peerlessObjectCommands';
+import { bytesToBase64 } from './peerlessCellCommands';
 import type { PeerlessPresentation } from './usePeerlessPresentation';
 
-export interface PeerlessInsertionOrigin { run: PeerlessPresentation; slideId: string }
+export interface PeerlessInsertionOrigin {
+  run: PeerlessPresentation;
+  slideId: string;
+  /** The picture whose image the chosen file replaces, instead of adding a picture. */
+  replace?: string;
+}
 
 interface TextBoxEcho { origin: PeerlessInsertionOrigin; rect: ShapeRect; seq?: number }
 
@@ -83,6 +89,16 @@ export async function insertPeerlessPicture(origin: PeerlessInsertionOrigin, fil
   const ack = await run.store.dispatch({ kind: 'insertPicture', payload: { ...prepared,
     slideId: origin.slideId, name: file.name || 'Picture', rect, inputTime: performance.now(), undoGroup: 'picture' } });
   run.require();
+  return ack;
+}
+
+export async function replacePeerlessPicture(origin: PeerlessInsertionOrigin, shapeId: string, file: File): Promise<PresentationCommandAck> {
+  requireOrigin(origin);
+  const prepared = await peerlessImagePreparation.prepare(file, origin.run);
+  requireOrigin(origin);
+  const ack = await invokePeerless(origin.run, { method: 'replacePicture', args: [origin.slideId, shapeId,
+    { contentType: prepared.contentType, mediaBase64: bytesToBase64(prepared.bytes) }] });
+  origin.run.require();
   return ack;
 }
 

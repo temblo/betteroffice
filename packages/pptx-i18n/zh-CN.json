@@ -153,7 +153,42 @@
       "open": "末端开放箭头",
       "ovalStart": "起点圆形，末端箭头",
       "diamonds": "两端菱形"
-    }
+    },
+    "insertTable": "插入表格",
+    "tableSize": "{rows} × {columns} 表格",
+    "cellFill": "单元格填充",
+    "cellBorders": "单元格边框",
+    "borderEdges": {
+      "all": "所有框线",
+      "outside": "外侧框线",
+      "inside": "内部框线",
+      "none": "无框线",
+      "top": "上框线",
+      "bottom": "下框线",
+      "left": "左框线",
+      "right": "右框线",
+      "insideHorizontal": "内部横框线",
+      "insideVertical": "内部竖框线"
+    },
+    "mergeCells": "合并单元格",
+    "splitCell": "拆分单元格",
+    "distributeTable": "分布",
+    "distributeRows": "平均分布行",
+    "distributeColumns": "平均分布列",
+    "tableStyleOptions": "表格样式选项",
+    "tableStyle": {
+      "firstRow": "标题行",
+      "lastRow": "汇总行",
+      "firstCol": "第一列",
+      "lastCol": "最后一列",
+      "bandRow": "镶边行",
+      "bandCol": "镶边列"
+    },
+    "cropPicture": "裁剪",
+    "replaceImage": "更改图片",
+    "resetPicture": "重置图片",
+    "resetPictureAndSize": "重置图片和大小",
+    "altText": "替换文字"
   },
   "slides": {
     "panelLabel": "幻灯片",
@@ -206,7 +241,19 @@
     "defaultLineName": "直线",
     "rotate": "旋转",
     "lineStart": "移动直线起点",
-    "lineEnd": "移动直线终点"
+    "lineEnd": "移动直线终点",
+    "crop": {
+      "nw": "裁剪左上",
+      "n": "裁剪上侧",
+      "ne": "裁剪右上",
+      "e": "裁剪右侧",
+      "se": "裁剪右下",
+      "s": "裁剪下侧",
+      "sw": "裁剪左下",
+      "w": "裁剪左侧",
+      "area": "裁剪区域。按 Enter 应用裁剪，按 Escape 取消。"
+    },
+    "selectedCells": "选中的单元格"
   },
   "presentation": {
     "label": "幻灯片放映",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "段落无法再向该方向移动。",
       "rangeRequired": "请选择文本，或将光标置于链接中。",
       "moreShapesRequired": "请先选择更多形状。",
-      "groupRequired": "请先选择一个组合。"
+      "groupRequired": "请先选择一个组合。",
+      "cellRangeRequired": "请先选择多个单元格。",
+      "mergedCellRequired": "请先将光标置于合并的单元格中。",
+      "pictureRequired": "请先选择一张图片。"
     },
     "cut": "剪切",
     "copy": "复制",

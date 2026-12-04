@@ -153,7 +153,42 @@
       "open": "Open pijl aan het einde",
       "ovalStart": "Ovaal aan het begin, pijl aan het einde",
       "diamonds": "Ruiten aan beide uiteinden"
-    }
+    },
+    "insertTable": "Tabel invoegen",
+    "tableSize": "Tabel van {rows} × {columns}",
+    "cellFill": "Celvulling",
+    "cellBorders": "Celranden",
+    "borderEdges": {
+      "all": "Alle randen",
+      "outside": "Buitenranden",
+      "inside": "Binnenranden",
+      "none": "Geen randen",
+      "top": "Bovenrand",
+      "bottom": "Onderrand",
+      "left": "Linkerrand",
+      "right": "Rechterrand",
+      "insideHorizontal": "Horizontale binnenrand",
+      "insideVertical": "Verticale binnenrand"
+    },
+    "mergeCells": "Cellen samenvoegen",
+    "splitCell": "Cel splitsen",
+    "distributeTable": "Verdelen",
+    "distributeRows": "Rijen verdelen",
+    "distributeColumns": "Kolommen verdelen",
+    "tableStyleOptions": "Opties voor tabelstijl",
+    "tableStyle": {
+      "firstRow": "Koprij",
+      "lastRow": "Totaalrij",
+      "firstCol": "Eerste kolom",
+      "lastCol": "Laatste kolom",
+      "bandRow": "Gestreepte rijen",
+      "bandCol": "Gestreepte kolommen"
+    },
+    "cropPicture": "Bijsnijden",
+    "replaceImage": "Afbeelding wijzigen",
+    "resetPicture": "Afbeelding opnieuw instellen",
+    "resetPictureAndSize": "Afbeelding en grootte opnieuw instellen",
+    "altText": "Alternatieve tekst"
   },
   "slides": {
     "panelLabel": "Dia's",
@@ -206,7 +241,19 @@
     "defaultLineName": "Lijn",
     "rotate": "Draaien",
     "lineStart": "Begin van de lijn verplaatsen",
-    "lineEnd": "Einde van de lijn verplaatsen"
+    "lineEnd": "Einde van de lijn verplaatsen",
+    "crop": {
+      "nw": "Linksboven bijsnijden",
+      "n": "Boven bijsnijden",
+      "ne": "Rechtsboven bijsnijden",
+      "e": "Rechts bijsnijden",
+      "se": "Rechtsonder bijsnijden",
+      "s": "Onder bijsnijden",
+      "sw": "Linksonder bijsnijden",
+      "w": "Links bijsnijden",
+      "area": "Bijsnijdgebied. Met Enter pas je het bijsnijden toe, met Escape annuleer je."
+    },
+    "selectedCells": "Geselecteerde cellen"
   },
   "presentation": {
     "label": "Diavoorstelling",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "De alinea's kunnen niet verder in die richting worden verplaatst.",
       "rangeRequired": "Selecteer tekst of plaats de cursor in een link.",
       "moreShapesRequired": "Selecteer eerst meer vormen.",
-      "groupRequired": "Selecteer eerst een groep."
+      "groupRequired": "Selecteer eerst een groep.",
+      "cellRangeRequired": "Selecteer eerst meerdere cellen.",
+      "mergedCellRequired": "Plaats de cursor eerst in een samengevoegde cel.",
+      "pictureRequired": "Selecteer eerst een afbeelding."
     },
     "cut": "Knippen",
     "copy": "Kopiëren",

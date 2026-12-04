@@ -1,4 +1,6 @@
-import type { ArrangeMode, HyperlinkTarget, LineDash, LineEndType, ParagraphAlignment, PptxEditRefusal } from '@betteroffice/pptx';
+import type {
+  ArrangeMode, HyperlinkTarget, LineDash, LineEndType, ParagraphAlignment, PptxEditRefusal, TableAxis, TableBorderEdges,
+} from '@betteroffice/pptx';
 import type { TranslationKey } from '@betteroffice/pptx-i18n';
 import type { CommandReason, CommandState } from '../../../../shared/host-contracts/commands';
 import type { PluginCommandResult } from '../../../../shared/host-contracts/plugins';
@@ -72,6 +74,40 @@ export type PptxLineEnds = {
 };
 
 /**
+ * A table's style flags: header and total rows, first and last columns, banded rows and columns.
+ * @experimental
+ */
+export type PptxTableStyleFlags = {
+  firstRow: boolean;
+  lastRow: boolean;
+  firstCol: boolean;
+  lastCol: boolean;
+  bandRow: boolean;
+  bandCol: boolean;
+};
+
+/**
+ * The fractions of a picture's image a crop cuts away at each edge, each from 0, leaving at least 1%.
+ * @experimental
+ */
+export type PptxPictureCrop = {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+};
+
+/**
+ * A shape's alternative text.
+ * @experimental
+ */
+export type PptxAltText = {
+  title: string;
+  description: string;
+  decorative: boolean;
+};
+
+/**
  * Arguments of every PPTX editor command, keyed by command id.
  * @experimental
  */
@@ -86,6 +122,28 @@ export interface PptxCommandArgs {
   duplicateSlide: null;
   tableInsert: { kind: 'row' | 'column'; position: 'before' | 'after' };
   tableDelete: { kind: 'row' | 'column' | 'table' };
+  /** Adds a table of `rows` by `columns` cells, 1 to 75 each, centered on the slide, and selects it. */
+  insertTable: { rows: number; columns: number };
+  /** `#rrggbb` on the selected cells; `null` gives them no fill. */
+  tableCellFill: { color: string | null };
+  /** Draws `edges` of the selected cells in `color`, black by default, `widthPt` wide, 1 by default; `none` clears them. */
+  tableBorders: { edges: TableBorderEdges; color?: string; widthPt?: number };
+  /** Merges the selected cells into their first one, moving their text there. */
+  mergeCells: null;
+  /** Splits the merged cell holding the caret back into its cells. */
+  splitCell: null;
+  /** Gives the selected cells' rows or columns, or the whole table's without a cell selection, the same size. */
+  tableDistribute: { axis: TableAxis };
+  /** Turns the named table style options on or off. */
+  tableStyleOptions: Partial<PptxTableStyleFlags>;
+  /** `null` crops on the canvas with handles at the picture's edges; fractions of the image to cut away crop at once. */
+  cropPicture: { crop: PptxPictureCrop } | null;
+  /** `null` picks an image file; an image's bytes replace the selected picture's image at once, in its frame. */
+  replaceImage: { contentType: string; bytes: ArrayBuffer } | null;
+  /** Shows the whole image again; `size` also gives the picture its own size. */
+  resetPicture: { size: boolean };
+  /** Sets the selected shape's alternative text; absent fields stay and an empty string clears one. */
+  altText: Partial<PptxAltText>;
   bold: null;
   italic: null;
   underline: null;
@@ -171,6 +229,11 @@ export type PptxSelectCommandId =
   | 'fontFamily'
   | 'fontSize'
   | 'alignment'
+  | 'insertTable'
+  | 'tableBorders'
+  | 'tableDistribute'
+  | 'tableStyleOptions'
+  | 'resetPicture'
   | 'bulletList'
   | 'numberedList'
   | 'lineSpacing'
@@ -203,6 +266,21 @@ export interface PptxCommandValues {
   duplicateSlide: null;
   tableInsert: null;
   tableDelete: null;
+  insertTable: null;
+  /** `#rrggbb` when the selected cells share a solid fill; `null` without one, and `active` is `mixed` when they differ. */
+  tableCellFill: string | null;
+  tableBorders: null;
+  mergeCells: null;
+  splitCell: null;
+  tableDistribute: null;
+  /** The table's style flags. */
+  tableStyleOptions: PptxTableStyleFlags | null;
+  /** The fractions of the selected picture's image its crop cuts away. */
+  cropPicture: PptxPictureCrop | null;
+  replaceImage: null;
+  resetPicture: null;
+  /** The selected shape's alternative text. */
+  altText: PptxAltText | null;
   bold: null;
   italic: null;
   underline: null;
@@ -303,6 +381,12 @@ export type PptxCommandDisabledCode =
   | 'more-shapes-required'
   /** Ungrouping needs a selected group. */
   | 'group-required'
+  /** Merging needs several selected cells, and distributing two rows or columns. */
+  | 'cell-range-required'
+  /** Splitting needs a merged cell. */
+  | 'merged-cell-required'
+  /** Cropping, replacing and resetting need one selected picture. */
+  | 'picture-required'
   | 'review-active'
   /** The canvas diff of a proposal has not painted yet; reported by the canvas review control. */
   | 'preview-pending'

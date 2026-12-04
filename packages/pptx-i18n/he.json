@@ -153,7 +153,42 @@
       "open": "חץ פתוח בסוף",
       "ovalStart": "אליפסה בהתחלה, חץ בסוף",
       "diamonds": "מעוינים בשני הקצוות"
-    }
+    },
+    "insertTable": "הוספת טבלה",
+    "tableSize": "טבלה של {rows} × {columns}",
+    "cellFill": "מילוי תא",
+    "cellBorders": "גבולות תא",
+    "borderEdges": {
+      "all": "כל הגבולות",
+      "outside": "גבולות חיצוניים",
+      "inside": "גבולות פנימיים",
+      "none": "ללא גבולות",
+      "top": "גבול עליון",
+      "bottom": "גבול תחתון",
+      "left": "גבול שמאלי",
+      "right": "גבול ימני",
+      "insideHorizontal": "גבול אופקי פנימי",
+      "insideVertical": "גבול אנכי פנימי"
+    },
+    "mergeCells": "מיזוג תאים",
+    "splitCell": "פיצול תא",
+    "distributeTable": "פיזור",
+    "distributeRows": "פיזור שורות",
+    "distributeColumns": "פיזור עמודות",
+    "tableStyleOptions": "אפשרויות סגנון טבלה",
+    "tableStyle": {
+      "firstRow": "שורת כותרת",
+      "lastRow": "שורת סיכום",
+      "firstCol": "עמודה ראשונה",
+      "lastCol": "עמודה אחרונה",
+      "bandRow": "שורות מפוספסות",
+      "bandCol": "עמודות מפוספסות"
+    },
+    "cropPicture": "חיתוך",
+    "replaceImage": "החלפת תמונה",
+    "resetPicture": "איפוס תמונה",
+    "resetPictureAndSize": "איפוס תמונה וגודל",
+    "altText": "טקסט חלופי"
   },
   "slides": {
     "panelLabel": "שקופיות",
@@ -206,7 +241,19 @@
     "defaultLineName": "קו",
     "rotate": "סיבוב",
     "lineStart": "הזז את תחילת הקו",
-    "lineEnd": "הזז את סוף הקו"
+    "lineEnd": "הזז את סוף הקו",
+    "crop": {
+      "nw": "חיתוך למעלה שמאלה",
+      "n": "חיתוך למעלה",
+      "ne": "חיתוך למעלה ימינה",
+      "e": "חיתוך ימינה",
+      "se": "חיתוך למטה ימינה",
+      "s": "חיתוך למטה",
+      "sw": "חיתוך למטה שמאלה",
+      "w": "חיתוך שמאלה",
+      "area": "אזור החיתוך. Enter מחיל את החיתוך, Escape מבטל."
+    },
+    "selectedCells": "תאים נבחרים"
   },
   "presentation": {
     "label": "הצגת שקופיות",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "לא ניתן להזיז את הפסקאות עוד בכיוון זה.",
       "rangeRequired": "בחרו טקסט, או מקמו את הסמן בתוך קישור.",
       "moreShapesRequired": "בחר תחילה צורות נוספות.",
-      "groupRequired": "בחר תחילה קבוצה."
+      "groupRequired": "בחר תחילה קבוצה.",
+      "cellRangeRequired": "בחרו תחילה כמה תאים.",
+      "mergedCellRequired": "מקמו תחילה את הסמן בתא ממוזג.",
+      "pictureRequired": "בחרו תחילה תמונה."
     },
     "cut": "גזור",
     "copy": "העתק",

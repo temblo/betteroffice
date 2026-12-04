@@ -48,6 +48,8 @@ import { createPeerlessEditorApi, notifyingSaveApi, type PptxAsyncEditorApi } fr
 import { createPeerlessHostView, type PeerlessHostView } from './peerlessHostView';
 import { usePeerlessTextSelection } from './usePeerlessTextSelection';
 import { PeerlessMarquee, PeerlessResizeHandles, PeerlessShapeOverlay } from './PeerlessShapeOverlay';
+import { PeerlessCropOverlay } from './PeerlessCropOverlay';
+import { PeerlessCellRange } from './PeerlessCellRange';
 import { PlaceholderGuides } from '../components/PlaceholderGuides';
 import { usePeerlessShapeGestures, type PeerlessShapePreviewStore } from './usePeerlessShapeGestures';
 import { usePeerlessContextMenu } from './usePeerlessContextMenu';
@@ -119,13 +121,17 @@ function PeerlessPlaceholderGuides({ displayList, scale, preview, selectedShapeI
     hiddenShapeId={activePreview ? selectedShapeId : null} />;
 }
 
-function Overlays({ run, commands, inputRef, canvas, preview, arrange, insertion, editor, onError }: { run: PeerlessPresentation; commands: PptxCommandStore; inputRef: RefObject<HTMLTextAreaElement | null>; canvas: RefObject<HTMLCanvasElement | null>; preview: PeerlessShapePreviewStore; arrange: PeerlessArrangePreviewStore; insertion: ShapeRect | null; editor: RefObject<HTMLDivElement | null>; onError(error: Error): void }) {
+function Overlays({ run, commands, inputRef, canvas, preview, arrange, insertion, editor, cropping, onCropEnd, onError }: { run: PeerlessPresentation; commands: PptxCommandStore; inputRef: RefObject<HTMLTextAreaElement | null>; canvas: RefObject<HTMLCanvasElement | null>; preview: PeerlessShapePreviewStore; arrange: PeerlessArrangePreviewStore; insertion: ShapeRect | null; editor: RefObject<HTMLDivElement | null>; cropping: string | null; onCropEnd(): void; onError(error: Error): void }) {
   const { t } = useTranslation();
   const snapshot = useSyncExternalStore(run.subscribeVisual, run.getVisualSnapshot, run.getVisualSnapshot);
   const isComposing = () => Boolean(run.store.getSnapshot().composition);
   const composing = useSyncExternalStore(run.store.subscribePresentation, isComposing, isComposing);
   const geometry = useMemo(() => snapshot?.view.confirmed ? indexGeometry(snapshot.view.confirmed.displayList) : null,
     [snapshot?.view.confirmed]);
+  const picked = snapshot?.view.selection;
+  const cropShown = cropping !== null && picked?.kind === 'object' && picked.shapeId === cropping &&
+    Boolean(snapshot?.view.editState.object?.picture) && !snapshot?.view.editState.readOnly;
+  useEffect(() => { if (cropping !== null && !cropShown) onCropEnd(); }, [cropping, cropShown, onCropEnd]);
   if (!snapshot?.view.confirmed) return null;
   const { view, fit } = snapshot;
   const confirmed = view.confirmed!;
@@ -172,8 +178,14 @@ function Overlays({ run, commands, inputRef, canvas, preview, arrange, insertion
       preview={preview}
       selectedShapeId={onSlide?.kind === 'object' ? onSlide.shapeId : null}
       editingShapeId={onSlide && onSlide.kind !== 'object' ? onSlide.shapeId : null} />}
-    {!insertion && view.selection?.kind === 'object' && <PeerlessShapeOverlay selection={view.selection} preview={preview}
-      arrange={arrange} scale={fit.scale} readOnly={view.editState.readOnly || composing} />}
+    {!insertion && view.selection?.kind === 'object' && (cropShown && view.editState.object?.picture
+      ? <PeerlessCropOverlay selection={view.selection} crop={view.editState.object.picture.crop}
+        primitives={confirmed.displayList.primitives} mediaBytes={(assetId) => run.store.mediaBytes(assetId)} scale={fit.scale}
+        onCommit={(crop) => { onCropEnd(); void commands.execute('cropPicture', { crop }); }} onCancel={onCropEnd} />
+      : <PeerlessShapeOverlay selection={view.selection} preview={preview}
+        arrange={arrange} scale={fit.scale} readOnly={view.editState.readOnly || composing} />)}
+    <PeerlessCellRange primitives={confirmed.displayList.primitives} table={view.editState.toolbar.table}
+      slideId={confirmed.frame.slideId} selection={selected} scale={fit.scale} label={t('objects.selectedCells')} />
     <PeerlessMarquee arrange={arrange} scale={fit.scale} />
     {!composing && !insertion && edited && selected && selected.kind !== 'object' &&
       <PeerlessResizeHandles bounds={edited} scale={fit.scale}
@@ -309,6 +321,20 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
     pictureOrigin.current = peerlessInsertionOrigin(presentation);
     if (pictureOrigin.current) picker.current?.click();
   }, [presentation]);
+  const openReplacement = useCallback(() => {
+    const selected = presentation?.store.getSnapshot().selection;
+    const origin = peerlessInsertionOrigin(presentation);
+    pictureOrigin.current = origin && selected?.kind === 'object' ? { ...origin, replace: selected.shapeId } : null;
+    if (pictureOrigin.current) picker.current?.click();
+  }, [presentation]);
+  const [cropping, setCropping] = useState<string | null>(null);
+  const endCrop = useCallback(() => setCropping(null), []);
+  const startCrop = useCallback(() => {
+    const view = presentation?.store.getSnapshot();
+    if (view?.selection?.kind !== 'object' || !view.editState.object?.picture || view.editState.readOnly) return false;
+    setCropping(view.selection.shapeId);
+    return true;
+  }, [presentation]);
   const shapes = usePeerlessShapeGestures(selectable ? presentation?.store ?? null : null, { canvas, presentation });
   const arrange = usePeerlessArrangeGestures(selectable ? presentation?.store ?? null : null, { canvas, presentation });
   const clearPressCursor = (stage: HTMLDivElement, pointerId: number) => {
@@ -359,7 +385,7 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
     }
   }, [presentation]);
   const commands = usePeerlessCommandBinding(presentation, { tool: insertion.tool, setTool: insertion.setTool,
-    openPicture, save, focus, i18n: props.i18n, zoom, setZoom, review, proposals, setReview, exportPng,
+    openPicture, openReplacement, startCrop, save, focus, i18n: props.i18n, zoom, setZoom, review, proposals, setReview, exportPng,
     fontFamilies: props.fontFamilies }, hiddenToolbarCommands);
   useLayoutEffect(() => {
     if (selectable || !presentation?.current) return;
@@ -603,7 +629,8 @@ export function PeerlessPptxSurface(props: PptxAsyncEditorInternalProps) {
         {presentation && !failure && props.collaboration?.presence && <PeerlessPresence run={presentation} presence={props.collaboration.presence}
           list={props.presenceList !== false} />}
         {presentation && !review.diff && <Overlays run={presentation} commands={commands} inputRef={inputRef} canvas={canvas} preview={shapes.preview} arrange={arrange.preview}
-          insertion={insertion.echo?.rect ?? null} editor={editor} onError={(error) => callbacks.current.onError?.(error)} />}
+          insertion={insertion.echo?.rect ?? null} editor={editor} cropping={cropping} onCropEnd={endCrop}
+          onError={(error) => callbacks.current.onError?.(error)} />}
         </div>
       </div>
       {plugins.managed && <PluginDock host={plugins.host} placement="right" activations={plugins.activations.filter((entry) => entry.plugin.panel?.placement === 'right')} available={available} />}

@@ -3,6 +3,7 @@ import type { LocaleStrings } from '@betteroffice/pptx-i18n';
 import type { PptxChromeContext, PptxCommandBinding } from './createPptxCommandStore';
 import { DEFAULT_FONT_FAMILIES, DEFAULT_FONT_SIZES, type PptxCommandEnvironment } from './evaluate';
 import { pptxMenuGates } from './menuGates';
+import { pptxCellGates } from './cellGates';
 import type { PptxCommandArgs, PptxCommandId, PptxCommandResult } from './types';
 
 /** An editing environment where every command has what it needs, for tests. */
@@ -20,7 +21,7 @@ export function testEnvironment(
     table: { shapeId: 'table', row: 1, column: 1 },
     clipboardRead: true,
     clipboardWrite: true,
-    gates: pptxMenuGates,
+    gates: (id, args, env) => pptxMenuGates(id, args, env) ?? pptxCellGates(id, args, env),
     slide: { id: 'slide:0:256', layoutPartPath: 'ppt/slideLayouts/slideLayout1.xml' },
     layouts: [
       { args: { layoutPartPath: 'ppt/slideLayouts/slideLayout1.xml' }, label: 'Layout 1' },

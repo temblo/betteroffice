@@ -153,7 +153,42 @@
       "open": "Panah terbuka di akhir",
       "ovalStart": "Oval di awal, panah di akhir",
       "diamonds": "Belah ketupat di kedua ujung"
-    }
+    },
+    "insertTable": "Sisipkan tabel",
+    "tableSize": "Tabel {rows} × {columns}",
+    "cellFill": "Isian sel",
+    "cellBorders": "Batas sel",
+    "borderEdges": {
+      "all": "Semua batas",
+      "outside": "Batas luar",
+      "inside": "Batas dalam",
+      "none": "Tanpa batas",
+      "top": "Batas atas",
+      "bottom": "Batas bawah",
+      "left": "Batas kiri",
+      "right": "Batas kanan",
+      "insideHorizontal": "Batas horizontal dalam",
+      "insideVertical": "Batas vertikal dalam"
+    },
+    "mergeCells": "Gabungkan sel",
+    "splitCell": "Pisahkan sel",
+    "distributeTable": "Distribusikan",
+    "distributeRows": "Distribusikan baris",
+    "distributeColumns": "Distribusikan kolom",
+    "tableStyleOptions": "Opsi gaya tabel",
+    "tableStyle": {
+      "firstRow": "Baris judul",
+      "lastRow": "Baris total",
+      "firstCol": "Kolom pertama",
+      "lastCol": "Kolom terakhir",
+      "bandRow": "Baris berpita",
+      "bandCol": "Kolom berpita"
+    },
+    "cropPicture": "Pangkas",
+    "replaceImage": "Ubah gambar",
+    "resetPicture": "Atur ulang gambar",
+    "resetPictureAndSize": "Atur ulang gambar dan ukuran",
+    "altText": "Teks alternatif"
   },
   "slides": {
     "panelLabel": "Slide",
@@ -206,7 +241,19 @@
     "defaultLineName": "Garis",
     "rotate": "Putar",
     "lineStart": "Pindahkan awal garis",
-    "lineEnd": "Pindahkan akhir garis"
+    "lineEnd": "Pindahkan akhir garis",
+    "crop": {
+      "nw": "Pangkas kiri atas",
+      "n": "Pangkas atas",
+      "ne": "Pangkas kanan atas",
+      "e": "Pangkas kanan",
+      "se": "Pangkas kanan bawah",
+      "s": "Pangkas bawah",
+      "sw": "Pangkas kiri bawah",
+      "w": "Pangkas kiri",
+      "area": "Area pangkas. Enter menerapkan pangkas, Escape membatalkan."
+    },
+    "selectedCells": "Sel terpilih"
   },
   "presentation": {
     "label": "Presentasi slide",
@@ -322,7 +369,10 @@
       "listLevelBoundary": "Paragraf tidak dapat bergerak lebih jauh ke arah tersebut.",
       "rangeRequired": "Pilih teks, atau tempatkan kursor di dalam tautan.",
       "moreShapesRequired": "Pilih lebih banyak bentuk terlebih dahulu.",
-      "groupRequired": "Pilih grup terlebih dahulu."
+      "groupRequired": "Pilih grup terlebih dahulu.",
+      "cellRangeRequired": "Pilih beberapa sel terlebih dahulu.",
+      "mergedCellRequired": "Tempatkan kursor di sel gabungan terlebih dahulu.",
+      "pictureRequired": "Pilih gambar terlebih dahulu."
     },
     "cut": "Potong",
     "copy": "Salin",
