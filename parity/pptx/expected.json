@@ -6,6 +6,7 @@
   {
     "op": "readContent",
     "result": {
+      "comments": [],
       "ok": true,
       "slides": [
         {
@@ -1541,6 +1542,7 @@
   {
     "op": "readContent",
     "result": {
+      "comments": [],
       "ok": true,
       "slides": [
         {
@@ -2993,6 +2995,7 @@
   {
     "op": "readContent",
     "result": {
+      "comments": [],
       "ok": true,
       "slides": [
         {
@@ -10760,6 +10763,7 @@
   {
     "op": "readContent",
     "result": {
+      "comments": [],
       "ok": true,
       "slides": [
         {
@@ -12212,6 +12216,7 @@
   {
     "op": "readContent",
     "result": {
+      "comments": [],
       "ok": true,
       "slides": [
         {
@@ -13727,6 +13732,20 @@
   {
     "op": "readCommandContent",
     "result": {
+      "comments": [
+        {
+          "author": "Parity",
+          "created": "2025-01-01T00:00:00Z",
+          "id": "comment:4242:0",
+          "initials": "P",
+          "parentId": null,
+          "resolved": false,
+          "slideId": "slide:0:256",
+          "text": "Cross-target comment",
+          "xEmu": 95250,
+          "yEmu": 127000
+        }
+      ],
       "ok": true,
       "slides": [
         {
@@ -15270,6 +15289,20 @@
   {
     "op": "readContent",
     "result": {
+      "comments": [
+        {
+          "author": "Parity",
+          "created": "2025-01-01T00:00:00Z",
+          "id": "comment:copy:{062B2DAD-F6A0-5CB4-53E6-4BA5B081E9A0}",
+          "initials": "P",
+          "parentId": null,
+          "resolved": false,
+          "slideId": "slide:4242:2",
+          "text": "Cross-target comment",
+          "xEmu": 95250,
+          "yEmu": 127000
+        }
+      ],
       "ok": true,
       "slides": [
         {

@@ -336,6 +336,17 @@ const rows: Row<Pptx>[] = [
   { method: 'PptxDocument.readContentJson', call: ({ doc }) => [doc.readContentJson('{}'), doc.readContentJson(json({ slideIds: [slideId(doc, 1)] }))] },
   { method: 'PptxDocument.findTextJson', call: ({ doc }) => doc.findTextJson(json({ text: 'parity', limit: 10 })) },
   { method: 'PptxDocument.searchTextJson', call: ({ doc }) => [false, true].map((caseSensitive) => doc.searchTextJson(json({ query: 'Parity', caseSensitive, limit: 10 }))) },
+  {
+    method: 'PptxDocument.findAllTextJson',
+    call: ({ doc }) => [{ text: 'parity' }, { text: 'Parity', matchCase: true, wholeWord: true, includeNotes: false }]
+      .map((query) => doc.findAllTextJson(json({ query, limit: 10 }))),
+  },
+  {
+    method: 'PptxDocument.replaceAllTextJson',
+    mutates: true,
+    call: ({ doc }) => [doc.replaceAllTextJson(json({ query: { text: 'parity' }, replacement: 'Same' })),
+      doc.findAllTextJson(json({ query: { text: 'same' } }))],
+  },
   { method: 'PptxDocument.storyJson', call: ({ doc }) => doc.storyJson(json({ storyId: story(doc) })) },
   {
     method: 'PptxDocument.storyFormattingJson',
@@ -663,6 +674,24 @@ const rows: Row<Pptx>[] = [
     }))) as { commentId: string }).commentId,
     call: ({ doc }, replyId) => doc.replyToCommentJson(json({ commentId: replyId, author: 'Parity', initials: 'P', text: 'Nested', created: DATE })),
   }),
+  defineRow({
+    method: 'PptxDocument.commentFlavorJson',
+    setup: ({ doc }: Pptx) => modernComment(doc),
+    call: ({ doc }) => doc.commentFlavorJson(),
+  }),
+  defineRow({
+    method: 'PptxDocument.setCommentTextJson',
+    mutates: true,
+    setup: ({ doc }: Pptx) => modernComment(doc),
+    call: ({ doc }, commentId) => [doc.setCommentTextJson(json({ commentId, text: 'Edited comment' })), doc.commentsJson()],
+  }),
+  {
+    method: 'PptxDocument.addCommentJson',
+    name: 'PptxDocument.addCommentJson anchors a comment to a shape',
+    mutates: true,
+    call: ({ doc }) => [doc.addCommentJson(json({ ...ids(doc, 'Body'), author: 'Parity', text: 'On the body', created: DATE })),
+      doc.commentsJson()],
+  },
   { method: 'PptxDocument.setCommentPositionJson', mutates: true, call: ({ doc }) => doc.setCommentPositionJson(json({ commentId: seededComment(doc), xEmu: 95250, yEmu: 127000 })) },
   defineRow({
     method: 'PptxDocument.setCommentStatusJson',

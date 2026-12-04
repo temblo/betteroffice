@@ -935,6 +935,14 @@ impl PptxDocument {
     }
 
     #[napi(catch_unwind)]
+    pub fn comment_flavor_json(&self, env: Env) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .comment_flavor_json()
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
     pub fn set_comment_text_json(&self, env: Env, args: String) -> Result<String> {
         let _call = EngineCall::new(env);
         self.document(env)?
