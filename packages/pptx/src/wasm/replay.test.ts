@@ -240,6 +240,43 @@ test('arrangement_ops_match_across_handles', async () => {
   expect(finalSnapshot.slides[0].shapes.slice(-3).map((shape) => shape.kind)).toEqual(['group', 'shape', 'shape']);
 }, 60_000);
 
+test('picture_and_table_ops_match_across_handles', async () => {
+  const { peer, run } = await pair(fonts());
+  const apply = (op: PresentationReplayOp) => {
+    run({ method: 'addUndoBoundary', args: [] });
+    return run(op);
+  };
+  const slide = peer.snapshot().slides[0].id;
+  const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ioAAAAASUVORK5CYII=';
+  const picture = apply({ method: 'addPicture', args: [slide, { name: 'Picture', rect: { x: 0, y: 0, width: 800000, height: 400000 },
+    contentType: 'image/png', mediaBase64: pixel }] }).outcome.result as { shapeId: string };
+  apply({ method: 'setPictureCrop', args: [slide, picture.shapeId, { left: 0.25, top: 0, right: 0, bottom: 0.25 }] });
+  apply({ method: 'setShapeAltText', args: [slide, picture.shapeId, { title: 'Pixel', decorative: true }] });
+  apply({ method: 'replacePicture', args: [slide, picture.shapeId, { contentType: 'image/png', mediaBase64: pixel }] });
+  apply({ method: 'resetPicture', args: [slide, picture.shapeId, true] });
+  const table = apply({ method: 'addTable', args: [slide, { rows: 2, columns: 2, cells: [['a', 'b']] }] }).outcome.result as { shapeId: string };
+  const all = { firstRow: 0, firstColumn: 0, lastRow: 1, lastColumn: 1 };
+  apply({ method: 'insertTableRow', args: [slide, table.shapeId, 1, 'after', ['c']] });
+  apply({ method: 'setTableCellFill', args: [slide, table.shapeId, all, '#ABCDEF'] });
+  apply({ method: 'setTableCellBorders', args: [slide, table.shapeId, all, { edges: 'all', color: '#123456', widthPt: 1 }] });
+  apply({ method: 'mergeTableCells', args: [slide, table.shapeId, { firstRow: 0, firstColumn: 0, lastRow: 0, lastColumn: 1 }] });
+  apply({ method: 'splitTableCell', args: [slide, table.shapeId, 0, 0] });
+  apply({ method: 'distributeTable', args: [slide, table.shapeId, 'rows'] });
+  apply({ method: 'setTableStyleOptions', args: [slide, table.shapeId, { bandRow: false }] });
+  apply({ method: 'deleteTableColumn', args: [slide, table.shapeId, 0] });
+  apply({ method: 'addUndoBoundary', args: [] });
+  const finalSnapshot = peer.snapshot();
+  const finalBytes = peer.save();
+  let undoCount = 0;
+  while (peer.canUndo()) {
+    expect(undoCount++).toBeLessThan(50);
+    expect(apply({ method: 'undo', args: [] }).outcome.applied).toBe(true);
+  }
+  while (peer.canRedo()) expect(apply({ method: 'redo', args: [] }).outcome.applied).toBe(true);
+  expect(peer.snapshot()).toEqual(finalSnapshot);
+  expect(peer.save()).toEqual(finalBytes);
+}, 60_000);
+
 test('invalid_creation_then_valid_creation_keeps_ids', async () => {
   const { peer, worker, run, equal } = await pair();
   const slide = peer.snapshot().slides[0].id;

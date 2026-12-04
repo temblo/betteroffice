@@ -19,11 +19,15 @@ export type PresentationCommandAccessMethod = keyof PresentationCommandAccessMet
 export type PresentationCommandAccessResult = ReturnType<PresentationCommandAccessMethods[PresentationCommandAccessMethod]>;
 
 export type PresentationCommandMutationMethods = Pick<PresentationHandle,
-  'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn' |
+  'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn' | 'addTable' | 'setTableCellFill' |
+  'setTableCellBorders' | 'mergeTableCells' | 'splitTableCell' | 'distributeTable' | 'setTableStyleOptions' |
+  'setPictureCrop' | 'replacePicture' | 'resetPicture' | 'setShapeAltText' |
   'setShapeFill' | 'setShapeStroke' | 'setShapeAdjust' | 'removeShape' | 'setShapeTransforms' | 'arrangeShapes' |
   'groupShapes' | 'ungroupShapes' | 'removeShapes' | 'duplicateShapes' | 'addLine' | 'bringShapeToFront' |
   'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal'>;
-export const PRESENTATION_COMMAND_MUTATIONS = ['insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn', 'setShapeFill', 'setShapeStroke', 'setShapeAdjust', 'removeShape',
+export const PRESENTATION_COMMAND_MUTATIONS = ['insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn',
+  'addTable', 'setTableCellFill', 'setTableCellBorders', 'mergeTableCells', 'splitTableCell', 'distributeTable',
+  'setTableStyleOptions', 'setPictureCrop', 'replacePicture', 'resetPicture', 'setShapeAltText', 'setShapeFill', 'setShapeStroke', 'setShapeAdjust', 'removeShape',
   'setShapeTransforms', 'arrangeShapes', 'groupShapes', 'ungroupShapes', 'removeShapes', 'duplicateShapes', 'addLine',
   'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward', 'insertSlide', 'deleteSlide', 'moveSlide', 'duplicateSlide', 'deleteSlides', 'moveSlides', 'duplicateSlides', 'setSlideNotes', 'addComment', 'replyToComment', 'setCommentStatus', 'setCommentPosition', 'removeComment', 'setCommentFlavor', 'propose', 'acceptProposal', 'rejectProposal'] as const satisfies readonly (keyof PresentationCommandMutationMethods)[];
 
@@ -182,6 +186,13 @@ export type PresentationCommandPayloads = {
   setSelection: PresentationCommandInput & {
     selection: PresentationCommandSelection | null; at?: PresentationCommandSelectionReference;
   };
+  /**
+   * Selects the cells of a table from `anchor` to `focus`, grown to whole merges, for the cell
+   * commands; the caret goes to the anchor cell. Selecting text or a shape ends it.
+   */
+  selectTableCells: PresentationCommandInput & {
+    slideId: string; shapeId: string; anchor: PresentationCommandTableCell; focus: PresentationCommandTableCell;
+  };
   compositionStart: PresentationCommandTextInput & { compositionId: string };
   compositionEnd: PresentationCommandInput & {
     compositionId: string; cancelled?: boolean; at?: PresentationCommandSelectionReference;
@@ -205,7 +216,7 @@ export const PRESENTATION_COMMAND_ADMISSION = Object.freeze({
   deleteBackward: 'local-write', deleteForward: 'local-write',
   paragraphBreak: 'local-write', compositionStart: 'local-write', compositionCommit: 'local-write',
   activateSlide: 'view', selectObject: 'view', moveSelection: 'view', selectAtPoint: 'view',
-  setSelection: 'view', compositionEnd: 'view', setReadOnly: 'mode',
+  setSelection: 'view', selectTableCells: 'view', compositionEnd: 'view', setReadOnly: 'mode',
 } as const satisfies Record<PresentationCommandKind, PresentationCommandAdmission>);
 
 export type PresentationCommandIntent = {
@@ -283,9 +294,47 @@ export interface PresentationCommandToolbarContext {
   /** The link of the selected text, the file's included; `mixed` when it differs. */
   link?: HyperlinkTarget | 'mixed' | null;
   hyperlink: { url: string } | null;
-  table: { shapeId: string; row: number; column: number } | null;
+  table: PresentationCommandTableState | null;
   canEditText: boolean;
   echoRun?: 'before' | 'after' | null;
+}
+
+export interface PresentationCommandTableCell {
+  row: number;
+  column: number;
+}
+
+/** The table cell holding the caret, and the cells selected around it. */
+export interface PresentationCommandTableState {
+  shapeId: string;
+  /** The caret's cell. */
+  row: number;
+  column: number;
+  /** The table's size; absent where the caret's table could not be read. */
+  rows?: number;
+  columns?: number;
+  /** The selected cells, grown to whole merges, the caret's cell when no cells are selected. */
+  range?: { firstRow: number; firstColumn: number; lastRow: number; lastColumn: number };
+  /** Several cells are selected by `selectTableCells`. */
+  cells?: boolean;
+  /** The range's fill: `#RRGGBB`, `none` without one, `null` when the cells differ or use another fill. */
+  fill?: string | null;
+  /** The range is one merged cell, which splitting undoes. */
+  merged?: boolean;
+  /** The style flags of the table's `a:tblPr`. */
+  style?: { firstRow: boolean; lastRow: boolean; firstCol: boolean; lastCol: boolean; bandRow: boolean; bandCol: boolean };
+}
+
+/** A selected picture's crop, the fraction of the image cut away at each edge. */
+export interface PresentationCommandPictureState {
+  crop: { left: number; top: number; right: number; bottom: number };
+}
+
+/** A selected shape's alternative text. */
+export interface PresentationCommandAltTextState {
+  title: string;
+  description: string;
+  decorative: boolean;
 }
 
 /** The selected shapes' geometry and structure; a `null` field differs across them. */
@@ -343,6 +392,10 @@ export interface PresentationCommandEditState {
   proposals?: import('../proposals').Proposal[];
   object?: { formattable: boolean; geometry: string | null; fill: string | null; stroke: string | null;
     strokeWidth: number | null; adjustments: Record<string, number>; order: { index: number; count: number } | null;
+    /** A single selected picture. */
+    picture?: PresentationCommandPictureState | null;
+    /** A single selected shape's alternative text. */
+    altText?: PresentationCommandAltTextState | null;
     arrangement?: PresentationCommandArrangementState } | null;
   canUndo: boolean;
   canRedo: boolean;

@@ -15,6 +15,15 @@ import type {
   ValidationSuccess,
 } from '../../../shared/host-contracts/edits';
 import type {
+  PictureCropFractions,
+  PictureMedia,
+  TableAxis,
+  TableBorderDraft,
+  TableCellRange,
+  TableDraft,
+  TableStyleOptions,
+} from './types';
+import type {
   ArrangeMode,
   ArrangeRelative,
   HyperlinkTarget,
@@ -169,7 +178,43 @@ export type PptxEditStep =
   /** Moves top-level shapes in the slide's paint order together. */
   | { op: 'reorderShapes'; target: PptxSlideTarget; shapeIds: string[]; order: ZOrder }
   /** Draws a line on top of the slide; the receipt names it. */
-  | { op: 'addLine'; target: PptxSlideTarget; line: LineDraft };
+  | { op: 'addLine'; target: PptxSlideTarget; line: LineDraft }
+  /** Crops a picture by fractions of its image at each edge, keeping the image where it is. */
+  | { op: 'cropPicture'; target: PptxShapeTarget; crop: PictureCropFractions }
+  /** Puts a new image in a picture's frame, cropped around its center to fill it. */
+  | { op: 'replacePicture'; target: PptxShapeTarget; picture: PictureMedia }
+  /** Shows a picture's whole image again; `size` also gives it its own size, fitted to the slide. */
+  | { op: 'resetPicture'; target: PptxShapeTarget; size?: boolean }
+  /** A shape's alternative text; absent fields stay and empty strings clear them. */
+  | { op: 'setAltText'; target: PptxShapeTarget; title?: string; description?: string; decorative?: boolean }
+  /** Adds a table on top of the slide; the receipt names it. */
+  | { op: 'addTable'; target: PptxSlideTarget; table: TableDraft }
+  /**
+   * Inserts a row before or after row `index`, copying its formatting, with optional text per cell.
+   * Row, column, merge and split steps take the whole table: no other step of the batch may touch it.
+   */
+  | { op: 'insertTableRow'; target: PptxShapeTarget; index: number; position: 'before' | 'after'; cells?: string[] }
+  | { op: 'deleteTableRow'; target: PptxShapeTarget; index: number }
+  /** `split` halves column `index`'s width for the new one; `copy` gives it the same width and widens the table. */
+  | {
+      op: 'insertTableColumn';
+      target: PptxShapeTarget;
+      index: number;
+      position: 'before' | 'after';
+      cells?: string[];
+      width?: 'split' | 'copy';
+    }
+  | { op: 'deleteTableColumn'; target: PptxShapeTarget; index: number }
+  /** A solid `#RRGGBB` fill on the range's cells; `null` gives them no fill. Combines with other cell steps. */
+  | { op: 'setTableCellFill'; target: PptxShapeTarget; range: TableCellRange; color: string | null }
+  | { op: 'setTableCellBorders'; target: PptxShapeTarget; range: TableCellRange; border: TableBorderDraft }
+  /** Merges the range, grown to whole merges, moving its text into the first cell. */
+  | { op: 'mergeTableCells'; target: PptxShapeTarget; range: TableCellRange }
+  /** Splits the merged cell that covers `row`, `column` back into its cells. */
+  | { op: 'splitTableCell'; target: PptxShapeTarget; row: number; column: number }
+  /** Gives the rows or columns of `range`, or the whole table, the same size. */
+  | { op: 'distributeTable'; target: PptxShapeTarget; axis: TableAxis; range?: TableCellRange }
+  | { op: 'setTableStyleOptions'; target: PptxShapeTarget; options: TableStyleOptions };
 
 export interface PptxEditRequest {
   /** The version the targets were read at; a changed deck refuses with `stale-version`. */
@@ -208,7 +253,7 @@ export interface PptxEditReceipt {
   stepIndex: number;
   changed: boolean;
   target: PptxEditTarget;
-  /** The shapes a structural step made: a group, ungrouped children, copies or a line. */
+  /** The shapes a structural step made: a group, ungrouped children, copies, a line or a table. */
   shapeIds?: string[];
 }
 

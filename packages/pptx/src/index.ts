@@ -213,6 +213,17 @@ export type {
   TextStyleSnapshot,
   TransformReceipt,
   TableReceipt,
+  AltTextDraft,
+  AltTextReceipt,
+  PictureCropFractions,
+  PictureMedia,
+  PictureReceipt,
+  TableAxis,
+  TableBorderDraft,
+  TableBorderEdges,
+  TableCellRange,
+  TableDraft,
+  TableStyleOptions,
   UpdateEvent,
 } from './types';
 /** @internal */

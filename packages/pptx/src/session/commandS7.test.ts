@@ -605,16 +605,16 @@ test.each(['setSlideLayout', 'setSlideBackground'] as const)('worker %s proposal
   } finally { await session.dispose(); }
 });
 
-test('a cached table proposal is refused at admission after joining collaboration and text stays writable', async () => {
+test('a cached table proposal applies after joining collaboration and text stays writable', async () => {
   const zip = await JSZip.loadAsync(await readFile(new URL('../../../../crates/pptx-render/tests/fixtures/table-basic.pptx', import.meta.url)));
   const path = 'ppt/slides/slide1.xml';
   zip.file(path, (await zip.file(path)!.async('string')).replace(/ (gridSpan|rowSpan|hMerge|vMerge)="[^"]*"/gu, ''));
   const session = await open(await zip.generateAsync({ type: 'uint8array' }));
-  const acceptance = spyOn(session.handle(), 'acceptProposal');
   try {
     const before = session.handle().snapshot();
     const slide = before.slides[0]!;
     const shape = slide.shapes[0]!;
+    const rows = (shape.graphic as { rows: unknown[] }).rows.length;
     let state = await session.command(session.state, 1, { kind: 'invoke', payload: {
       ...input, method: 'propose', args: ['Writer', null, [{
         type: 'insertTableRow', slideId: slide.id, shapeId: shape.id, index: 0, position: 'after', cells: ['Worker cell'],
@@ -623,16 +623,14 @@ test('a cached table proposal is refused at admission after joining collaboratio
     const proposal = session.handle().listProposals()[0]!;
     session.handle().previewProposal(proposal.id);
     session.handle().setCollaborative();
-    const refused = await session.command(state, 2, { kind: 'invoke', payload: {
+    const accepted = await session.command(state, 2, { kind: 'invoke', payload: {
       ...input, method: 'acceptProposal', args: [proposal.id] } });
-    expect(refused.outcomes).toEqual([{ seq: 2, status: 'refused', reason: 'invalid-payload', committed: false }]);
-    expect(acceptance).not.toHaveBeenCalled();
-    expect(refused.version).toBe(state.version);
-    expect(refused.editState.readOnly).toBe(false);
-    expect(session.handle().snapshot()).toEqual(before);
-    expect(session.handle().listProposals()).toHaveLength(1);
+    expect(accepted.outcomes).toEqual([{ seq: 2, status: 'applied', committed: true }]);
+    const table = session.handle().snapshot().slides[0]!.shapes.find((candidate) => candidate.id === shape.id)!;
+    expect((table.graphic as { rows: unknown[] }).rows).toHaveLength(rows + 1);
+    expect(session.handle().listProposals()).toHaveLength(0);
     expect(session.rpc.failure).toBeUndefined();
-    state = await session.command(refused, 3, { kind: 'insertText', payload: {
+    state = await session.command(accepted, 3, { kind: 'insertText', payload: {
       ...input, at: { source: 'confirmed', selection: {
         slideId: session.story.slideId, shapeId: session.story.shapeId, storyId: session.story.storyId,
         anchor: 0, focus: 0, affinity: 'downstream',
@@ -642,7 +640,7 @@ test('a cached table proposal is refused at admission after joining collaboratio
     const text = session.handle().story(session.story.storyId).paragraphs[0]!.runs.map(run => run.text).join('');
     expect(text.startsWith('Still writable ')).toBe(true);
     expect(session.rpc.failure).toBeUndefined();
-  } finally { acceptance.mockRestore(); await session.dispose(); }
+  } finally { await session.dispose(); }
 });
 
 test.each(['insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn'] as const)('worker %s proposals validate, preview, accept, reject and undo', async type => {

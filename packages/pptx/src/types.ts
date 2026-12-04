@@ -204,6 +204,8 @@ export interface ShapeSnapshot {
   description?: string;
   /** True when `p:cNvPr` carries the a16 decorative extension; omitted when false. */
   decorative?: boolean;
+  /** True once an edit set the alternative text, which save then writes; omitted when false. */
+  altTextEdited?: boolean;
   x: number;
   y: number;
   width: number;
@@ -230,6 +232,8 @@ export interface ShapeSnapshot {
   /** Image data added to this session, retained across saves. */
   pendingMedia?: { contentType: string; base64: string } | null;
   blipEffects?: BlipEffect[];
+  /** A picture's `a:srcRect` an edit set, in thousandths of a percent per edge; absent keeps the file's. */
+  crop?: { left: number; top: number; right: number; bottom: number };
   graphic: unknown | null;
   textStories: StorySnapshot[];
   children: ShapeSnapshot[];
@@ -867,4 +871,81 @@ export interface TableReceipt {
   rowCount: number;
   columnCount: number;
   newCellRefs: string[];
+}
+
+/** Fractions of a picture's image cut away at each edge, each from 0, leaving at least 1%. */
+export interface PictureCropFractions {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** An image for a picture: its MIME type and base64-encoded bytes, as `PictureDraft` takes them. */
+export interface PictureMedia {
+  contentType: string;
+  mediaBase64: string;
+}
+
+export interface PictureReceipt {
+  slideId: string;
+  shapeId: string;
+  crop: PictureCropFractions;
+  rect: ShapeRect;
+}
+
+/** Alternative text; an absent field stays and an empty string clears it. */
+export interface AltTextDraft {
+  title?: string;
+  description?: string;
+  decorative?: boolean;
+}
+
+export interface AltTextReceipt {
+  slideId: string;
+  shapeId: string;
+  title: string | null;
+  description: string | null;
+  decorative: boolean;
+}
+
+/** A new table of `rows` by `columns` cells, 1 to 75 each, at `rect` or centered on the slide. */
+export interface TableDraft {
+  name?: string;
+  rect?: ShapeRect;
+  rows: number;
+  columns: number;
+  /** Text per cell, row by row; missing cells stay empty. */
+  cells?: string[][];
+}
+
+/** Cells from the first row and column to the last, inclusive. */
+export interface TableCellRange {
+  firstRow: number;
+  firstColumn: number;
+  lastRow: number;
+  lastColumn: number;
+}
+
+/** Which edges of a cell range a border edit draws; `none` clears them all. */
+export type TableBorderEdges = 'all' | 'outside' | 'inside' | 'none' | 'top' | 'bottom' | 'left' | 'right'
+  | 'insideHorizontal' | 'insideVertical';
+
+/** A border edit: a `#RRGGBB` line, black by default, `widthPt` wide, one point by default. */
+export interface TableBorderDraft {
+  edges: TableBorderEdges;
+  color?: string;
+  widthPt?: number;
+}
+
+export type TableAxis = 'rows' | 'columns';
+
+/** `a:tblPr` flags a table style reads; absent ones stay. */
+export interface TableStyleOptions {
+  firstRow?: boolean;
+  lastRow?: boolean;
+  firstCol?: boolean;
+  lastCol?: boolean;
+  bandRow?: boolean;
+  bandCol?: boolean;
 }

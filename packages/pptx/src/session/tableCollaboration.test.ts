@@ -35,11 +35,11 @@ const idle: CollaborationTransport = {
   onEvent() { return () => {}; },
 };
 
-test('table structure edits work alone and are refused once the deck is collaborative', () => {
+test('table structure edits work alone and while the deck is collaborative, and merge between replicas', () => {
   const solo = openPresentation(source);
   const shared = openPresentation(source);
+  const peer = openPresentation(source);
   const pipe = createPresentationCollaboration(shared);
-  const fork = shared.fork();
   try {
     const original = solo.snapshot();
     for (const edit of edits) {
@@ -51,25 +51,32 @@ test('table structure edits work alone and are refused once the deck is collabor
     expect(solo.snapshot()).toEqual(original);
     for (let step = 0; step < 8 && solo.redo().applied; step++);
     expect(solo.snapshot()).toEqual(edited);
-    const before = shared.encodeStateAsUpdate();
-    for (const handle of [shared, fork]) {
-      for (const edit of edits) expect(() => edit(handle)).toThrow('unavailable in collaborative mode');
-    }
-    expect(shared.encodeStateAsUpdate()).toEqual(before);
     expect(shared.isCollaborative()).toBe(true);
-    expect(fork.isCollaborative()).toBe(true);
-  } finally { fork.dispose(); pipe.dispose(); shared.dispose(); solo.dispose(); }
+    const [slide, shape] = table(shared);
+    shared.insertTableRow(slide, shape, 0, 'after', ['Shared']);
+    peer.insertTableRow(slide, shape, 0, 'after', ['Peer']);
+    const fromShared = shared.encodeStateAsUpdate();
+    const fromPeer = peer.encodeStateAsUpdate();
+    shared.applyUpdate(fromPeer);
+    peer.applyUpdate(fromShared);
+    expect(shared.snapshot()).toEqual(peer.snapshot());
+    const texts = shared.snapshot().slides[0]!.shapes.find((candidate) => candidate.id === shape)!.textStories
+      .map((story) => story.paragraphs.map((paragraph) => paragraph.runs.map((run) => run.text).join('')).join('\n'));
+    expect(texts).toContain('Shared');
+    expect(texts).toContain('Peer');
+    expect(shared.canUndo()).toBe(true);
+  } finally { pipe.dispose(); peer.dispose(); shared.dispose(); solo.dispose(); }
 });
 
-test('a provider marks its replica collaborative and drops local table structure undo', () => {
+test('a provider marks its replica collaborative and keeps local table structure undo', () => {
   const handle = openPresentation(source);
   try {
     handle.insertTableRow(...table(handle), 0, 'after');
     expect(handle.canUndo()).toBe(true);
     const provider = new CollaborationProvider(handle, idle);
     try {
-      expect(handle.canUndo()).toBe(false);
-      expect(() => edits[0]!(handle)).toThrow('unavailable in collaborative mode');
+      expect(handle.canUndo()).toBe(true);
+      expect(() => edits[0]!(handle)).not.toThrow();
       expect(handle.isCollaborative()).toBe(true);
     } finally { provider.destroy(); }
   } finally { handle.dispose(); }

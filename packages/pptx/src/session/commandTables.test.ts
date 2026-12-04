@@ -80,7 +80,8 @@ test('table cell context follows the current grid after structure edits and hist
     const select = async (row: number, column: number) => {
       expect(await session.run({ kind: 'setSelection', payload: { ...input, selection: session.cell(row, column) } }))
         .toMatchObject({ status: 'applied' });
-      expect(session.state().editState.toolbar.table).toEqual({ shapeId: shape, row, column });
+      expect(session.state().editState.toolbar.table).toMatchObject({ shapeId: shape, row, column,
+        range: { firstRow: row, firstColumn: column, lastRow: row, lastColumn: column } });
     };
     await select(1, 2);
     await session.run(invoke('insertTableRow', [slide, shape, 0, 'before']));
@@ -140,18 +141,22 @@ test('refused table targets are refused without faulting the host or writing his
   } finally { await session.dispose(); }
 });
 
-test('merged tables and collaborative sessions refuse table structure and stay writable', async () => {
+test('merged tables and collaborative sessions edit table structure with undo', async () => {
   for (const options of [{ merged: true }, { collaboration: true }]) {
     const session = await open(options);
     try {
-      const { slide, shape } = session.table();
+      const { slide, shape, rows, columns } = session.table();
       for (const intent of [
         invoke('insertTableRow', [slide, shape, 0, 'after']),
         invoke('deleteTableRow', [slide, shape, 0]),
         invoke('insertTableColumn', [slide, shape, 0, 'before']),
         invoke('insertTableColumn', [slide, shape, 0, 'before', [], 'copy']),
         invoke('deleteTableColumn', [slide, shape, 0]),
-      ]) expect(await session.run(intent)).toMatchObject(refused);
+      ]) expect(await session.run(intent)).toMatchObject({ status: 'applied', committed: true });
+      expect(session.table()).toMatchObject({ rows, columns: columns + 1 });
+      expect(session.canUndo()).toBe(true);
+      expect(await session.run({ kind: 'undo', payload: input })).toMatchObject({ status: 'applied', committed: true });
+      expect(session.table()).toMatchObject({ rows, columns: columns + 2 });
       expect(await session.run(invoke('insertSlide', [1]))).toMatchObject({ status: 'applied', committed: true });
     } finally { await session.dispose(); }
   }

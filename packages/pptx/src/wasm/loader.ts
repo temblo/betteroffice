@@ -99,6 +99,16 @@ import type {
   TextStylePatch,
   TransformReceipt,
   TableReceipt,
+  AltTextDraft,
+  AltTextReceipt,
+  PictureCropFractions,
+  PictureMedia,
+  PictureReceipt,
+  TableAxis,
+  TableBorderDraft,
+  TableCellRange,
+  TableDraft,
+  TableStyleOptions,
 } from '../types';
 
 export type WasmInitInput = InitInput | Promise<InitInput>;
@@ -257,6 +267,28 @@ export interface PresentationHandle extends CollaborationReplica {
   deleteTableRow(slideId: string, shapeId: string, index: number): TableReceipt;
   insertTableColumn(slideId: string, shapeId: string, index: number, position: 'before' | 'after', cells?: readonly string[], width?: 'split' | 'copy'): TableReceipt;
   deleteTableColumn(slideId: string, shapeId: string, index: number): TableReceipt;
+  /** Adds a table on top of the slide; one undo step. */
+  addTable(slideId: string, draft: TableDraft): ShapeReceipt;
+  /** A solid `#RRGGBB` fill on the range's cells, grown to whole merges; `null` gives them no fill. */
+  setTableCellFill(slideId: string, shapeId: string, range: TableCellRange, color: string | null): TableReceipt;
+  /** Draws or clears borders on the edges of a range of cells. */
+  setTableCellBorders(slideId: string, shapeId: string, range: TableCellRange, border: TableBorderDraft): TableReceipt;
+  /** Merges the range, grown to whole merges, moving its text into its first cell. */
+  mergeTableCells(slideId: string, shapeId: string, range: TableCellRange): TableReceipt;
+  /** Splits the merged cell covering `row`, `column` back into its cells. */
+  splitTableCell(slideId: string, shapeId: string, row: number, column: number): TableReceipt;
+  /** Gives the rows or columns of `range`, or of the whole table, the same size. */
+  distributeTable(slideId: string, shapeId: string, axis: TableAxis, range?: TableCellRange): TableReceipt;
+  /** Turns the table style's header and total rows, first and last columns and bands on or off. */
+  setTableStyleOptions(slideId: string, shapeId: string, options: TableStyleOptions): TableReceipt;
+  /** Crops a picture by fractions of its image, moving its frame so the image stays in place. */
+  setPictureCrop(slideId: string, shapeId: string, crop: PictureCropFractions): PictureReceipt;
+  /** Puts a new image in a picture's frame, cropped around its center to fill it. */
+  replacePicture(slideId: string, shapeId: string, media: PictureMedia): PictureReceipt;
+  /** Shows a picture's whole image again; with `size`, at its own size fitted to the slide. */
+  resetPicture(slideId: string, shapeId: string, size?: boolean): PictureReceipt;
+  /** Sets a shape's alternative text; absent fields stay and empty strings clear them. */
+  setShapeAltText(slideId: string, shapeId: string, altText: AltTextDraft): AltTextReceipt;
   /** Throws the refusal the matching table edit would throw, without changing the deck. */
   checkTableEdit(method: 'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn', slideId: string, shapeId: string, index: number, position?: 'before' | 'after', cells?: readonly string[], width?: 'split' | 'copy'): void;
   insertSlide(
@@ -391,6 +423,8 @@ export class PresentationPeerError extends Error {
 const replayMethods = [
   'insertText', 'deleteText', 'formatText', 'setStoryParagraphs', 'insertParagraphBreak', 'setParagraphAlignment',
   'setParagraphProperties', 'setTextLink', 'insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn',
+  'addTable', 'setTableCellFill', 'setTableCellBorders', 'mergeTableCells', 'splitTableCell', 'distributeTable',
+  'setTableStyleOptions', 'setPictureCrop', 'replacePicture', 'resetPicture', 'setShapeAltText',
   'insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'setSlideNotes', 'setSlideLayout', 'addTextBox', 'addShape', 'addPicture',
   'removeShape', 'moveShape', 'resizeShape', 'setShapeRect', 'setShapeFill', 'setShapeStroke',
   'setShapeAdjust', 'setShapeTransforms', 'arrangeShapes', 'groupShapes', 'ungroupShapes', 'removeShapes',
@@ -1139,6 +1173,39 @@ function openPresentationInternal(
     },
     deleteTableColumn(slideId, shapeId, index): TableReceipt {
       return jsonWasmCall(() => doc.deleteTableColumnJson(JSON.stringify({ slideId, shapeId, index })), true);
+    },
+    addTable(slideId, draft): ShapeReceipt {
+      return jsonWasmCall(() => doc.addTableJson(JSON.stringify({ slideId, draft })), true);
+    },
+    setTableCellFill(slideId, shapeId, range, color): TableReceipt {
+      return jsonWasmCall(() => doc.setTableCellFillJson(JSON.stringify({ slideId, shapeId, range, color })), true);
+    },
+    setTableCellBorders(slideId, shapeId, range, border): TableReceipt {
+      return jsonWasmCall(() => doc.setTableCellBordersJson(JSON.stringify({ slideId, shapeId, range, border })), true);
+    },
+    mergeTableCells(slideId, shapeId, range): TableReceipt {
+      return jsonWasmCall(() => doc.mergeTableCellsJson(JSON.stringify({ slideId, shapeId, range })), true);
+    },
+    splitTableCell(slideId, shapeId, row, column): TableReceipt {
+      return jsonWasmCall(() => doc.splitTableCellJson(JSON.stringify({ slideId, shapeId, row, column })), true);
+    },
+    distributeTable(slideId, shapeId, axis, range): TableReceipt {
+      return jsonWasmCall(() => doc.distributeTableJson(JSON.stringify({ slideId, shapeId, axis, ...(range ? { range } : {}) })), true);
+    },
+    setTableStyleOptions(slideId, shapeId, options): TableReceipt {
+      return jsonWasmCall(() => doc.setTableStyleOptionsJson(JSON.stringify({ slideId, shapeId, options })), true);
+    },
+    setPictureCrop(slideId, shapeId, crop): PictureReceipt {
+      return jsonWasmCall(() => doc.setPictureCropJson(JSON.stringify({ slideId, shapeId, crop })), true);
+    },
+    replacePicture(slideId, shapeId, media): PictureReceipt {
+      return jsonWasmCall(() => doc.replacePictureJson(JSON.stringify({ slideId, shapeId, media })), true);
+    },
+    resetPicture(slideId, shapeId, size): PictureReceipt {
+      return jsonWasmCall(() => doc.resetPictureJson(JSON.stringify({ slideId, shapeId, size: size ?? false })), true);
+    },
+    setShapeAltText(slideId, shapeId, altText): AltTextReceipt {
+      return jsonWasmCall(() => doc.setShapeAltTextJson(JSON.stringify({ slideId, shapeId, altText })), true);
     },
     insertSlide(index, layoutPartPath, options): SlideReceipt {
       return jsonWasmCall(

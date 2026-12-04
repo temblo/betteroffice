@@ -4,6 +4,7 @@ import type { ProposalEdit } from '../proposals';
 import { presentationMetadata, type PresentationHandle } from '../wasm/loader';
 import type { PresentationCommandMutation } from './commandProtocol';
 import { findShape, findTopLevelShape } from './commandShapes';
+import { prepareCellsAndPictures } from './commandCells';
 import type { ArrangeMode, ArrangeRelative, LineDraft, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeTransformEntry, SlideSnapshot } from '../types';
 
 export function prepareCommandOperation(handle: PresentationHandle, mutation: PresentationCommandMutation): (() => unknown) | null {
@@ -244,6 +245,8 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
   }
   const arranged = prepareArrangement(handle, slide, mutation, text);
   if (arranged !== undefined) return arranged;
+  const cells = prepareCellsAndPictures(handle, slide, mutation, text);
+  if (cells !== undefined) return cells;
   const shapeId = args[1];
   if (typeof shapeId !== 'string') return null;
   const styled = method === 'setShapeFill' || method === 'setShapeStroke' || method === 'setShapeAdjust';

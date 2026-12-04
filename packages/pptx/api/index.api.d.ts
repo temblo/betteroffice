@@ -261,6 +261,7 @@ export interface PptxPresence {
  * within one session; they are not promised to survive save and reopen.
  */
 import type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess } from '../../../shared/host-contracts/edits';
+import type { PictureCropFractions, PictureMedia, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions } from './types';
 import type { ArrangeMode, ArrangeRelative, HyperlinkTarget, LineDraft, ParagraphAlignment, ParagraphPropertiesPatch, ShapeFill, ShapeOutline, ShapeRect, ShapeStroke, SlideSnapshot, TextStylePatch, ZOrder } from './types';
 export type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess, } from '../../../shared/host-contracts/edits';
 /** Provenance only: it selects neither permissions nor history. */
@@ -439,6 +440,102 @@ export type PptxEditStep = {
     op: 'addLine';
     target: PptxSlideTarget;
     line: LineDraft;
+}
+/** Crops a picture by fractions of its image at each edge, keeping the image where it is. */
+ | {
+    op: 'cropPicture';
+    target: PptxShapeTarget;
+    crop: PictureCropFractions;
+}
+/** Puts a new image in a picture's frame, cropped around its center to fill it. */
+ | {
+    op: 'replacePicture';
+    target: PptxShapeTarget;
+    picture: PictureMedia;
+}
+/** Shows a picture's whole image again; `size` also gives it its own size, fitted to the slide. */
+ | {
+    op: 'resetPicture';
+    target: PptxShapeTarget;
+    size?: boolean;
+}
+/** A shape's alternative text; absent fields stay and empty strings clear them. */
+ | {
+    op: 'setAltText';
+    target: PptxShapeTarget;
+    title?: string;
+    description?: string;
+    decorative?: boolean;
+}
+/** Adds a table on top of the slide; the receipt names it. */
+ | {
+    op: 'addTable';
+    target: PptxSlideTarget;
+    table: TableDraft;
+}
+/**
+ * Inserts a row before or after row `index`, copying its formatting, with optional text per cell.
+ * Row, column, merge and split steps take the whole table: no other step of the batch may touch it.
+ */
+ | {
+    op: 'insertTableRow';
+    target: PptxShapeTarget;
+    index: number;
+    position: 'before' | 'after';
+    cells?: string[];
+} | {
+    op: 'deleteTableRow';
+    target: PptxShapeTarget;
+    index: number;
+}
+/** `split` halves column `index`'s width for the new one; `copy` gives it the same width and widens the table. */
+ | {
+    op: 'insertTableColumn';
+    target: PptxShapeTarget;
+    index: number;
+    position: 'before' | 'after';
+    cells?: string[];
+    width?: 'split' | 'copy';
+} | {
+    op: 'deleteTableColumn';
+    target: PptxShapeTarget;
+    index: number;
+}
+/** A solid `#RRGGBB` fill on the range's cells; `null` gives them no fill. Combines with other cell steps. */
+ | {
+    op: 'setTableCellFill';
+    target: PptxShapeTarget;
+    range: TableCellRange;
+    color: string | null;
+} | {
+    op: 'setTableCellBorders';
+    target: PptxShapeTarget;
+    range: TableCellRange;
+    border: TableBorderDraft;
+}
+/** Merges the range, grown to whole merges, moving its text into the first cell. */
+ | {
+    op: 'mergeTableCells';
+    target: PptxShapeTarget;
+    range: TableCellRange;
+}
+/** Splits the merged cell that covers `row`, `column` back into its cells. */
+ | {
+    op: 'splitTableCell';
+    target: PptxShapeTarget;
+    row: number;
+    column: number;
+}
+/** Gives the rows or columns of `range`, or the whole table, the same size. */
+ | {
+    op: 'distributeTable';
+    target: PptxShapeTarget;
+    axis: TableAxis;
+    range?: TableCellRange;
+} | {
+    op: 'setTableStyleOptions';
+    target: PptxShapeTarget;
+    options: TableStyleOptions;
 };
 export interface PptxEditRequest {
     /** The version the targets were read at; a changed deck refuses with `stale-version`. */
@@ -465,7 +562,7 @@ export interface PptxEditReceipt {
     stepIndex: number;
     changed: boolean;
     target: PptxEditTarget;
-    /** The shapes a structural step made: a group, ungrouped children, copies or a line. */
+    /** The shapes a structural step made: a group, ungrouped children, copies, a line or a table. */
     shapeIds?: string[];
 }
 /** What one step would do at its resolved pre-batch target; it cannot be committed later. */
@@ -566,7 +663,7 @@ export { PptxExportError } from './structuredExport';
 export type { ExportCompletion, ExportDiagnostic, ExportSeverity, MarkdownAnchor, PptxAnchor, PptxAnchorScope, PptxExportComment, PptxExportDiagnostic, PptxExportDiagnosticCode, PptxExportFailure, PptxExportFailureCode, PptxExportList, PptxExportMark, PptxExportNotes, PptxExportObject, PptxExportObjectKind, PptxExportOptions, PptxExportParagraph, PptxExportRefusal, PptxExportResult, PptxExportRun, PptxExportShape, PptxExportShapeKind, PptxExportSlide, PptxExportStory, PptxExportTable, PptxExportTableCell, PptxMarkdownContent, PptxMarkdownOptions, PptxSourceProvenance, PptxStructuredContent, PptxTextSpan, } from './structuredExport';
 export type { InspectPresentationOptions, OpenPresentationOptions, SavePresentationOptions, PresentationHandle, UndoCaptureMode, WasmInitInput, } from './wasm/loader';
 export type { EditSuccess, OperationFailure, OperationRefusal, PptxEditFailure, PptxEditFailureCode, PptxEditHistory, PptxEditPreview, PptxEditReceipt, PptxEditRefusal, PptxEditRequest, PptxEditResult, PptxEditSource, PptxEditStep, PptxEditTarget, PptxFindMatch, PptxFindRequest, PptxFindResult, PptxFindScope, PptxParagraphText, PptxReadRequest, PptxReadResult, PptxShapeTarget, PptxSlideTarget, PptxStoryTarget, PptxStoryText, PptxTextField, PptxTextGuard, PptxTextRange, PptxTextTarget, PptxValidationResult, ValidationSuccess, } from './edits';
-export type { BlipEffect, BulletFont, CaretStop, ColorTransform, ColorValue, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, EditProfile, GeometryPathCommand, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ImageEffect, ImageCrop, ImagePrimitive, InheritedGeometry, LayoutProfile, Paint, ParagraphAlignment, ParagraphPropertiesPatch, ParagraphSnapshot, ParagraphSpacing, PictureDraft, PlaceholderPrimitive, PositionedGlyph, PositionedTextLine, PositionedTextRun, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, PrimitiveTransform, ShapeAdjustReceipt, ShapeDraft, ShapeFill, ShapeFillReceipt, ShapeGradient, ShapeKind, ShapeLineEnd, ShapeOutline, ShapePrimitive, ShapeReceipt, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapeGeometry, ShapesReceipt, ArrangeMode, ArrangeRelative, ZOrder, LineDash, LineEndType, LineDraft, ShapeAltText, TextLanguage, TextLink, TextLinkTarget, TableGrid, TableGridCell, ChartData, ChartDataSeries, SlideDisplayList, SlidePrimitive, SlideReceipt, SlideSnapshot, SlideLayoutSnapshot, HeaderFooterSettings, SlideHeaderFooterText, SlideDateText, SlideHeaderFooter, StorySnapshot, Stroke, StrokeEnd, TextAutofitMode, TextBoxPrimitive, TextInsets, TextReceipt, TextParagraphDraft, TextRunLink, TextRunSnapshot, TextStyle, TextStylePatch, TextStyleSnapshot, TransformReceipt, TableReceipt, UpdateEvent, } from './types';
+export type { BlipEffect, BulletFont, CaretStop, ColorTransform, ColorValue, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, EditProfile, GeometryPathCommand, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ImageEffect, ImageCrop, ImagePrimitive, InheritedGeometry, LayoutProfile, Paint, ParagraphAlignment, ParagraphPropertiesPatch, ParagraphSnapshot, ParagraphSpacing, PictureDraft, PlaceholderPrimitive, PositionedGlyph, PositionedTextLine, PositionedTextRun, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, PrimitiveTransform, ShapeAdjustReceipt, ShapeDraft, ShapeFill, ShapeFillReceipt, ShapeGradient, ShapeKind, ShapeLineEnd, ShapeOutline, ShapePrimitive, ShapeReceipt, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapeGeometry, ShapesReceipt, ArrangeMode, ArrangeRelative, ZOrder, LineDash, LineEndType, LineDraft, ShapeAltText, TextLanguage, TextLink, TextLinkTarget, TableGrid, TableGridCell, ChartData, ChartDataSeries, SlideDisplayList, SlidePrimitive, SlideReceipt, SlideSnapshot, SlideLayoutSnapshot, HeaderFooterSettings, SlideHeaderFooterText, SlideDateText, SlideHeaderFooter, StorySnapshot, Stroke, StrokeEnd, TextAutofitMode, TextBoxPrimitive, TextInsets, TextReceipt, TextParagraphDraft, TextRunLink, TextRunSnapshot, TextStyle, TextStylePatch, TextStyleSnapshot, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableBorderEdges, TableCellRange, TableDraft, TableStyleOptions, UpdateEvent, } from './types';
 /** @internal */
 export { metafileImageBytes } from './render/image';
 /** @internal */
@@ -1152,9 +1249,7 @@ import type { SessionClient } from '../../../../shared/office-session/client';
 import type { PresentationEditorConnection } from './client';
 import type { PresentationReplayEnvelope, PresentationReplayOp, PresentationReplayReply } from '../wasm/loader';
 import type { PresentationFrame, PresentationSessionOpenOptions, PresentationSessionState, PresentationWireFrame } from './methods';
-export type PptxWorkerEditorOperation = Exclude<PresentationReplayOp, {
-    method: 'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn';
-}>;
+export type PptxWorkerEditorOperation = PresentationReplayOp;
 export type PptxWorkerEditorReply = PresentationReplayReply;
 export type PptxWorkerEditorFrame = PresentationFrame & {
     slideId: string;
@@ -1205,6 +1300,21 @@ export declare const PRESENTATION_REPLAY_MUTATORS: {
     setParagraphAlignment: true;
     setParagraphProperties: true;
     setTextLink: true;
+    insertTableRow: true;
+    deleteTableRow: true;
+    insertTableColumn: true;
+    deleteTableColumn: true;
+    addTable: true;
+    setTableCellFill: true;
+    setTableCellBorders: true;
+    mergeTableCells: true;
+    splitTableCell: true;
+    distributeTable: true;
+    setTableStyleOptions: true;
+    setPictureCrop: true;
+    replacePicture: true;
+    resetPicture: true;
+    setShapeAltText: true;
     insertSlide: true;
     duplicateSlide: true;
     deleteSlide: true;
@@ -2622,6 +2732,8 @@ export interface ShapeSnapshot {
     description?: string;
     /** True when `p:cNvPr` carries the a16 decorative extension; omitted when false. */
     decorative?: boolean;
+    /** True once an edit set the alternative text, which save then writes; omitted when false. */
+    altTextEdited?: boolean;
     x: number;
     y: number;
     width: number;
@@ -2651,6 +2763,13 @@ export interface ShapeSnapshot {
         base64: string;
     } | null;
     blipEffects?: BlipEffect[];
+    /** A picture's `a:srcRect` an edit set, in thousandths of a percent per edge; absent keeps the file's. */
+    crop?: {
+        left: number;
+        top: number;
+        right: number;
+        bottom: number;
+    };
     graphic: unknown | null;
     textStories: StorySnapshot[];
     children: ShapeSnapshot[];
@@ -3275,6 +3394,71 @@ export interface TableReceipt {
     columnCount: number;
     newCellRefs: string[];
 }
+/** Fractions of a picture's image cut away at each edge, each from 0, leaving at least 1%. */
+export interface PictureCropFractions {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+}
+/** An image for a picture: its MIME type and base64-encoded bytes, as `PictureDraft` takes them. */
+export interface PictureMedia {
+    contentType: string;
+    mediaBase64: string;
+}
+export interface PictureReceipt {
+    slideId: string;
+    shapeId: string;
+    crop: PictureCropFractions;
+    rect: ShapeRect;
+}
+/** Alternative text; an absent field stays and an empty string clears it. */
+export interface AltTextDraft {
+    title?: string;
+    description?: string;
+    decorative?: boolean;
+}
+export interface AltTextReceipt {
+    slideId: string;
+    shapeId: string;
+    title: string | null;
+    description: string | null;
+    decorative: boolean;
+}
+/** A new table of `rows` by `columns` cells, 1 to 75 each, at `rect` or centered on the slide. */
+export interface TableDraft {
+    name?: string;
+    rect?: ShapeRect;
+    rows: number;
+    columns: number;
+    /** Text per cell, row by row; missing cells stay empty. */
+    cells?: string[][];
+}
+/** Cells from the first row and column to the last, inclusive. */
+export interface TableCellRange {
+    firstRow: number;
+    firstColumn: number;
+    lastRow: number;
+    lastColumn: number;
+}
+/** Which edges of a cell range a border edit draws; `none` clears them all. */
+export type TableBorderEdges = 'all' | 'outside' | 'inside' | 'none' | 'top' | 'bottom' | 'left' | 'right' | 'insideHorizontal' | 'insideVertical';
+/** A border edit: a `#RRGGBB` line, black by default, `widthPt` wide, one point by default. */
+export interface TableBorderDraft {
+    edges: TableBorderEdges;
+    color?: string;
+    widthPt?: number;
+}
+export type TableAxis = 'rows' | 'columns';
+/** `a:tblPr` flags a table style reads; absent ones stay. */
+export interface TableStyleOptions {
+    firstRow?: boolean;
+    lastRow?: boolean;
+    firstCol?: boolean;
+    lastCol?: boolean;
+    bandRow?: boolean;
+    bandCol?: boolean;
+}
 export {};
 
 // ---- wasm/generated/pptx_wasm.d.ts ----
@@ -3301,6 +3485,7 @@ export class PptxDocument {
     addLineJson(args: string): string;
     addPictureJson(args: string): string;
     addShapeJson(args: string): string;
+    addTableJson(args: string): string;
     addTextBoxJson(args: string): string;
     addTextBoxProfiledJson(args: string): string;
     addUndoBoundary(): void;
@@ -3328,6 +3513,7 @@ export class PptxDocument {
     deleteTableRowJson(args: string): string;
     deleteTextJson(args: string): string;
     deleteTextProfiledJson(args: string): string;
+    distributeTableJson(args: string): string;
     /**
      * The session-scoped version token of the committed deck state.
      */
@@ -3364,6 +3550,7 @@ export class PptxDocument {
     insertTextProfiledJson(args: string): string;
     listProposalsJson(): string;
     mediaBytes(part_path: string): Uint8Array;
+    mergeTableCellsJson(args: string): string;
     metafileSvg(part_path: string): Uint8Array | undefined;
     moveShapeJson(args: string): string;
     moveShapeProfiledJson(args: string): string;
@@ -3399,8 +3586,10 @@ export class PptxDocument {
     removeCommentJson(args: string): string;
     removeShapeJson(args: string): string;
     removeShapesJson(args: string): string;
+    replacePictureJson(args: string): string;
     replayJson(envelope: string): string;
     replyToCommentJson(args: string): string;
+    resetPictureJson(args: string): string;
     resizeShapeJson(args: string): string;
     /**
      * The current offset of an anchor from `anchorCaretJson`, or `null` once its story is gone.
@@ -3420,7 +3609,9 @@ export class PptxDocument {
     setCommentStatusJson(args: string): string;
     setParagraphAlignmentJson(args: string): string;
     setParagraphPropertiesJson(args: string): string;
+    setPictureCropJson(args: string): string;
     setShapeAdjustJson(args: string): string;
+    setShapeAltTextJson(args: string): string;
     setShapeFillJson(args: string): string;
     setShapeRectJson(args: string): string;
     setShapeStrokeJson(args: string): string;
@@ -3428,9 +3619,13 @@ export class PptxDocument {
     setSlideLayoutJson(args: string): string;
     setSlideNotesJson(args: string): string;
     setStoryParagraphsJson(args: string): string;
+    setTableCellBordersJson(args: string): string;
+    setTableCellFillJson(args: string): string;
+    setTableStyleOptionsJson(args: string): string;
     setTextLinkJson(args: string): string;
     setUndoCaptureMode(mode: string): void;
     snapshotJson(): string;
+    splitTableCellJson(args: string): string;
     startUpdateObservation(): void;
     storyFormattingJson(args: string): string;
     storyJson(args: string): string;
@@ -3549,6 +3744,7 @@ export interface InitOutput {
     readonly pptxdocument_addLineJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addPictureJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_addTableJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addTextBoxJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addTextBoxProfiledJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addUndoBoundary: (a: number) => void;
@@ -3570,6 +3766,7 @@ export interface InitOutput {
     readonly pptxdocument_deleteTableRowJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_deleteTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_deleteTextProfiledJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_distributeTableJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_documentVersion: (a: number) => [number, number];
     readonly pptxdocument_drainUpdateEvent: (a: number) => [number, number];
     readonly pptxdocument_duplicateShapesJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -3591,6 +3788,7 @@ export interface InitOutput {
     readonly pptxdocument_insertTextProfiledJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_listProposalsJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_mediaBytes: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_mergeTableCellsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_metafileSvg: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_moveShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_moveShapeProfiledJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -3612,8 +3810,10 @@ export interface InitOutput {
     readonly pptxdocument_removeCommentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_removeShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_removeShapesJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_replacePictureJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_replayJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_replyToCommentJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_resetPictureJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_resizeShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_resolveCaretAnchorJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_saveBytes: (a: number) => [number, number, number, number];
@@ -3627,7 +3827,9 @@ export interface InitOutput {
     readonly pptxdocument_setCommentStatusJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setParagraphAlignmentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setParagraphPropertiesJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setPictureCropJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setShapeAdjustJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setShapeAltTextJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setShapeFillJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setShapeRectJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setShapeStrokeJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -3635,9 +3837,13 @@ export interface InitOutput {
     readonly pptxdocument_setSlideLayoutJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setSlideNotesJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setStoryParagraphsJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setTableCellBordersJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setTableCellFillJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setTableStyleOptionsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTextLinkJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setUndoCaptureMode: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_snapshotJson: (a: number) => [number, number, number, number];
+    readonly pptxdocument_splitTableCellJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_startUpdateObservation: (a: number) => [number, number];
     readonly pptxdocument_storyFormattingJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_storyJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -3703,7 +3909,7 @@ import type { PptxExportOptions, PptxExportResult, PptxMarkdownContent, PptxMark
 import type { Proposal, ProposalAcceptance, ProposalDiffSlide, ProposalEdit, ProposalPreview, ProposalStripEntry } from '../proposals';
 import type { PptxEditRequest, PptxEditResult, PptxFindRequest, PptxFindResult, PptxReadRequest, PptxReadResult, PptxTextField, PptxValidationResult } from '../edits';
 import type { CollaborationReplica, CollaborationUpdateOrigin } from '../collaboration/types';
-import type { CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ArrangeMode, ArrangeRelative, LineDraft, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt } from '../types';
+import type { CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ArrangeMode, ArrangeRelative, LineDraft, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions } from '../types';
 export type WasmInitInput = InitInput | Promise<InitInput>;
 export interface InspectPresentationOptions {
     includeMedia?: boolean;
@@ -3865,6 +4071,28 @@ export interface PresentationHandle extends CollaborationReplica {
     deleteTableRow(slideId: string, shapeId: string, index: number): TableReceipt;
     insertTableColumn(slideId: string, shapeId: string, index: number, position: 'before' | 'after', cells?: readonly string[], width?: 'split' | 'copy'): TableReceipt;
     deleteTableColumn(slideId: string, shapeId: string, index: number): TableReceipt;
+    /** Adds a table on top of the slide; one undo step. */
+    addTable(slideId: string, draft: TableDraft): ShapeReceipt;
+    /** A solid `#RRGGBB` fill on the range's cells, grown to whole merges; `null` gives them no fill. */
+    setTableCellFill(slideId: string, shapeId: string, range: TableCellRange, color: string | null): TableReceipt;
+    /** Draws or clears borders on the edges of a range of cells. */
+    setTableCellBorders(slideId: string, shapeId: string, range: TableCellRange, border: TableBorderDraft): TableReceipt;
+    /** Merges the range, grown to whole merges, moving its text into its first cell. */
+    mergeTableCells(slideId: string, shapeId: string, range: TableCellRange): TableReceipt;
+    /** Splits the merged cell covering `row`, `column` back into its cells. */
+    splitTableCell(slideId: string, shapeId: string, row: number, column: number): TableReceipt;
+    /** Gives the rows or columns of `range`, or of the whole table, the same size. */
+    distributeTable(slideId: string, shapeId: string, axis: TableAxis, range?: TableCellRange): TableReceipt;
+    /** Turns the table style's header and total rows, first and last columns and bands on or off. */
+    setTableStyleOptions(slideId: string, shapeId: string, options: TableStyleOptions): TableReceipt;
+    /** Crops a picture by fractions of its image, moving its frame so the image stays in place. */
+    setPictureCrop(slideId: string, shapeId: string, crop: PictureCropFractions): PictureReceipt;
+    /** Puts a new image in a picture's frame, cropped around its center to fill it. */
+    replacePicture(slideId: string, shapeId: string, media: PictureMedia): PictureReceipt;
+    /** Shows a picture's whole image again; with `size`, at its own size fitted to the slide. */
+    resetPicture(slideId: string, shapeId: string, size?: boolean): PictureReceipt;
+    /** Sets a shape's alternative text; absent fields stay and empty strings clear them. */
+    setShapeAltText(slideId: string, shapeId: string, altText: AltTextDraft): AltTextReceipt;
     /** Throws the refusal the matching table edit would throw, without changing the deck. */
     checkTableEdit(method: 'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn', slideId: string, shapeId: string, index: number, position?: 'before' | 'after', cells?: readonly string[], width?: 'split' | 'copy'): void;
     insertSlide(index: number, layoutPartPath?: string, options?: {
@@ -3973,7 +4201,7 @@ export declare class PresentationPeerError extends Error {
     readonly code: string;
     constructor(code: string, message: string);
 }
-declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
+declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
 /** @internal */
 export type PresentationReplayOp = {
     [K in typeof replayMethods[number]]: {

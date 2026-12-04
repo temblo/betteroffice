@@ -25,6 +25,7 @@ import { canMoveShape, canResizeShape, drawnOrientation, effectiveShapeRect, fin
   parentSpace, shapePath } from './commandShapes';
 import { ownRotation, parentVector, uprightSpace } from './commandParentSpace';
 import { groupable } from './commandOperations';
+import { expandedRange, mergeOrigin, tableGraphic } from './commandCells';
 import {
   decodeTiffImage, decodeFontFace, initWasm, openPresentation, presentationMetadata, presentationStoryFormatting,
   presentationDeleteTextJoiningParagraphs, type PresentationCommandReadResult,
@@ -49,7 +50,8 @@ import { findLine, hitGeometry, indexHitGeometry, navigateGeometry, transformedR
 import {
   CommandOutcomeUnknown, PRESENTATION_COMMAND_ADMISSION,
   type PresentationCommandAck,
-  type PresentationCommandEditState, type PresentationCommandArrangementState,
+  type PresentationCommandEditState, type PresentationCommandArrangementState, type PresentationCommandPictureState,
+  type PresentationCommandTableCell, type PresentationCommandTableState,
   type PresentationCommandEnvelope,
   type PresentationCommandFence,
   type PresentationCommandFrame,
@@ -138,6 +140,7 @@ export function registerPresentationCommandHandlers(
     | { kind: 'activation'; slideId: string }
     | { kind: 'mode'; readOnly: boolean }
     | { kind: 'selection'; selection: PresentationCommandSelection | null }
+    | { kind: 'cells'; selection: PresentationCommandSelection; cells: NonNullable<typeof cellRange> }
     | { kind: 'compositionStart'; id: string; selection: PresentationCommandSelection }
     | { kind: 'compositionEnd' }
     | { kind: 'noop' }
@@ -205,6 +208,8 @@ export function registerPresentationCommandHandlers(
   let activeSlideId: string | null = null;
   let selection: PresentationCommandSelection | null = null;
   let objectSelection: PresentationCommandObjectSelection | null = null;
+  /** Table cells selected for the cell commands, while the caret stays in that table. */
+  let cellRange: { slideId: string; shapeId: string; anchor: PresentationCommandTableCell; focus: PresentationCommandTableCell } | null = null;
   /** Every selected shape while several are, valid while the leading object keeps `token`. */
   let extra: { token: string; ids: string[] } | null = null;
   let nextObjectToken = 0;
@@ -568,7 +573,7 @@ export function registerPresentationCommandHandlers(
   function structuralSelection(method: string, result: unknown): string[] | undefined {
     const value = result as { shapeId?: string; shapeIds?: string[] } | undefined;
     switch (method) {
-      case 'groupShapes': case 'addLine': return value?.shapeId ? [value.shapeId] : [];
+      case 'groupShapes': case 'addLine': case 'addTable': return value?.shapeId ? [value.shapeId] : [];
       case 'ungroupShapes': case 'duplicateShapes': return value?.shapeIds ?? [];
       case 'removeShapes': return [];
       default: return undefined;
@@ -843,7 +848,11 @@ export function registerPresentationCommandHandlers(
         fill: shape.fill?.type === 'none' ? null : color(shape.resolvedFillColor), stroke: color(shape.resolvedOutlineColor),
         strokeWidth: shape.resolvedOutlineColor ? (shape.outline?.width ?? 12700) / 12700 : null,
         adjustments: shape.adjustValues, order: order >= 0 ? { index: order, count: slide.shapes.length } : null,
-        ...(arrangement ? { arrangement } : {}) }
+        ...(arrangement ? { arrangement } : {}),
+        ...(arrangement && arrangement.shapeIds.length > 1 ? {} : {
+          picture: shape.kind === 'picture' ? { crop: pictureCrop(slide.id, shape) } : null,
+          altText: { title: shape.title ?? '', description: shape.description ?? '', decorative: shape.decorative ?? false },
+        }) }
         : arrangement && slide ? { formattable: false, geometry: null, fill: null, stroke: null, strokeWidth: null, adjustments: {},
           order: null, arrangement } : null, canUndo: opened.canUndo(), canRedo: opened.canRedo(),
       toolbar: { target: selection ? { slideId: selection.slideId, shapeId: selection.shapeId,
@@ -851,9 +860,61 @@ export function registerPresentationCommandHandlers(
       textContext: selection ? selection.kind === 'shape' ? 'shape'
         : selection.anchor === selection.focus ? 'caret' : 'range' : null,
       storedMarks: Object.fromEntries(Object.entries(storedMarks).filter(([, value]) => value !== undefined)), formatting, alignment,
-      paragraph, link, hyperlink: link && link !== 'mixed' && link.kind === 'url' ? { url: link.href } : null, table: selection && selection.kind !== 'shape' ? stories.get(storyKey(selection))?.table ?? null : null,
+      paragraph, link, hyperlink: link && link !== 'mixed' && link.kind === 'url' ? { url: link.href } : null, table: tableState(opened),
       canEditText: selection !== null && !readOnly, echoRun } };
     return lastEditState;
+  }
+
+  /** The fractions of a picture's image its crop cuts away: what an edit set, else the file's as drawn. */
+  function pictureCrop(slideId: string, shape: ShapeSnapshot): PresentationCommandPictureState['crop'] {
+    if (shape.crop) {
+      const { left, top, right, bottom } = shape.crop;
+      return { left: left / 100_000, top: top / 100_000, right: right / 100_000, bottom: bottom / 100_000 };
+    }
+    const find = (primitives: readonly SlidePrimitive[]): SlidePrimitive | undefined => {
+      for (const primitive of primitives) {
+        if (primitive.kind === 'image' && primitive.shapeId === shape.id) return primitive;
+      }
+      return undefined;
+    };
+    const image = find(layouts.get(slideId)?.list.primitives ?? []);
+    const crop = image?.kind === 'image' ? image.crop ?? {} : {};
+    return { left: crop.left ?? 0, top: crop.top ?? 0, right: crop.right ?? 0, bottom: crop.bottom ?? 0 };
+  }
+
+  /** The caret's table cell, and the cells selected around it, as the cell commands read them. */
+  function tableState(opened: PresentationHandle): PresentationCommandTableState | null {
+    const base = selection && selection.kind !== 'shape' ? stories.get(storyKey(selection))?.table ?? null : null;
+    if (!base || !selection) {
+      cellRange = null;
+      return null;
+    }
+    if (cellRange && (cellRange.slideId !== selection.slideId || cellRange.shapeId !== base.shapeId)) cellRange = null;
+    const slide = opened.snapshot().slides.find((slide) => slide.id === selection!.slideId);
+    const table = tableGraphic(slide ? findShape(slide.shapes, base.shapeId) : null);
+    if (!table) return base;
+    const rows = table.rows.length;
+    const columns = table.grid.length;
+    if (cellRange && [cellRange.anchor, cellRange.focus].some((cell) => cell.row >= rows || cell.column >= columns)) cellRange = null;
+    const from = cellRange?.anchor ?? base;
+    const to = cellRange?.focus ?? base;
+    const range = expandedRange(table, { firstRow: from.row, firstColumn: from.column, lastRow: to.row, lastColumn: to.column });
+    const fills = new Set<string | null>();
+    for (let row = range.firstRow; row <= range.lastRow; row++) {
+      for (let column = range.firstColumn; column <= range.lastColumn; column++) {
+        const fill = (table.rows[row]!.cells[column] as { fill?: { type?: string; color?: { rgb?: string } } }).fill;
+        fills.add(!fill || fill.type === 'none' ? 'none' : fill.type === 'solid' && fill.color?.rgb && /^[0-9a-f]{6}$/i.test(fill.color.rgb)
+          ? `#${fill.color.rgb.toUpperCase()}` : null);
+      }
+    }
+    const origin = mergeOrigin(table, range.firstRow, range.firstColumn);
+    const flags = table.properties ?? {};
+    return { ...base, rows, columns, range, ...(cellRange ? { cells: true } : {}),
+      fill: fills.size === 1 ? [...fills][0]! : null,
+      merged: (origin.rows > 1 || origin.columns > 1) && origin.row === range.firstRow && origin.column === range.firstColumn &&
+        origin.row + origin.rows - 1 === range.lastRow && origin.column + origin.columns - 1 === range.lastColumn,
+      style: { firstRow: flags.firstRow ?? false, lastRow: flags.lastRow ?? false, firstCol: flags.firstCol ?? false,
+        lastCol: flags.lastCol ?? false, bandRow: flags.bandRow ?? false, bandCol: flags.bandCol ?? false } };
   }
 
   function arrangementState(slide: SlideSnapshot, shapes: ShapeSnapshot[]): PresentationCommandArrangementState | null {
@@ -1265,6 +1326,26 @@ export function registerPresentationCommandHandlers(
         : inside >= 0 && inside < path.length - 1 ? inside + 1 : 0;
       return choose(path[depth]!.id);
     }
+    if (command.kind === 'selectTableCells') {
+      if (composition) return 'invalid-composition';
+      const { slideId, shapeId, anchor: from, focus: to } = command.payload;
+      if (typeof slideId !== 'string' || slideId !== activeSlideId || typeof shapeId !== 'string') return 'bad-target';
+      const slide = presentation().snapshot().slides.find((slide) => slide.id === slideId);
+      const shape = slide ? findShape(slide.shapes, shapeId) : null;
+      const table = tableGraphic(shape);
+      if (!shape || !table) return 'bad-target';
+      const cell = (value: unknown): value is PresentationCommandTableCell => Boolean(value && typeof value === 'object') &&
+        Number.isSafeInteger((value as PresentationCommandTableCell).row) && Number.isSafeInteger((value as PresentationCommandTableCell).column) &&
+        (value as PresentationCommandTableCell).row >= 0 && (value as PresentationCommandTableCell).row < table.rows.length &&
+        (value as PresentationCommandTableCell).column >= 0 && (value as PresentationCommandTableCell).column < table.grid.length;
+      if (!cell(from) || !cell(to)) return 'invalid-payload';
+      const origin = mergeOrigin(table, from.row, from.column);
+      const story = shape.textStories[origin.row * table.grid.length + origin.column];
+      const caret: PresentationCommandSelection = { slideId, shapeId, storyId: story?.id ?? '', anchor: 0, focus: 0, affinity: 'downstream' };
+      if (!story || !target(caret)) return 'bad-target';
+      return { kind: 'cells', selection: caret, cells: { slideId, shapeId, anchor: { row: from.row, column: from.column },
+        focus: { row: to.row, column: to.column } } };
+    }
     if (command.kind === 'moveShape' || command.kind === 'setShapeRect') {
       const relativeMove = command.kind === 'moveShape' && 'delta' in command.payload ? command.payload : null;
       const relativeResize = command.kind === 'setShapeRect' && 'delta' in command.payload ? command.payload : null;
@@ -1650,6 +1731,18 @@ export function registerPresentationCommandHandlers(
   function apply(command: PresentationCommandEnvelope, admitted: Admission): boolean {
     const opened = presentation();
     if (admitted.kind === 'noop') return false;
+    if (['selection', 'object', 'transform', 'text', 'compositionStart', 'activation', 'insertion', 'insertSlide'].includes(admitted.kind)) {
+      cellRange = null;
+    }
+    if (admitted.kind === 'cells') {
+      objectSelection = null;
+      extra = null;
+      clearMarks();
+      selection = admitted.selection;
+      cellRange = admitted.cells;
+      activeSlideId = selection.slideId;
+      return false;
+    }
     if (admitted.kind === 'remote') {
       const selected = selection ? anchor(selection) : null;
       const composed = composition ? anchor(composition.selection) : null;
@@ -1952,7 +2045,7 @@ export function registerPresentationCommandHandlers(
         status: command.kind === 'compositionCommit' && command.payload.text === '' ? 'cancelled'
           : committed || admitted.kind === 'invoke' && admitted.method === 'propose' ||
           admitted.kind === 'format' || admitted.kind === 'alignment' || admitted.kind === 'paragraph' || admitted.kind === 'link' ||
-          admitted.kind === 'font' || admitted.kind === 'activation' || admitted.kind === 'selection' || admitted.kind === 'object' || command.kind === 'setReadOnly' ||
+          admitted.kind === 'font' || admitted.kind === 'activation' || admitted.kind === 'selection' || admitted.kind === 'cells' || admitted.kind === 'object' || command.kind === 'setReadOnly' ||
           command.kind === 'compositionStart' || command.kind === 'compositionEnd' ? 'applied' : 'noop',
         committed };
       outcomes.set(command.seq, outcome);
