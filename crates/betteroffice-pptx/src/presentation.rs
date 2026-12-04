@@ -537,6 +537,11 @@ impl Presentation {
         Ok(self.session.slide_ids()?)
     }
 
+    /// Each slide's id and whether the slideshow skips it, in deck order.
+    pub fn slide_visibility(&self) -> Result<Vec<(String, bool)>> {
+        Ok(self.session.slide_visibility()?)
+    }
+
     pub fn story(&self, story_id: &str) -> Result<StorySnapshot> {
         Ok(self.session.story(story_id)?)
     }

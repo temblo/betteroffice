@@ -723,6 +723,19 @@ impl DeckSession {
     }
 
     /// The deck's sections in order.
+    /// Each slide's id and whether the slideshow skips it, in deck order.
+    pub fn slide_visibility(&self) -> EditResult<Vec<(String, bool)>> {
+        let txn = self.doc.transact();
+        crate::deck::live_slide_ids(&txn)?
+            .into_iter()
+            .map(|id| {
+                let slide = crate::deck::slide_ref(&txn, &id)?;
+                let hidden = slide_hidden(&slide, &txn, &self.package).unwrap_or(false);
+                Ok((id, hidden))
+            })
+            .collect()
+    }
+
     pub fn sections(&self) -> EditResult<Vec<SectionSnapshot>> {
         section_snapshots(&self.doc.transact())
     }

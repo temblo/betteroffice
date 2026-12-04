@@ -116,7 +116,7 @@ impl Presentation {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn backstop_renderer() -> Result<Option<SlideRenderer>> {
+pub(crate) fn backstop_renderer() -> Result<Option<SlideRenderer>> {
     let mut renderer = SlideRenderer::new();
     for (bold, italic, bytes) in base_latin::faces() {
         renderer.register_fallback_font(base_latin::FAMILY, bold, italic, bytes)?;
@@ -125,7 +125,7 @@ fn backstop_renderer() -> Result<Option<SlideRenderer>> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn backstop_renderer() -> Result<Option<SlideRenderer>> {
+pub(crate) fn backstop_renderer() -> Result<Option<SlideRenderer>> {
     Ok(None)
 }
 

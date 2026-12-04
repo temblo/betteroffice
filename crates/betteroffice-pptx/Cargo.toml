@@ -18,9 +18,14 @@ fonts-latin = ["fonts", "betteroffice-fonts/fonts-latin"]
 fonts-intl = ["fonts", "betteroffice-fonts/fonts-intl"]
 fonts-cjk = ["fonts", "betteroffice-fonts/fonts-cjk"]
 raster = ["dep:pptx-raster", "dep:base-latin"]
+pdf = ["raster", "dep:krilla", "dep:ooxml-drawingml", "dep:ooxml-raster", "dep:ooxml-text"]
 
 [dependencies]
 betteroffice-fonts = { workspace = true }
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images"], optional = true }
+ooxml-drawingml = { workspace = true, optional = true }
+ooxml-raster = { workspace = true, optional = true }
+ooxml-text = { workspace = true, optional = true }
 pptx-edit = { workspace = true, features = ["engine", "metafile-svg"] }
 pptx-parse.workspace = true
 pptx-raster = { workspace = true, optional = true }
@@ -30,6 +35,7 @@ pptx-render.workspace = true
 base-latin = { workspace = true, optional = true }
 
 [dev-dependencies]
+lopdf = "0.42"
 ooxml-opc.workspace = true
 png = "0.18"
 serde = { version = "1", features = ["derive"] }

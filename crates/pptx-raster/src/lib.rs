@@ -1531,7 +1531,45 @@ impl Default for ImageCache {
     }
 }
 
+/// A picture as the raster draws it, its effects applied: straight-alpha RGBA8 rows and the size
+/// in CSS px its pixels span.
+pub struct DecodedPicture {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub intrinsic: (f32, f32),
+}
+
 impl ImageCache {
+    /// Decodes `bytes` as a picture is drawn, within one slide's decode budget; `None` for
+    /// content this backend will not draw. Metafiles draw their text with `fonts`.
+    pub fn decode_picture(
+        &mut self,
+        asset_id: &str,
+        bytes: &[u8],
+        effects: &[pptx_render::ImageEffect],
+        fonts: &FontStore,
+    ) -> Option<DecodedPicture> {
+        let mut budget = ImageBudget::default();
+        let key = (source_hash(asset_id, bytes), effects_fingerprint(effects));
+        let image = self.decode_with_fonts(key, bytes, effects, &mut budget, Some(fonts))?;
+        let rgba = image
+            .pixmap
+            .pixels()
+            .iter()
+            .flat_map(|pixel| {
+                let color = pixel.demultiply();
+                [color.red(), color.green(), color.blue(), color.alpha()]
+            })
+            .collect();
+        Some(DecodedPicture {
+            rgba,
+            width: image.pixmap.width(),
+            height: image.pixmap.height(),
+            intrinsic: image.intrinsic,
+        })
+    }
+
     /// The pixmap for `key`, or `None` for content this backend will not draw.
     /// A miss decodes through `budget` once; failures are not retained.
     #[cfg(test)]
