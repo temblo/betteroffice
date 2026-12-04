@@ -14,7 +14,7 @@ import type { SlicedFontRead } from './commandSlicedFonts';
 import type { DefaultFontFace } from '../../../../shared/pptxDefaultFonts';
 
 export type PresentationCommandAccessMethods = Pick<PresentationHandle,
-  'snapshot' | 'story' | 'findText' | 'validateEdits' | 'exportStructured' | 'exportMarkdown' | 'searchText' | 'listProposals' | 'comments' | 'previewProposal' | 'layoutProposalSlide' | 'layoutProposalDiffSlide' | 'layoutProposalDiffSlideById' | 'proposalSlideStrip' | 'layoutSlide' | 'encodeStateVector' | 'encodeStateAsUpdate'>;
+  'snapshot' | 'story' | 'findText' | 'validateEdits' | 'exportStructured' | 'exportMarkdown' | 'searchText' | 'listProposals' | 'comments' | 'previewProposal' | 'layoutProposalSlide' | 'layoutProposalDiffSlide' | 'layoutProposalDiffSlideById' | 'proposalSlideStrip' | 'layoutSlide' | 'encodeStateVector' | 'encodeStateAsUpdate' | 'slideMotion'>;
 export type PresentationCommandAccessMethod = keyof PresentationCommandAccessMethods;
 export type PresentationCommandAccessResult = ReturnType<PresentationCommandAccessMethods[PresentationCommandAccessMethod]>;
 
@@ -26,14 +26,16 @@ export type PresentationCommandMutationMethods = Pick<PresentationHandle,
   'groupShapes' | 'ungroupShapes' | 'removeShapes' | 'duplicateShapes' | 'addLine' | 'bringShapeToFront' |
   'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal' |
   'setSlidesLayout' | 'setSlideHidden' | 'setSlidesHidden' | 'setSlideBackground' | 'setSlidesBackground' | 'addSection' |
-  'renameSection' | 'removeSection' | 'moveSection' | 'setSlideSize' | 'materializeMasters'>;
+  'renameSection' | 'removeSection' | 'moveSection' | 'setSlideSize' | 'materializeMasters' |
+  'setSlideTransition' | 'setSlidesTransition' | 'addAnimation' | 'setAnimation' | 'removeAnimation' | 'moveAnimation'>;
 export const PRESENTATION_COMMAND_MUTATIONS = ['insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn',
   'addTable', 'setTableCellFill', 'setTableCellBorders', 'mergeTableCells', 'splitTableCell', 'distributeTable',
   'setTableStyleOptions', 'setPictureCrop', 'replacePicture', 'resetPicture', 'setShapeAltText', 'setShapeFill', 'setShapeStroke', 'setShapeAdjust', 'removeShape',
   'setShapeTransforms', 'arrangeShapes', 'groupShapes', 'ungroupShapes', 'removeShapes', 'duplicateShapes', 'addLine',
   'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward', 'insertSlide', 'deleteSlide', 'moveSlide', 'duplicateSlide', 'deleteSlides', 'moveSlides', 'duplicateSlides', 'setSlideNotes', 'addComment', 'replyToComment', 'setCommentStatus', 'setCommentPosition', 'removeComment', 'setCommentFlavor', 'propose', 'acceptProposal', 'rejectProposal',
   'setSlidesLayout', 'setSlideHidden', 'setSlidesHidden', 'setSlideBackground', 'setSlidesBackground', 'addSection', 'renameSection',
-  'removeSection', 'moveSection', 'setSlideSize', 'materializeMasters'] as const satisfies readonly (keyof PresentationCommandMutationMethods)[];
+  'removeSection', 'moveSection', 'setSlideSize', 'materializeMasters',
+  'setSlideTransition', 'setSlidesTransition', 'addAnimation', 'setAnimation', 'removeAnimation', 'moveAnimation'] as const satisfies readonly (keyof PresentationCommandMutationMethods)[];
 
 export type PresentationCommandMutation = { [K in keyof PresentationCommandMutationMethods]: {
   method: K; args: Parameters<PresentationCommandMutationMethods[K]>;

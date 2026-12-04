@@ -6,6 +6,7 @@ import type { PresentationCommandMutation } from './commandProtocol';
 import { findShape, findTopLevelShape } from './commandShapes';
 import { prepareCellsAndPictures } from './commandCells';
 import { prepareDesign } from './commandDesign';
+import { prepareMotion } from './commandMotion';
 import type { ArrangeMode, ArrangeRelative, LineDraft, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeTransformEntry, SlideSnapshot } from '../types';
 
 export function prepareCommandOperation(handle: PresentationHandle, mutation: PresentationCommandMutation): (() => unknown) | null {
@@ -232,6 +233,8 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
   }
   const design = prepareDesign(handle, snapshot, mutation);
   if (design !== undefined) return design;
+  const motion = prepareMotion(handle, snapshot, mutation);
+  if (motion !== undefined) return motion;
   const slide = snapshot.slides.find((slide) => slide.id === args[0]);
   if (!slide) return null;
   if (method === 'setSlideNotes') return text(args[1]) ? () => handle.setSlideNotes(slide.id, args[1]) : null;

@@ -70,6 +70,10 @@ export interface PresentationSlideSummary {
   sectionId?: string;
   /** Its own background; absent when it shows its layout's or master's. */
   background?: SlideBackgroundSummary;
+  /** The kind of its transition; absent without one. */
+  transition?: string;
+  /** How many effects it plays; absent without any. */
+  animations?: number;
 }
 
 export interface PresentationSlideLayoutSummary {

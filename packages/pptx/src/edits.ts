@@ -15,6 +15,14 @@ import type {
   ValidationSuccess,
 } from '../../../shared/host-contracts/edits';
 import type {
+  AnimationClass,
+  AnimationDirection,
+  AnimationEffectName,
+  AnimationPatch,
+  AnimationTrigger,
+  SlideTransitionPatch,
+} from './types';
+import type {
   PictureCropFractions,
   PictureMedia,
   PlaceholderMapping,
@@ -281,10 +289,40 @@ export type PptxEditStep =
    * factor to fit, centred: places, sizes, the text sizes runs set, line widths, text insets and
    * comment places. `keep` leaves it in place.
    */
-  | { op: 'setSlideSize'; size: SlideSize; mode?: SlideSizeMode };
+  | { op: 'setSlideSize'; size: SlideSize; mode?: SlideSizeMode }
+  /** Changes the slide's transition: each field given replaces that field. */
+  | { op: 'setSlideTransition'; target: PptxSlideTarget; transition: SlideTransitionPatch }
+  /**
+   * Adds an effect on a shape at the top of its slide, last in the sequence or at `index`; the
+   * receipt names it in `animationIds`. A by-paragraph build takes a shape with text.
+   */
+  | {
+      op: 'addAnimation';
+      target: PptxShapeTarget;
+      class: Exclude<AnimationClass, 'path' | 'verb' | 'media'>;
+      effect: AnimationEffectName;
+      direction?: AnimationDirection;
+      amount?: number;
+      trigger?: AnimationTrigger;
+      delayMs?: number;
+      durationMs?: number;
+      byParagraph?: boolean;
+      index?: number;
+    }
+  /** Changes an effect's settings; an effect the deck does not model takes only a trigger or delay. */
+  | { op: 'setAnimation'; target: PptxAnimationTarget; patch: AnimationPatch }
+  | { op: 'removeAnimation'; target: PptxAnimationTarget }
+  /** Moves an effect to `index` of its slide's sequence. */
+  | { op: 'moveAnimation'; target: PptxAnimationTarget; index: number };
 
 export interface PptxSectionTarget {
   sectionId: string;
+}
+
+/** One effect of a slide's sequence. */
+export interface PptxAnimationTarget {
+  slideId: string;
+  animationId: string;
 }
 
 export interface PptxEditRequest {
@@ -315,7 +353,8 @@ export type PptxEditTarget =
   | ({ kind: 'shape' } & PptxShapeTarget)
   | ({ kind: 'slide' } & PptxSlideTarget)
   | ({ kind: 'section' } & PptxSectionTarget)
-  | { kind: 'deck' };
+  | { kind: 'deck' }
+  | ({ kind: 'animation' } & PptxAnimationTarget);
 
 export type PptxEditFailure = OperationFailure<PptxEditFailureCode, PptxEditTarget>;
 
@@ -335,6 +374,8 @@ export interface PptxEditReceipt {
   slideIds?: string[];
   /** The section `addSection` made. */
   sectionIds?: string[];
+  /** The effect `addAnimation` made. */
+  animationIds?: string[];
 }
 
 /** What one step would do at its resolved pre-batch target; it cannot be committed later. */

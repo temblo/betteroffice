@@ -2090,7 +2090,8 @@ export function registerPresentationCommandHandlers(
       }
       throughSeq = command.seq;
       version = presentation().version();
-      if (committed && (admitted.kind === 'invoke' || admitted.kind === 'batch') && metadataVersion !== version) refreshMetadata();
+      if (committed && (admitted.kind === 'invoke' || admitted.kind === 'batch' || admitted.kind === 'history' ||
+        admitted.kind === 'remote') && metadataVersion !== version) refreshMetadata();
       metadataVersion = version;
       if (committed) projection.commit(version);
       if (!versions.has(version) && version !== retainedBasis?.version) versions.set(version, throughSeq);
@@ -2410,6 +2411,7 @@ export function registerPresentationCommandHandlers(
         case 'listProposals': return opened.listProposals();
         case 'previewProposal': return opened.previewProposal(args[0] as string);
         case 'layoutSlide': return withDefaultPaintFonts(opened.layoutSlide(args[0] as number));
+        case 'slideMotion': return opened.slideMotion(args[0] as string);
         case 'layoutProposalSlide': return withDefaultPaintFonts(opened.layoutProposalSlide(args[0] as string, args[1] as number));
         case 'proposalSlideStrip': return opened.proposalSlideStrip(args[0] as string);
         case 'layoutProposalDiffSlideById':

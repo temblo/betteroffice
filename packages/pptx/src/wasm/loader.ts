@@ -58,6 +58,13 @@ import type {
   CollaborationUpdateOrigin,
 } from '../collaboration/types';
 import type {
+  AnimationDraft,
+  AnimationPatch,
+  AnimationReceipt,
+  SlideMotion,
+  SlideTransitionPatch,
+} from '../types';
+import type {
   CommentFlavor,
   CommentReceipt,
   CommentSnapshot,
@@ -358,6 +365,20 @@ export interface PresentationHandle extends CollaborationReplica {
   setSlideSize(size: SlideSize, mode?: SlideSizeMode): SlideSizeReceipt;
   /** Puts the masters and layouts into the live model, so their shapes take edits; `false` when they already were. */
   materializeMasters(): boolean;
+  /** A slide's transition, its effects and the shapes inside each animated group, for a slideshow. */
+  slideMotion(slideId: string): SlideMotion;
+  /** Changes the fields of a slide's transition `patch` names; `false` when it already was so. */
+  setSlideTransition(slideId: string, patch: SlideTransitionPatch): boolean;
+  /** Changes the transition of the slides. One undo step. */
+  setSlidesTransition(slideIds: readonly string[], patch: SlideTransitionPatch): boolean[];
+  /** Adds an effect on a shape at the top of the slide, last in its sequence or at `draft.index`. */
+  addAnimation(slideId: string, draft: AnimationDraft): AnimationReceipt;
+  /** Changes one effect's settings; `false` when it already was so. */
+  setAnimation(slideId: string, animationId: string, patch: AnimationPatch): boolean;
+  /** Removes one effect from the slide's sequence. */
+  removeAnimation(slideId: string, animationId: string): boolean;
+  /** Moves one effect to `toIndex` of the slide's sequence; `false` when it is already there. */
+  moveAnimation(slideId: string, animationId: string, toIndex: number): boolean;
   /** Lists the masters and layouts in place of the slides in metadata, snapshots and slide-indexed drawing. */
   setMasterView(on: boolean): void;
   masterView(): boolean;
@@ -472,7 +493,7 @@ const replayMethods = [
   'setTableStyleOptions', 'setPictureCrop', 'replacePicture', 'resetPicture', 'setShapeAltText',
   'insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'setSlideNotes', 'setSlideLayout', 'addTextBox', 'addShape', 'addPicture',
   'setSlideHidden', 'setSlideBackground', 'addSection', 'renameSection', 'removeSection', 'moveSection', 'setSlideSize',
-  'materializeMasters',
+  'materializeMasters', 'setSlideTransition', 'addAnimation', 'setAnimation', 'removeAnimation', 'moveAnimation',
   'removeShape', 'moveShape', 'resizeShape', 'setShapeRect', 'setShapeFill', 'setShapeStroke',
   'setShapeAdjust', 'setShapeTransforms', 'arrangeShapes', 'groupShapes', 'ungroupShapes', 'removeShapes',
   'duplicateShapes', 'addLine', 'bringShapeToFront', 'sendShapeToBack', 'bringShapeForward', 'sendShapeBackward',
@@ -1395,6 +1416,28 @@ function openPresentationInternal(
     },
     materializeMasters(): boolean {
       return jsonWasmCall(() => doc.materializeMastersJson(), true);
+    },
+    slideMotion(slideId): SlideMotion {
+      return jsonWasmCall(() => doc.slideMotionJson(JSON.stringify({ slideId })));
+    },
+    setSlideTransition(slideId, transition): boolean {
+      return jsonWasmCall(() => doc.setSlideTransitionJson(JSON.stringify({ slideId, transition })), true);
+    },
+    setSlidesTransition(slideIds, transition): boolean[] {
+      const { selected } = selectedSlides(slideIds);
+      return slideGroup(() => selected.map((id) => handle.setSlideTransition(id, transition)));
+    },
+    addAnimation(slideId, animation): AnimationReceipt {
+      return jsonWasmCall(() => doc.addAnimationJson(JSON.stringify({ slideId, animation })), true);
+    },
+    setAnimation(slideId, animationId, patch): boolean {
+      return jsonWasmCall(() => doc.setAnimationJson(JSON.stringify({ slideId, animationId, patch })), true);
+    },
+    removeAnimation(slideId, animationId): boolean {
+      return jsonWasmCall(() => doc.removeAnimationJson(JSON.stringify({ slideId, animationId })), true);
+    },
+    moveAnimation(slideId, animationId, toIndex): boolean {
+      return jsonWasmCall(() => doc.moveAnimationJson(JSON.stringify({ slideId, animationId, toIndex })), true);
     },
     setMasterView(on): void {
       wasmCall(() => doc.setMasterView(on));

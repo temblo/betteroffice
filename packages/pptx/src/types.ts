@@ -306,6 +306,128 @@ export interface SlideSnapshot {
   /** An image an edit stretched over the slide as its background. */
   backgroundPicture?: { mediaPartPath?: string };
   shapes: ShapeSnapshot[];
+  /** How the slideshow brings the slide in and moves past it; absent without a transition. */
+  transition?: SlideTransition;
+  /** The effects of the slide's main sequence, in the order they play; absent without any. */
+  animations?: AnimationSnapshot[];
+}
+
+/** Transition kinds the slideshow plays; any other kind plays as a cut. */
+export type SlideTransitionKind =
+  | 'none' | 'cut' | 'fade' | 'push' | 'wipe' | 'split' | 'reveal' | 'cover' | 'uncover' | 'zoom';
+
+/**
+ * The way a transition moves: `left`, `right`, `up`, `down` and the diagonals for push, wipe,
+ * cover and uncover; `left` and `right` for reveal; `in` and `out` for zoom; and for split the
+ * axis and the way it opens.
+ */
+export type SlideTransitionDirection =
+  | 'left' | 'right' | 'up' | 'down' | 'leftUp' | 'rightUp' | 'leftDown' | 'rightDown' | 'in' | 'out'
+  | 'horizontalIn' | 'horizontalOut' | 'verticalIn' | 'verticalOut';
+
+/** `p:transition`: how a slide enters in the slideshow, and when the slideshow moves on. */
+export interface SlideTransition {
+  /** A {@link SlideTransitionKind}, or the name of an effect the slideshow plays as a cut. */
+  kind: SlideTransitionKind | (string & {});
+  direction?: SlideTransitionDirection;
+  /** A fade, cut or reveal passes through black. */
+  throughBlack?: boolean;
+  durationMs: number;
+  advanceOnClick: boolean;
+  /** Moves to the next slide this long after the slide starts, its effects done. */
+  advanceAfterMs?: number;
+}
+
+/** A change to a slide's transition: each field given replaces that field. */
+export interface SlideTransitionPatch {
+  kind?: SlideTransitionKind;
+  direction?: SlideTransitionDirection;
+  throughBlack?: boolean;
+  durationMs?: number;
+  advanceOnClick?: boolean;
+  /** `null` stops advancing after a time. */
+  advanceAfterMs?: number | null;
+}
+
+export type AnimationClass = 'entrance' | 'exit' | 'emphasis' | 'path' | 'verb' | 'media';
+
+/** When an effect starts: on a click, with the effect before it, or once it ends. */
+export type AnimationTrigger = 'onClick' | 'withPrevious' | 'afterPrevious';
+
+/** Entrance and exit effects the slideshow plays; an exit's `growTurn` shrinks and turns. */
+export type AnimationEntranceEffect = 'appear' | 'fade' | 'fly' | 'float' | 'wipe' | 'zoom' | 'growTurn';
+export type AnimationEmphasisEffect = 'pulse' | 'spin' | 'growShrink' | 'transparency';
+export type AnimationEffectName = AnimationEntranceEffect | AnimationEmphasisEffect;
+
+/**
+ * An effect's direction: where `fly` and `wipe` come from or go to (`bottom`, `left`, `right`,
+ * `top`), the way `float` moves (`up`, `down`), the centre `zoom` uses (`object`, `slide`), the
+ * way `spin` turns (`clockwise`, `counterClockwise`) and the sides `growShrink` scales (`both`,
+ * `horizontal`, `vertical`).
+ */
+export type AnimationDirection =
+  | 'bottom' | 'left' | 'right' | 'top' | 'up' | 'down' | 'object' | 'slide' | 'clockwise' | 'counterClockwise'
+  | 'both' | 'horizontal' | 'vertical';
+
+/** One effect of a slide's main sequence. */
+export interface AnimationSnapshot {
+  id: string;
+  /** The shape it plays on; `null` for an effect on something the deck does not model. */
+  shapeId: string | null;
+  class: AnimationClass;
+  /** A modeled effect; absent for one the slideshow plays as appear or disappear. */
+  effect?: AnimationEffectName;
+  direction?: AnimationDirection;
+  /** Degrees of a spin, the percent a grow or shrink scales to, or how transparent in percent. */
+  amount?: number;
+  trigger: AnimationTrigger;
+  delayMs: number;
+  durationMs: number;
+  /** The text builds one first-level paragraph after another, each its own step. */
+  byParagraph?: boolean;
+  /** The first and last paragraph an effect on part of the text plays on. */
+  paragraphs?: [number, number];
+}
+
+/** A new effect on a shape at the top of its slide. */
+export interface AnimationDraft {
+  shapeId: string;
+  class: 'entrance' | 'exit' | 'emphasis';
+  effect: AnimationEffectName;
+  direction?: AnimationDirection;
+  amount?: number;
+  trigger?: AnimationTrigger;
+  delayMs?: number;
+  durationMs?: number;
+  byParagraph?: boolean;
+  /** Its place in the slide's sequence; last when omitted. */
+  index?: number;
+}
+
+/** A change to an effect: each field given replaces that setting. */
+export interface AnimationPatch {
+  class?: 'entrance' | 'exit' | 'emphasis';
+  effect?: AnimationEffectName;
+  direction?: AnimationDirection;
+  amount?: number;
+  trigger?: AnimationTrigger;
+  delayMs?: number;
+  durationMs?: number;
+  byParagraph?: boolean;
+}
+
+export interface AnimationReceipt {
+  slideId: string;
+  animationId: string;
+  index: number;
+}
+
+/** What a slideshow needs to play a slide. */
+export interface SlideMotion {
+  transition?: SlideTransition;
+  animations?: AnimationSnapshot[];
+  /** The shapes under each animated group, by the group's id. */
+  members?: Record<string, string[]>;
 }
 
 export interface DeckSnapshot {

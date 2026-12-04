@@ -104,6 +104,7 @@ export interface PptxPresence {
  * within one session; they are not promised to survive save and reopen.
  */
 import type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess } from '../../../shared/host-contracts/edits';
+import type { AnimationClass, AnimationDirection, AnimationEffectName, AnimationPatch, AnimationTrigger, SlideTransitionPatch } from './types';
 import type { PictureCropFractions, PictureMedia, PlaceholderMapping, SlideSize, SlideSizeMode, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions } from './types';
 import type { ArrangeMode, ArrangeRelative, HyperlinkTarget, LineDraft, ParagraphAlignment, ParagraphPropertiesPatch, ShapeFill, ShapeOutline, ShapeRect, ShapeStroke, SlideSnapshot, TextAutofitMode, TextStyle, TextStylePatch, ZOrder } from './types';
 export type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess, } from '../../../shared/host-contracts/edits';
@@ -496,9 +497,52 @@ export type PptxEditStep = {
     op: 'setSlideSize';
     size: SlideSize;
     mode?: SlideSizeMode;
+}
+/** Changes the slide's transition: each field given replaces that field. */
+ | {
+    op: 'setSlideTransition';
+    target: PptxSlideTarget;
+    transition: SlideTransitionPatch;
+}
+/**
+ * Adds an effect on a shape at the top of its slide, last in the sequence or at `index`; the
+ * receipt names it in `animationIds`. A by-paragraph build takes a shape with text.
+ */
+ | {
+    op: 'addAnimation';
+    target: PptxShapeTarget;
+    class: Exclude<AnimationClass, 'path' | 'verb' | 'media'>;
+    effect: AnimationEffectName;
+    direction?: AnimationDirection;
+    amount?: number;
+    trigger?: AnimationTrigger;
+    delayMs?: number;
+    durationMs?: number;
+    byParagraph?: boolean;
+    index?: number;
+}
+/** Changes an effect's settings; an effect the deck does not model takes only a trigger or delay. */
+ | {
+    op: 'setAnimation';
+    target: PptxAnimationTarget;
+    patch: AnimationPatch;
+} | {
+    op: 'removeAnimation';
+    target: PptxAnimationTarget;
+}
+/** Moves an effect to `index` of its slide's sequence. */
+ | {
+    op: 'moveAnimation';
+    target: PptxAnimationTarget;
+    index: number;
 };
 export interface PptxSectionTarget {
     sectionId: string;
+}
+/** One effect of a slide's sequence. */
+export interface PptxAnimationTarget {
+    slideId: string;
+    animationId: string;
 }
 export interface PptxEditRequest {
     /** The version the targets were read at; a changed deck refuses with `stale-version`. */
@@ -521,7 +565,9 @@ export type PptxEditTarget = PptxTextTarget | ({
     kind: 'section';
 } & PptxSectionTarget) | {
     kind: 'deck';
-};
+} | ({
+    kind: 'animation';
+} & PptxAnimationTarget);
 export type PptxEditFailure = OperationFailure<PptxEditFailureCode, PptxEditTarget>;
 export type PptxEditRefusal = OperationRefusal<PptxEditFailure>;
 /** What one step did. Text targets describe the final state; a deletion reports its collapsed boundary. */
@@ -538,6 +584,8 @@ export interface PptxEditReceipt {
     slideIds?: string[];
     /** The section `addSection` made. */
     sectionIds?: string[];
+    /** The effect `addAnimation` made. */
+    animationIds?: string[];
 }
 /** What one step would do at its resolved pre-batch target; it cannot be committed later. */
 export interface PptxEditPreview {
@@ -1128,11 +1176,11 @@ import type { DeckSnapshot, HyperlinkTarget, MasterSummary, ParagraphAlignment, 
 import type { PresentationSessionOpenOptions, PresentationSlideLayoutSummary, PresentationSlideSummary, PresentationWireFrame } from './methods';
 import type { SlicedFontRead } from './commandSlicedFonts';
 import type { DefaultFontFace } from '../../../../shared/pptxDefaultFonts';
-export type PresentationCommandAccessMethods = Pick<PresentationHandle, 'snapshot' | 'story' | 'findText' | 'validateEdits' | 'exportStructured' | 'exportMarkdown' | 'searchText' | 'listProposals' | 'comments' | 'previewProposal' | 'layoutProposalSlide' | 'layoutProposalDiffSlide' | 'layoutProposalDiffSlideById' | 'proposalSlideStrip' | 'layoutSlide' | 'encodeStateVector' | 'encodeStateAsUpdate'>;
+export type PresentationCommandAccessMethods = Pick<PresentationHandle, 'snapshot' | 'story' | 'findText' | 'validateEdits' | 'exportStructured' | 'exportMarkdown' | 'searchText' | 'listProposals' | 'comments' | 'previewProposal' | 'layoutProposalSlide' | 'layoutProposalDiffSlide' | 'layoutProposalDiffSlideById' | 'proposalSlideStrip' | 'layoutSlide' | 'encodeStateVector' | 'encodeStateAsUpdate' | 'slideMotion'>;
 export type PresentationCommandAccessMethod = keyof PresentationCommandAccessMethods;
 export type PresentationCommandAccessResult = ReturnType<PresentationCommandAccessMethods[PresentationCommandAccessMethod]>;
-export type PresentationCommandMutationMethods = Pick<PresentationHandle, 'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn' | 'addTable' | 'setTableCellFill' | 'setTableCellBorders' | 'mergeTableCells' | 'splitTableCell' | 'distributeTable' | 'setTableStyleOptions' | 'setPictureCrop' | 'replacePicture' | 'resetPicture' | 'setShapeAltText' | 'setShapeFill' | 'setShapeStroke' | 'setShapeAdjust' | 'removeShape' | 'setShapeTransforms' | 'arrangeShapes' | 'groupShapes' | 'ungroupShapes' | 'removeShapes' | 'duplicateShapes' | 'addLine' | 'bringShapeToFront' | 'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal' | 'setSlidesLayout' | 'setSlideHidden' | 'setSlidesHidden' | 'setSlideBackground' | 'setSlidesBackground' | 'addSection' | 'renameSection' | 'removeSection' | 'moveSection' | 'setSlideSize' | 'materializeMasters'>;
-export declare const PRESENTATION_COMMAND_MUTATIONS: readonly ["insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "setShapeFill", "setShapeStroke", "setShapeAdjust", "removeShape", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "insertSlide", "deleteSlide", "moveSlide", "duplicateSlide", "deleteSlides", "moveSlides", "duplicateSlides", "setSlideNotes", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "setSlidesLayout", "setSlideHidden", "setSlidesHidden", "setSlideBackground", "setSlidesBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters"];
+export type PresentationCommandMutationMethods = Pick<PresentationHandle, 'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn' | 'addTable' | 'setTableCellFill' | 'setTableCellBorders' | 'mergeTableCells' | 'splitTableCell' | 'distributeTable' | 'setTableStyleOptions' | 'setPictureCrop' | 'replacePicture' | 'resetPicture' | 'setShapeAltText' | 'setShapeFill' | 'setShapeStroke' | 'setShapeAdjust' | 'removeShape' | 'setShapeTransforms' | 'arrangeShapes' | 'groupShapes' | 'ungroupShapes' | 'removeShapes' | 'duplicateShapes' | 'addLine' | 'bringShapeToFront' | 'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal' | 'setSlidesLayout' | 'setSlideHidden' | 'setSlidesHidden' | 'setSlideBackground' | 'setSlidesBackground' | 'addSection' | 'renameSection' | 'removeSection' | 'moveSection' | 'setSlideSize' | 'materializeMasters' | 'setSlideTransition' | 'setSlidesTransition' | 'addAnimation' | 'setAnimation' | 'removeAnimation' | 'moveAnimation'>;
+export declare const PRESENTATION_COMMAND_MUTATIONS: readonly ["insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "setShapeFill", "setShapeStroke", "setShapeAdjust", "removeShape", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "insertSlide", "deleteSlide", "moveSlide", "duplicateSlide", "deleteSlides", "moveSlides", "duplicateSlides", "setSlideNotes", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "setSlidesLayout", "setSlideHidden", "setSlidesHidden", "setSlideBackground", "setSlidesBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "setSlideTransition", "setSlidesTransition", "addAnimation", "setAnimation", "removeAnimation", "moveAnimation"];
 export type PresentationCommandMutation = {
     [K in keyof PresentationCommandMutationMethods]: {
         method: K;
@@ -2144,6 +2192,10 @@ export interface PresentationSlideSummary {
     sectionId?: string;
     /** Its own background; absent when it shows its layout's or master's. */
     background?: SlideBackgroundSummary;
+    /** The kind of its transition; absent without one. */
+    transition?: string;
+    /** How many effects it plays; absent without any. */
+    animations?: number;
 }
 export interface PresentationSlideLayoutSummary {
     partPath: string;
@@ -2361,6 +2413,11 @@ export declare const PRESENTATION_REPLAY_MUTATORS: {
     moveSection: true;
     setSlideSize: true;
     materializeMasters: true;
+    setSlideTransition: true;
+    addAnimation: true;
+    setAnimation: true;
+    removeAnimation: true;
+    moveAnimation: true;
 };
 export declare function sameReplayValue(left: unknown, right: unknown): boolean;
 export declare function matchingReplayReply(local: PresentationReplayReply, remote: PresentationReplayReply): boolean;
@@ -4259,6 +4316,110 @@ export interface SlideSnapshot {
         mediaPartPath?: string;
     };
     shapes: ShapeSnapshot[];
+    /** How the slideshow brings the slide in and moves past it; absent without a transition. */
+    transition?: SlideTransition;
+    /** The effects of the slide's main sequence, in the order they play; absent without any. */
+    animations?: AnimationSnapshot[];
+}
+/** Transition kinds the slideshow plays; any other kind plays as a cut. */
+export type SlideTransitionKind = 'none' | 'cut' | 'fade' | 'push' | 'wipe' | 'split' | 'reveal' | 'cover' | 'uncover' | 'zoom';
+/**
+ * The way a transition moves: `left`, `right`, `up`, `down` and the diagonals for push, wipe,
+ * cover and uncover; `left` and `right` for reveal; `in` and `out` for zoom; and for split the
+ * axis and the way it opens.
+ */
+export type SlideTransitionDirection = 'left' | 'right' | 'up' | 'down' | 'leftUp' | 'rightUp' | 'leftDown' | 'rightDown' | 'in' | 'out' | 'horizontalIn' | 'horizontalOut' | 'verticalIn' | 'verticalOut';
+/** `p:transition`: how a slide enters in the slideshow, and when the slideshow moves on. */
+export interface SlideTransition {
+    /** A {@link SlideTransitionKind}, or the name of an effect the slideshow plays as a cut. */
+    kind: SlideTransitionKind | (string & {});
+    direction?: SlideTransitionDirection;
+    /** A fade, cut or reveal passes through black. */
+    throughBlack?: boolean;
+    durationMs: number;
+    advanceOnClick: boolean;
+    /** Moves to the next slide this long after the slide starts, its effects done. */
+    advanceAfterMs?: number;
+}
+/** A change to a slide's transition: each field given replaces that field. */
+export interface SlideTransitionPatch {
+    kind?: SlideTransitionKind;
+    direction?: SlideTransitionDirection;
+    throughBlack?: boolean;
+    durationMs?: number;
+    advanceOnClick?: boolean;
+    /** `null` stops advancing after a time. */
+    advanceAfterMs?: number | null;
+}
+export type AnimationClass = 'entrance' | 'exit' | 'emphasis' | 'path' | 'verb' | 'media';
+/** When an effect starts: on a click, with the effect before it, or once it ends. */
+export type AnimationTrigger = 'onClick' | 'withPrevious' | 'afterPrevious';
+/** Entrance and exit effects the slideshow plays; an exit's `growTurn` shrinks and turns. */
+export type AnimationEntranceEffect = 'appear' | 'fade' | 'fly' | 'float' | 'wipe' | 'zoom' | 'growTurn';
+export type AnimationEmphasisEffect = 'pulse' | 'spin' | 'growShrink' | 'transparency';
+export type AnimationEffectName = AnimationEntranceEffect | AnimationEmphasisEffect;
+/**
+ * An effect's direction: where `fly` and `wipe` come from or go to (`bottom`, `left`, `right`,
+ * `top`), the way `float` moves (`up`, `down`), the centre `zoom` uses (`object`, `slide`), the
+ * way `spin` turns (`clockwise`, `counterClockwise`) and the sides `growShrink` scales (`both`,
+ * `horizontal`, `vertical`).
+ */
+export type AnimationDirection = 'bottom' | 'left' | 'right' | 'top' | 'up' | 'down' | 'object' | 'slide' | 'clockwise' | 'counterClockwise' | 'both' | 'horizontal' | 'vertical';
+/** One effect of a slide's main sequence. */
+export interface AnimationSnapshot {
+    id: string;
+    /** The shape it plays on; `null` for an effect on something the deck does not model. */
+    shapeId: string | null;
+    class: AnimationClass;
+    /** A modeled effect; absent for one the slideshow plays as appear or disappear. */
+    effect?: AnimationEffectName;
+    direction?: AnimationDirection;
+    /** Degrees of a spin, the percent a grow or shrink scales to, or how transparent in percent. */
+    amount?: number;
+    trigger: AnimationTrigger;
+    delayMs: number;
+    durationMs: number;
+    /** The text builds one first-level paragraph after another, each its own step. */
+    byParagraph?: boolean;
+    /** The first and last paragraph an effect on part of the text plays on. */
+    paragraphs?: [number, number];
+}
+/** A new effect on a shape at the top of its slide. */
+export interface AnimationDraft {
+    shapeId: string;
+    class: 'entrance' | 'exit' | 'emphasis';
+    effect: AnimationEffectName;
+    direction?: AnimationDirection;
+    amount?: number;
+    trigger?: AnimationTrigger;
+    delayMs?: number;
+    durationMs?: number;
+    byParagraph?: boolean;
+    /** Its place in the slide's sequence; last when omitted. */
+    index?: number;
+}
+/** A change to an effect: each field given replaces that setting. */
+export interface AnimationPatch {
+    class?: 'entrance' | 'exit' | 'emphasis';
+    effect?: AnimationEffectName;
+    direction?: AnimationDirection;
+    amount?: number;
+    trigger?: AnimationTrigger;
+    delayMs?: number;
+    durationMs?: number;
+    byParagraph?: boolean;
+}
+export interface AnimationReceipt {
+    slideId: string;
+    animationId: string;
+    index: number;
+}
+/** What a slideshow needs to play a slide. */
+export interface SlideMotion {
+    transition?: SlideTransition;
+    animations?: AnimationSnapshot[];
+    /** The shapes under each animated group, by the group's id. */
+    members?: Record<string, string[]>;
 }
 export interface DeckSnapshot {
     widthEmu: number;
@@ -4985,6 +5146,7 @@ export class PptxDocument {
     free(): void;
     [Symbol.dispose](): void;
     acceptProposalJson(args: string): string;
+    addAnimationJson(args: string): string;
     addCommentJson(args: string): string;
     addLineJson(args: string): string;
     addPictureJson(args: string): string;
@@ -5059,6 +5221,7 @@ export class PptxDocument {
     mediaBytes(part_path: string): Uint8Array;
     mergeTableCellsJson(args: string): string;
     metafileSvg(part_path: string): Uint8Array | undefined;
+    moveAnimationJson(args: string): string;
     moveSectionJson(args: string): string;
     moveShapeJson(args: string): string;
     moveShapeProfiledJson(args: string): string;
@@ -5091,6 +5254,7 @@ export class PptxDocument {
     redoReceiptJson(): string;
     registerPeerFontsJson(fonts_json: string): void;
     rejectProposalJson(args: string): string;
+    removeAnimationJson(args: string): string;
     removeCommentJson(args: string): string;
     removeSectionJson(args: string): string;
     removeShapeJson(args: string): string;
@@ -5113,6 +5277,7 @@ export class PptxDocument {
     sendShapeBackwardJson(args: string): string;
     sendShapeToBackJson(args: string): string;
     sessionMetadataJson(): string;
+    setAnimationJson(args: string): string;
     setCollaborative(): void;
     setCommentFlavorJson(args: string): string;
     setCommentPositionJson(args: string): string;
@@ -5132,6 +5297,7 @@ export class PptxDocument {
     setSlideLayoutJson(args: string): string;
     setSlideNotesJson(args: string): string;
     setSlideSizeJson(args: string): string;
+    setSlideTransitionJson(args: string): string;
     setStoryParagraphsJson(args: string): string;
     setTableCellBordersJson(args: string): string;
     setTableCellFillJson(args: string): string;
@@ -5139,6 +5305,7 @@ export class PptxDocument {
     setTextLinkJson(args: string): string;
     setUndoCaptureMode(mode: string): void;
     slideLayoutMappingJson(args: string): string;
+    slideMotionJson(args: string): string;
     snapshotJson(): string;
     splitTableCellJson(args: string): string;
     startUpdateObservation(): void;
@@ -5255,6 +5422,7 @@ export interface InitOutput {
     readonly parsePptxJson: (a: number, b: number) => [number, number, number, number];
     readonly parsePptxJsonWithoutMedia: (a: number, b: number) => [number, number, number, number];
     readonly pptxdocument_acceptProposalJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_addAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addCommentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addLineJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_addPictureJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -5308,6 +5476,7 @@ export interface InitOutput {
     readonly pptxdocument_mediaBytes: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_mergeTableCellsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_metafileSvg: (a: number, b: number, c: number) => [number, number];
+    readonly pptxdocument_moveAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_moveSectionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_moveShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_moveShapeProfiledJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -5326,6 +5495,7 @@ export interface InitOutput {
     readonly pptxdocument_redoReceiptJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_registerPeerFontsJson: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_rejectProposalJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_removeAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_removeCommentJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_removeSectionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_removeShapeJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -5342,6 +5512,7 @@ export interface InitOutput {
     readonly pptxdocument_sendShapeBackwardJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_sendShapeToBackJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_sessionMetadataJson: (a: number) => [number, number, number, number];
+    readonly pptxdocument_setAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCollaborative: (a: number) => [number, number];
     readonly pptxdocument_setCommentFlavorJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentPositionJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -5361,6 +5532,7 @@ export interface InitOutput {
     readonly pptxdocument_setSlideLayoutJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setSlideNotesJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setSlideSizeJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setSlideTransitionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setStoryParagraphsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTableCellBordersJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTableCellFillJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -5368,6 +5540,7 @@ export interface InitOutput {
     readonly pptxdocument_setTextLinkJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setUndoCaptureMode: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_slideLayoutMappingJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_slideMotionJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_snapshotJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_splitTableCellJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_startUpdateObservation: (a: number) => [number, number];
@@ -5435,6 +5608,7 @@ import type { PptxExportOptions, PptxExportResult, PptxMarkdownContent, PptxMark
 import type { Proposal, ProposalAcceptance, ProposalDiffSlide, ProposalEdit, ProposalPreview, ProposalStripEntry } from '../proposals';
 import type { PptxEditRequest, PptxEditResult, PptxFindRequest, PptxFindResult, PptxReadRequest, PptxReadResult, PptxTextField, PptxValidationResult } from '../edits';
 import type { CollaborationReplica, CollaborationUpdateOrigin } from '../collaboration/types';
+import type { AnimationDraft, AnimationPatch, AnimationReceipt, SlideMotion, SlideTransitionPatch } from '../types';
 import type { CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ArrangeMode, ArrangeRelative, LineDraft, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions, MasterSummary, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt } from '../types';
 export type WasmInitInput = InitInput | Promise<InitInput>;
 export interface InspectPresentationOptions {
@@ -5675,6 +5849,20 @@ export interface PresentationHandle extends CollaborationReplica {
     setSlideSize(size: SlideSize, mode?: SlideSizeMode): SlideSizeReceipt;
     /** Puts the masters and layouts into the live model, so their shapes take edits; `false` when they already were. */
     materializeMasters(): boolean;
+    /** A slide's transition, its effects and the shapes inside each animated group, for a slideshow. */
+    slideMotion(slideId: string): SlideMotion;
+    /** Changes the fields of a slide's transition `patch` names; `false` when it already was so. */
+    setSlideTransition(slideId: string, patch: SlideTransitionPatch): boolean;
+    /** Changes the transition of the slides. One undo step. */
+    setSlidesTransition(slideIds: readonly string[], patch: SlideTransitionPatch): boolean[];
+    /** Adds an effect on a shape at the top of the slide, last in its sequence or at `draft.index`. */
+    addAnimation(slideId: string, draft: AnimationDraft): AnimationReceipt;
+    /** Changes one effect's settings; `false` when it already was so. */
+    setAnimation(slideId: string, animationId: string, patch: AnimationPatch): boolean;
+    /** Removes one effect from the slide's sequence. */
+    removeAnimation(slideId: string, animationId: string): boolean;
+    /** Moves one effect to `toIndex` of the slide's sequence; `false` when it is already there. */
+    moveAnimation(slideId: string, animationId: string, toIndex: number): boolean;
     /** Lists the masters and layouts in place of the slides in metadata, snapshots and slide-indexed drawing. */
     setMasterView(on: boolean): void;
     masterView(): boolean;
@@ -5763,7 +5951,7 @@ export declare class PresentationPeerError extends Error {
     readonly code: string;
     constructor(code: string, message: string);
 }
-declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "setSlideHidden", "setSlideBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
+declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "setSlideHidden", "setSlideBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "setSlideTransition", "addAnimation", "setAnimation", "removeAnimation", "moveAnimation", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
 /** @internal */
 export type PresentationReplayOp = {
     [K in typeof replayMethods[number]]: {
