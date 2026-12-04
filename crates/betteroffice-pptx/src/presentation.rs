@@ -28,6 +28,10 @@ use pptx_edit::{
     TextReceipt, TextSearchMatch, TextStyle, TextStylePatch, TransformReceipt, UndoCaptureMode,
     UpdateEvent, UpdateSubscription, ValidationOutcome,
 };
+use pptx_edit::{
+    MasterSummary, SectionReceipt, SectionSnapshot, SlideBackgroundDraft, SlideSize, SlideSizeMode,
+    SlideSizeReceipt,
+};
 use pptx_parse::{
     MediaPart, ParseLimits, PptxPackage, Presentation as PresentationModel, Slide, SlideLayout,
     SlideMaster, ThemePart,
@@ -596,6 +600,102 @@ impl Presentation {
         Ok(self
             .session
             .set_slide_background(context, slide_id, background)?)
+    }
+
+    /// Sets a slide's background: a fill, an image stretched over it, or none so its layout's or
+    /// master's shows.
+    pub fn set_slide_background_draft(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        background: &SlideBackgroundDraft,
+    ) -> Result<SlideBackgroundReceipt> {
+        Ok(self
+            .session
+            .set_slide_background_draft(context, slide_id, background)?)
+    }
+
+    /// Hides a slide from the slideshow, or shows it again; `false` when it already was so.
+    pub fn set_slide_hidden(
+        &self,
+        context: &EditCtx,
+        slide_id: &str,
+        hidden: bool,
+    ) -> Result<bool> {
+        Ok(self.session.set_slide_hidden(context, slide_id, hidden)?)
+    }
+
+    /// The deck's sections in order.
+    pub fn sections(&self) -> Result<Vec<SectionSnapshot>> {
+        Ok(self.session.sections()?)
+    }
+
+    /// Starts a section at a slide; in a deck without sections the slides before it go to a
+    /// first section.
+    pub fn add_section(
+        &self,
+        context: &EditCtx,
+        before_slide_id: &str,
+        name: &str,
+    ) -> Result<SectionReceipt> {
+        Ok(self.session.add_section(context, before_slide_id, name)?)
+    }
+
+    pub fn rename_section(
+        &self,
+        context: &EditCtx,
+        section_id: &str,
+        name: &str,
+    ) -> Result<SectionReceipt> {
+        Ok(self.session.rename_section(context, section_id, name)?)
+    }
+
+    /// Removes a section and keeps its slides, which join the section before it, or the next.
+    pub fn remove_section(&self, context: &EditCtx, section_id: &str) -> Result<SectionReceipt> {
+        Ok(self.session.remove_section(context, section_id)?)
+    }
+
+    /// Moves a section and its slides so it becomes section `to_index`.
+    pub fn move_section(
+        &self,
+        context: &EditCtx,
+        section_id: &str,
+        to_index: u32,
+    ) -> Result<SectionReceipt> {
+        Ok(self.session.move_section(context, section_id, to_index)?)
+    }
+
+    /// The slide size and its `p:sldSz/@type`.
+    pub fn slide_size(&self) -> Result<SlideSize> {
+        Ok(self.session.slide_size()?)
+    }
+
+    /// Resizes the slides, scaling what slides, layouts and masters hold to fit unless `mode` is
+    /// `Keep`.
+    pub fn set_slide_size(
+        &self,
+        context: &EditCtx,
+        size: &SlideSize,
+        mode: SlideSizeMode,
+    ) -> Result<SlideSizeReceipt> {
+        Ok(self.session.set_slide_size(context, size, mode)?)
+    }
+
+    /// The masters and layouts as the master view lists them, each master followed by its
+    /// layouts.
+    pub fn master_entries(&self) -> Vec<MasterSummary> {
+        self.session.masters()
+    }
+
+    /// Puts the masters and layouts into the live model, so shape and text edits take their ids
+    /// as slide ids; `false` when they already were.
+    pub fn materialize_masters(&self) -> Result<bool> {
+        Ok(self.session.materialize_masters()?)
+    }
+
+    /// The top-level shapes of a materialized master or layout.
+    pub fn master_shape_ids(&self, master_id: &str) -> Result<Vec<String>> {
+        Ok(self.session.master_shape_ids(master_id)?)
     }
 
     pub fn add_text_box(
@@ -1371,12 +1471,17 @@ impl Presentation {
         y: f32,
     ) -> Result<Option<crate::HitTestResult>> {
         let scope = slide_scope(&self.session, slide_index)?;
+        let package = self.session.render_package();
         #[cfg(feature = "fonts")]
-        self.prepare_fonts(self.session.package(), std::slice::from_ref(&scope))?;
+        self.prepare_fonts(&package, std::slice::from_ref(&scope))?;
         Ok(self
             .renderer()
-            .layout_scoped_slide(self.session.package(), &scope)?
+            .layout_scoped_slide(&package, &scope)?
             .hit_test(x, y))
+    }
+
+    pub(crate) fn session_render_package(&self) -> std::sync::Arc<PptxPackage> {
+        self.session.render_package()
     }
 
     pub(crate) fn renderer(&self) -> MutexGuard<'_, SlideRenderer> {
@@ -1391,7 +1496,7 @@ impl Presentation {
     pub fn render_slide(&self, slide_index: usize) -> Result<RenderedSlide> {
         let scope = self.prepare_slide(slide_index)?;
         let renderer = self.renderer();
-        let rendered = renderer.layout_scoped_slide(self.package(), &scope)?;
+        let rendered = renderer.layout_scoped_slide(&self.session.render_package(), &scope)?;
         Self::with_fonts(&renderer, rendered)
     }
 
@@ -1403,7 +1508,7 @@ impl Presentation {
             .collect::<Result<Vec<_>>>()?;
         let requests = self
             .renderer()
-            .requested_font_faces_with_scripts(self.session.package(), &scopes)?;
+            .requested_font_faces_with_scripts(&self.session.render_package(), &scopes)?;
         Ok(betteroffice_fonts::FontNeed::merge(
             requests
                 .into_iter()
@@ -1414,7 +1519,7 @@ impl Presentation {
     pub(crate) fn prepare_slide(&self, slide_index: usize) -> Result<SlideScope> {
         let scope = slide_scope(&self.session, slide_index)?;
         #[cfg(feature = "fonts")]
-        self.prepare_fonts(self.session.package(), std::slice::from_ref(&scope))?;
+        self.prepare_fonts(&self.session.render_package(), std::slice::from_ref(&scope))?;
         Ok(scope)
     }
 

@@ -467,6 +467,9 @@ pub struct SlideSnapshot {
     /// `background` stands for the slide whatever `p:bg` that part holds.
     #[serde(default, skip_serializing_if = "is_false")]
     pub background_edited: bool,
+    /// An image an edit stretched over the slide as its background.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_picture: Option<Box<pptx_parse::PictureFill>>,
     pub shapes: Vec<ShapeSnapshot>,
 }
 
@@ -493,6 +496,70 @@ pub struct DeckSnapshot {
     pub comment_flavor: CommentFlavor,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<CommentSnapshot>,
+    /// Named runs of slides in deck order; every slide is in one when any exists.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<SectionSnapshot>,
+}
+
+/// A named run of slides.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionSnapshot {
+    pub id: String,
+    pub name: String,
+    pub slide_ids: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionReceipt {
+    pub section_id: String,
+    /// The section's place among the sections after the edit; `None` once removed.
+    pub index: Option<u32>,
+}
+
+/// Whether a new slide size scales what the slides, layouts and masters hold.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SlideSizeMode {
+    /// Everything shrinks or grows by one factor to fit, centred on the new slide.
+    #[default]
+    Scale,
+    /// Shapes keep their positions and sizes.
+    Keep,
+}
+
+/// A slide size: its extent in EMU and `p:sldSz/@type`, `None` for a custom size.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SlideSize {
+    pub width_emu: i64,
+    pub height_emu: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_type: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlideSizeReceipt {
+    pub before: SlideSize,
+    pub after: SlideSize,
+    /// The factor shapes were scaled by, 1 when they kept their size.
+    pub scale: f64,
+}
+
+/// A slide background: a fill, an image stretched over the slide, or nothing so the layout's
+/// or master's shows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum SlideBackgroundDraft {
+    Fill { fill: Box<ShapeFill> },
+    Picture { picture: crate::PictureMedia },
+    Inherit,
 }
 
 fn legacy_comment_flavor(flavor: &CommentFlavor) -> bool {
@@ -825,6 +892,9 @@ pub struct SlideBackgroundReceipt {
     pub slide_id: String,
     pub before: Option<ShapeFill>,
     pub after: Option<ShapeFill>,
+    /// The slide shows an image an edit set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub picture: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

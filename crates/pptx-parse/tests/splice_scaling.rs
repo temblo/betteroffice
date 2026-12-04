@@ -103,9 +103,11 @@ fn slide_edit(shapes: Vec<ShapeWrite>) -> DeckWrite {
             shapes,
             background: None,
             layout_part_path: None,
+            hidden: None,
         }],
         comments: None,
         notes: None,
+        ..Default::default()
     }
 }
 

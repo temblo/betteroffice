@@ -1047,6 +1047,83 @@ impl PptxDocument {
     }
 
     #[napi(catch_unwind)]
+    pub fn set_slide_hidden_json(&self, env: Env, args: String) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .set_slide_hidden_json(&args)
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
+    pub fn set_slide_background_json(&self, env: Env, args: String) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .set_slide_background_json(&args)
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
+    pub fn add_section_json(&self, env: Env, args: String) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .add_section_json(&args)
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
+    pub fn rename_section_json(&self, env: Env, args: String) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .rename_section_json(&args)
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
+    pub fn remove_section_json(&self, env: Env, args: String) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .remove_section_json(&args)
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
+    pub fn move_section_json(&self, env: Env, args: String) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .move_section_json(&args)
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
+    pub fn set_slide_size_json(&self, env: Env, args: String) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .set_slide_size_json(&args)
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
+    pub fn materialize_masters_json(&self, env: Env) -> Result<String> {
+        let _call = EngineCall::new(env);
+        self.document(env)?
+            .materialize_masters_json()
+            .map_err(|error| map_error(env, error))
+    }
+
+    #[napi(catch_unwind)]
+    pub fn set_master_view(&self, env: Env, on: bool) -> Result<()> {
+        let _call = EngineCall::new(env);
+        self.document(env)?.set_master_view(on);
+        Ok(())
+    }
+
+    #[napi(catch_unwind)]
+    pub fn master_view(&self, env: Env) -> Result<bool> {
+        let _call = EngineCall::new(env);
+        Ok(self.document(env)?.master_view())
+    }
+
+    #[napi(catch_unwind)]
     pub fn set_slide_notes_json(&self, env: Env, args: String) -> Result<String> {
         let _call = EngineCall::new(env);
         self.document(env)?

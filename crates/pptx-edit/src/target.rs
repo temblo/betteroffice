@@ -713,6 +713,10 @@ impl<'a> Deck<'a> {
         (self.snapshot.width_emu, self.snapshot.height_emu)
     }
 
+    pub fn sections(&self) -> &[crate::SectionSnapshot] {
+        &self.snapshot.sections
+    }
+
     pub fn inherited_strikes(&self, view: &StoryView<'_>) -> Vec<bool> {
         crate::paragraph::inherited_strikes(self.package, view.slide, view.shape, view.story)
     }
@@ -963,7 +967,17 @@ impl DeckSession {
         if !ByteBudget::new(MAX_REQUEST_BYTES).charge(request) {
             return Ok(Err(refusal(version, request_limit())));
         }
-        let snapshot = self.snapshot()?;
+        let mut snapshot = self.snapshot()?;
+        if request
+            .slide_ids
+            .iter()
+            .flatten()
+            .any(|id| crate::masters::is_master_id(id))
+        {
+            snapshot
+                .slides
+                .extend(self.master_snapshots(&self.render_package())?);
+        }
         self.read_snapshot(request, snapshot, version)
     }
 
@@ -977,9 +991,17 @@ impl DeckSession {
         if !ByteBudget::new(MAX_REQUEST_BYTES).charge(request) {
             return Ok(Err(refusal(version, request_limit())));
         }
-        let snapshot = match &request.slide_ids {
-            Some(ids) => crate::deck::snapshot_selected_slides(&self.doc, &self.package, ids)?,
-            None => self.snapshot()?,
+        let snapshot = if self.master_view() {
+            let mut snapshot = self.view_snapshot()?;
+            if let Some(ids) = &request.slide_ids {
+                snapshot.slides.retain(|slide| ids.contains(&slide.id));
+            }
+            snapshot
+        } else {
+            match &request.slide_ids {
+                Some(ids) => crate::deck::snapshot_selected_slides(&self.doc, &self.package, ids)?,
+                None => self.snapshot()?,
+            }
         };
         let read = match self.read_snapshot(request, snapshot, version)? {
             Ok(read) => read,

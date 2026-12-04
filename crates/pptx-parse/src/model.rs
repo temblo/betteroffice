@@ -178,6 +178,23 @@ pub struct Presentation {
     /// `p:defaultTextStyle/a:defPPr`, under every level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_text_paragraph: Option<Box<ParagraphProperties>>,
+    /// `p:sldSz/@type`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_type: Option<String>,
+    /// `p14:sectionLst` of `p:extLst`, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<SlideSection>,
+}
+
+/// A named run of slides, `p14:section`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlideSection {
+    pub name: String,
+    /// The section's `{GUID}`.
+    pub id: String,
+    /// `p:sldId/@id` of its slides, in order.
+    pub slide_ids: Vec<u32>,
 }
 
 fn default_first_slide_num() -> i32 {

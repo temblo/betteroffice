@@ -85,6 +85,14 @@ enum Op {
     MoveSlide(String, u32),
     SetSlideNotes(String, String),
     SetSlideLayout(String, String, Vec<(String, u32)>),
+    SetSlideHidden(String, bool),
+    SetSlideBackground(String, crate::SlideBackgroundDraft),
+    AddSection(String, String),
+    RenameSection(String, String),
+    RemoveSection(String),
+    MoveSection(String, u32),
+    SetSlideSize(crate::SlideSize, crate::SlideSizeMode),
+    MaterializeMasters,
     AddTextBox(String, ShapeDraft),
     AddShape(String, PresetShapeDraft),
     AddPicture(String, PictureDraft),
@@ -496,6 +504,41 @@ impl WireOp {
                 let (id, text) = tuple(a, 2, 2)?;
                 Op::SetSlideNotes(id, text)
             }
+            "setSlideHidden" => {
+                let (id, hidden) = tuple(a, 2, 2)?;
+                Op::SetSlideHidden(id, hidden)
+            }
+            "setSlideBackground" => {
+                let (id, background) = tuple(a, 2, 2)?;
+                Op::SetSlideBackground(id, background)
+            }
+            "addSection" => {
+                let (before, name) = tuple(a, 2, 2)?;
+                Op::AddSection(before, name)
+            }
+            "renameSection" => {
+                let (id, name) = tuple(a, 2, 2)?;
+                Op::RenameSection(id, name)
+            }
+            "removeSection" => {
+                let (id,) = tuple(a, 1, 1)?;
+                Op::RemoveSection(id)
+            }
+            "moveSection" => {
+                let (id, index) = tuple(a, 2, 2)?;
+                Op::MoveSection(id, index)
+            }
+            "setSlideSize" => {
+                let (size, mode): (crate::SlideSize, Option<crate::SlideSizeMode>) =
+                    tuple(a, 1, 2)?;
+                Op::SetSlideSize(size, mode.unwrap_or_default())
+            }
+            "materializeMasters" => {
+                if !a.is_empty() {
+                    return Err(PeerError::new("arguments", "wrong argument tuple length"));
+                }
+                Op::MaterializeMasters
+            }
             "addTextBox" => {
                 let (id, draft) = tuple(a, 2, 2)?;
                 Op::AddTextBox(id, draft)
@@ -760,6 +803,16 @@ impl Op {
                 session.set_slide_notes(&ctx, id, text)?;
                 Ok(Value::Null)
             }
+            Self::SetSlideHidden(id, hidden) => value(session.set_slide_hidden(&ctx, id, *hidden)?),
+            Self::SetSlideBackground(id, background) => {
+                value(session.set_slide_background_draft(&ctx, id, background)?)
+            }
+            Self::AddSection(before, name) => value(session.add_section(&ctx, before, name)?),
+            Self::RenameSection(id, name) => value(session.rename_section(&ctx, id, name)?),
+            Self::RemoveSection(id) => value(session.remove_section(&ctx, id)?),
+            Self::MoveSection(id, index) => value(session.move_section(&ctx, id, *index)?),
+            Self::SetSlideSize(size, mode) => value(session.set_slide_size(&ctx, size, *mode)?),
+            Self::MaterializeMasters => value(session.materialize_masters()?),
             Self::AddTextBox(id, draft) => value(session.add_text_box(&ctx, id, draft)?),
             Self::AddShape(id, draft) => value(session.add_shape(&ctx, id, draft)?),
             Self::AddPicture(id, draft) => value(session.add_picture(&ctx, id, draft)?),
@@ -909,10 +962,20 @@ impl Op {
         match self {
             Self::SetSlideNotes(id, _)
             | Self::SetSlideLayout(id, _, _)
+            | Self::SetSlideHidden(id, _)
+            | Self::SetSlideBackground(id, _)
             | Self::SetStoryParagraphs(id, _) => {
                 targets.insert(id.clone());
             }
-            Self::Undo | Self::Redo | Self::SetCommentFlavor(_) => {
+            Self::Undo
+            | Self::Redo
+            | Self::SetCommentFlavor(_)
+            | Self::AddSection(..)
+            | Self::RenameSection(..)
+            | Self::RemoveSection(_)
+            | Self::MoveSection(..)
+            | Self::SetSlideSize(..)
+            | Self::MaterializeMasters => {
                 targets.insert("deck".into());
             }
             _ => {}

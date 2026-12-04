@@ -696,7 +696,9 @@ impl SlideRenderer {
                 requests: &mut requests,
                 shape_count: 0,
             };
-            for (shape, stable_id, _) in inherited_shapes(parsed_slide, layout, master) {
+            for (shape, stable_id, _) in inherited_shapes(parsed_slide, layout, master)
+                .filter(|(_, _, part)| Some(*part) != scope.slide.source_part_path.as_deref())
+            {
                 walker.parsed_shape(shape, &stable_id, Space::root())?;
             }
             for shape in &scope.slide.shapes {
@@ -746,7 +748,10 @@ impl SlideRenderer {
             .map(|part| &part.format_scheme)
             .unwrap_or(&default_format_scheme);
         let slide_background = if deck_slide.background_edited {
-            Some(BackgroundSource::from_edit(deck_slide.background.as_ref()))
+            Some(BackgroundSource::from_edit(
+                deck_slide.background.as_ref(),
+                deck_slide.background_picture.as_deref(),
+            ))
         } else {
             parsed_slide.map(BackgroundSource::from_slide)
         };
@@ -869,7 +874,9 @@ impl SlideRenderer {
             });
         }
         if shape_filter.is_none() {
-            for (shape, stable_id, part) in inherited_shapes(parsed_slide, layout, master) {
+            for (shape, stable_id, part) in inherited_shapes(parsed_slide, layout, master)
+                .filter(|(_, _, part)| Some(*part) != deck_slide.source_part_path.as_deref())
+            {
                 builder.render_parsed_shape(shape, &stable_id, root_space, false, part)?;
             }
         }
@@ -1151,10 +1158,10 @@ struct BackgroundSource<'a> {
 
 impl<'a> BackgroundSource<'a> {
     /// An edited slide background, which replaces the part's `p:bg` whole.
-    fn from_edit(fill: Option<&'a ShapeFill>) -> Self {
+    fn from_edit(fill: Option<&'a ShapeFill>, picture: Option<&'a PictureFill>) -> Self {
         Self {
             fill,
-            picture: None,
+            picture,
             reference: None,
         }
     }

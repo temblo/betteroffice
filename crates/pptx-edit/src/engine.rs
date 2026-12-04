@@ -359,6 +359,55 @@ struct MoveSlideArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SlideHiddenArgs {
+    slide_id: String,
+    hidden: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SlideBackgroundArgs {
+    slide_id: String,
+    background: crate::SlideBackgroundDraft,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AddSectionArgs {
+    before_slide_id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RenameSectionArgs {
+    section_id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SectionArgs {
+    section_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MoveSectionArgs {
+    section_id: String,
+    to_index: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SlideSizeArgs {
+    size: crate::SlideSize,
+    #[serde(default)]
+    mode: crate::SlideSizeMode,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SetStoryParagraphsArgs {
     story_id: String,
     paragraphs: Vec<crate::TextParagraphDraft>,
@@ -790,7 +839,7 @@ impl Document {
     }
 
     pub fn snapshot_json(&self) -> Result<String, EngineError> {
-        json(self.session.snapshot().map_err(message_error)?)
+        json(self.session.view_snapshot().map_err(message_error)?)
     }
 
     pub fn session_metadata_json(&self) -> Result<String, EngineError> {
@@ -1323,6 +1372,81 @@ impl Document {
             .set_slide_notes(&local_context(), &args.slide_id, &args.text)
             .map_err(message_error)?;
         json(())
+    }
+
+    pub fn set_slide_hidden_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: SlideHiddenArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_slide_hidden(&local_context(), &args.slide_id, args.hidden)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_slide_background_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: SlideBackgroundArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_slide_background_draft(&local_context(), &args.slide_id, &args.background)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn add_section_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: AddSectionArgs = parse_args(args)?;
+        json(
+            self.session
+                .add_section(&local_context(), &args.before_slide_id, &args.name)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn rename_section_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: RenameSectionArgs = parse_args(args)?;
+        json(
+            self.session
+                .rename_section(&local_context(), &args.section_id, &args.name)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn remove_section_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: SectionArgs = parse_args(args)?;
+        json(
+            self.session
+                .remove_section(&local_context(), &args.section_id)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn move_section_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: MoveSectionArgs = parse_args(args)?;
+        json(
+            self.session
+                .move_section(&local_context(), &args.section_id, args.to_index)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn set_slide_size_json(&self, args: &str) -> Result<String, EngineError> {
+        let args: SlideSizeArgs = parse_args(args)?;
+        json(
+            self.session
+                .set_slide_size(&local_context(), &args.size, args.mode)
+                .map_err(message_error)?,
+        )
+    }
+
+    pub fn materialize_masters_json(&self) -> Result<String, EngineError> {
+        json(self.session.materialize_masters().map_err(message_error)?)
+    }
+
+    pub fn set_master_view(&self, on: bool) {
+        self.session.set_master_view(on);
+    }
+
+    pub fn master_view(&self) -> bool {
+        self.session.master_view()
     }
 
     pub fn move_slide_json(&self, args: &str) -> Result<String, EngineError> {

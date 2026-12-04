@@ -40,6 +40,10 @@ pub use pptx_edit::{
     TransformReceipt, UndoCaptureMode, UpdateEvent, UpdateOrigin, UpdateSubscription,
 };
 pub use pptx_edit::{
+    MasterKind, MasterSummary, SectionReceipt, SectionSnapshot, SectionTarget,
+    SlideBackgroundDraft, SlideSize, SlideSizeMode, SlideSizeReceipt,
+};
+pub use pptx_edit::{
     Proposal, ProposalAcceptance, ProposalChange, ProposalChangeKind, ProposalEdit, ProposalError,
     ProposalPreview, ProposalRequest, ProposalResult, ProposalShapeChange, ProposalShapeChangeKind,
     ProposalShapeOrder, ProposalStripEntry, ProposalStripStatus, ProposalTextChange,

@@ -802,3 +802,78 @@ fn pictures_and_table_cells_match_session() {
     );
     assert_eq!(pair.facade.save().unwrap(), pair.session.save().unwrap());
 }
+
+#[test]
+fn slide_design_and_masters_match_session() {
+    use betteroffice_pptx::{PictureMedia, SlideBackgroundDraft, SlideSize, SlideSizeMode};
+    const PIXEL: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x04\x00\x00\x00\xb5\x1c\x0c\x02\x00\x00\x00\x0bIDATx\xdacd\xf8\x0f\x00\x01\x05\x01\x01'\x18\xe3f\x00\x00\x00\x00IEND\xaeB`\x82";
+    let pair = Pair::demo();
+    let slides = pair.facade.slide_ids().unwrap();
+    assert_eq!(
+        pair.facade
+            .set_slide_hidden(&pair.context, &slides[1], true)
+            .unwrap(),
+        pair.session
+            .set_slide_hidden(&pair.context, &slides[1], true)
+            .unwrap()
+    );
+    assert_eq!(
+        pair.facade
+            .add_section(&pair.context, &slides[1], "Second")
+            .unwrap(),
+        pair.session
+            .add_section(&pair.context, &slides[1], "Second")
+            .unwrap()
+    );
+    let background = SlideBackgroundDraft::Picture {
+        picture: PictureMedia {
+            content_type: "image/png".into(),
+            media_bytes: PIXEL.to_vec(),
+        },
+    };
+    assert_eq!(
+        pair.facade
+            .set_slide_background_draft(&pair.context, &slides[0], &background)
+            .unwrap(),
+        pair.session
+            .set_slide_background_draft(&pair.context, &slides[0], &background)
+            .unwrap()
+    );
+    let size = SlideSize {
+        width_emu: 9_144_000,
+        height_emu: 6_858_000,
+        size_type: Some("screen4x3".into()),
+    };
+    assert_eq!(
+        pair.facade
+            .set_slide_size(&pair.context, &size, SlideSizeMode::Scale)
+            .unwrap(),
+        pair.session
+            .set_slide_size(&pair.context, &size, SlideSizeMode::Scale)
+            .unwrap()
+    );
+    assert_eq!(pair.facade.master_entries(), pair.session.masters());
+    let (layout, shape) = pair
+        .facade
+        .master_entries()
+        .into_iter()
+        .find_map(|entry| {
+            let shapes = pair.facade.master_shape_ids(&entry.id).unwrap();
+            shapes
+                .first()
+                .map(|shape| (entry.id.clone(), shape.clone()))
+        })
+        .expect("a master or layout with a shape");
+    pair.facade
+        .move_shape(&pair.context, &layout, &shape, 1_000, 2_000)
+        .unwrap();
+    pair.session
+        .move_shape(&pair.context, &layout, &shape, 1_000, 2_000)
+        .unwrap();
+    pair.assert_snapshot();
+    assert_eq!(
+        pair.facade.sections().unwrap(),
+        pair.session.sections().unwrap()
+    );
+    assert_eq!(pair.facade.save().unwrap(), pair.session.save().unwrap());
+}

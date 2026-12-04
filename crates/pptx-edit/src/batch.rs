@@ -34,8 +34,8 @@ use crate::{
     ArrangeMode, ArrangeRelative, DeckSession, DeckSnapshot, EditCtx, EditError, EditResult,
     HyperlinkTarget, LineDraft, MAX_UPDATE_BYTES, ParagraphPropertiesPatch, PictureDraft,
     PlaceholderMapping, PresetShapeDraft, RunLink, ShapeDraft, ShapeKind, ShapeRect, ShapeSnapshot,
-    ShapeStroke, ShapeText, ShapeTransformEntry, StorySnapshot, TextAutofitMode,
-    TextParagraphDraft, TextStyle, TextStylePatch, ZOrder,
+    ShapeStroke, ShapeText, ShapeTransformEntry, SlideSize, SlideSizeMode, StorySnapshot,
+    TextAutofitMode, TextParagraphDraft, TextStyle, TextStylePatch, ZOrder,
 };
 
 const MAX_STEPS: usize = 128;
@@ -539,6 +539,48 @@ pub enum EditStep {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
     },
+    /// Hides a slide from the slideshow, or shows it again.
+    SetSlideHidden {
+        target: SlideTarget,
+        hidden: bool,
+    },
+    /// Stretches an image over the slide as its background, checked as a picture's image is.
+    SetSlideBackgroundPicture {
+        target: SlideTarget,
+        picture: PictureMedia,
+    },
+    /// Starts a section at slide `before`; in a deck without sections the slides before it go
+    /// to a first section. The receipt names it.
+    AddSection {
+        before: SlideTarget,
+        name: String,
+    },
+    RenameSection {
+        target: SectionTarget,
+        name: String,
+    },
+    /// Removes a section and keeps its slides, which join the section before it, or the next.
+    RemoveSection {
+        target: SectionTarget,
+    },
+    /// Moves a section and its slides so it becomes section `index`.
+    MoveSection {
+        target: SectionTarget,
+        index: u32,
+    },
+    /// Resizes the slides; `scale` scales what the slides, layouts and masters hold by one factor
+    /// to fit, centred, and `keep` leaves it in place.
+    SetSlideSize {
+        size: SlideSize,
+        #[serde(default)]
+        mode: SlideSizeMode,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SectionTarget {
+    pub section_id: String,
 }
 
 fn units(text: &str) -> usize {
@@ -600,10 +642,16 @@ pub enum EditFailureCode {
 )]
 pub enum EditTarget {
     Range(TextRange),
-    Search { within: StoryTarget, text: String },
+    Search {
+        within: StoryTarget,
+        text: String,
+    },
     Story(StoryTarget),
     Shape(ShapeTarget),
     Slide(SlideTarget),
+    Section(SectionTarget),
+    /// The whole deck, as its slide size.
+    Deck,
 }
 
 impl From<TextTarget> for EditTarget {
@@ -712,6 +760,9 @@ pub struct EditReceipt {
     /// The slide an insertion or copy made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slide_ids: Vec<String>,
+    /// The section `addSection` made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub section_ids: Vec<String>,
 }
 
 /// What one step would do at its resolved pre-batch target. It reserves nothing.
@@ -788,6 +839,9 @@ enum Property {
     Background,
     Layout,
     Order,
+    Hidden,
+    Section,
+    Size,
     Rect,
     Fill,
     Stroke,
@@ -876,13 +930,21 @@ enum Effect {
     TextBox(ShapeDraft, Vec<TextParagraphDraft>),
     PresetShape(PresetShapeDraft, Option<ShapeStroke>),
     NewPicture(PictureDraft),
+    Hidden(bool),
+    BackgroundPicture(PictureMedia),
+    AddSection(String),
+    RenameSection(String),
+    RemoveSection,
+    MoveSection(u32),
+    SlideSize(SlideSize, SlideSizeMode),
 }
 
-/// What a step made: slides and shapes its receipt names.
+/// What a step made: slides, shapes and sections its receipt names.
 #[derive(Default)]
 struct Made {
     slides: Vec<String>,
     shapes: Vec<String>,
+    sections: Vec<String>,
 }
 
 impl Effect {
@@ -1051,9 +1113,13 @@ impl Planned {
     fn owned_property(&self) -> Option<(&str, Property)> {
         let property = self.property?;
         let owner = match property {
-            Property::Notes | Property::Background | Property::Layout | Property::Order => {
-                self.slide_id.as_str()
-            }
+            Property::Notes
+            | Property::Background
+            | Property::Layout
+            | Property::Order
+            | Property::Hidden
+            | Property::Section
+            | Property::Size => self.slide_id.as_str(),
             _ => self.shape_id.as_deref()?,
         };
         Some((owner, property))
@@ -1100,6 +1166,8 @@ struct Plan {
     id_counter: u64,
     source: EditSource,
     before: DeckSnapshot,
+    /// The masters and layouts steps target, as they were before the batch.
+    masters_before: Vec<crate::SlideSnapshot>,
     steps: Vec<Planned>,
 }
 
@@ -2302,6 +2370,208 @@ fn plan_step(
         EditStep::AddTextBox { .. } | EditStep::AddShape { .. } | EditStep::AddPicture { .. } => {
             plan_addition(deck, index, step)
         }
+        EditStep::SetSlideHidden { .. }
+        | EditStep::SetSlideBackgroundPicture { .. }
+        | EditStep::AddSection { .. }
+        | EditStep::RenameSection { .. }
+        | EditStep::RemoveSection { .. }
+        | EditStep::MoveSection { .. }
+        | EditStep::SetSlideSize { .. } => plan_design(deck, index, step, order),
+    }
+}
+
+/// Whether a step names a master or layout, which the batch then puts into the live model.
+fn targets_master(step: &EditStep) -> bool {
+    fn names(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::String(text) => {
+                ["master:", "layout:", "story:master:", "story:layout:"]
+                    .iter()
+                    .any(|prefix| text.starts_with(prefix))
+            }
+            serde_json::Value::Array(values) => values.iter().any(names),
+            serde_json::Value::Object(map) => {
+                map.iter().any(|(key, value)| key != "text" && names(value))
+            }
+            _ => false,
+        }
+    }
+    serde_json::to_value(step).is_ok_and(|value| names(&value))
+}
+
+/// Plans hidden slides, picture backgrounds, sections and the slide size, in request order with
+/// the slide steps.
+fn plan_design(
+    deck: &Deck<'_>,
+    index: u32,
+    step: &EditStep,
+    order: &mut Vec<String>,
+) -> Result<Planned, EditFailure> {
+    let listed = |slide_id: &str, requested: &EditTarget| {
+        deck.slide(slide_id, requested)?;
+        if order.iter().any(|id| id == slide_id) {
+            Ok(())
+        } else {
+            Err(failure(
+                EditFailureCode::MissingTarget,
+                format!("slide {} is not in the deck", quoted(slide_id)),
+                Some(requested),
+            ))
+        }
+    };
+    let section = |target: &SectionTarget, requested: &EditTarget| {
+        deck.sections()
+            .iter()
+            .position(|section| section.id == target.section_id)
+            .ok_or_else(|| {
+                failure(
+                    EditFailureCode::MissingTarget,
+                    format!("section {} was not found", quoted(&target.section_id)),
+                    Some(requested),
+                )
+            })
+    };
+    let name_check = |name: &str, requested: &EditTarget| {
+        validate_xml_text(name).map_err(|error| invalid(error, requested))?;
+        if name.trim().is_empty() || name.chars().count() > 255 {
+            return Err(invalid("a section name has 1 to 255 characters", requested));
+        }
+        Ok(())
+    };
+    match step {
+        EditStep::SetSlideHidden { target, hidden } => {
+            let requested = EditTarget::Slide(target.clone());
+            listed(&target.slide_id, &requested)?;
+            let slide = deck.slide(&target.slide_id, &requested)?;
+            let effect =
+                (slide.hidden.unwrap_or(false) != *hidden).then_some(Effect::Hidden(*hidden));
+            Ok(Planned::property(
+                index,
+                requested,
+                &target.slide_id,
+                None,
+                Property::Hidden,
+                effect,
+            ))
+        }
+        EditStep::SetSlideBackgroundPicture { target, picture } => {
+            let requested = EditTarget::Slide(target.clone());
+            listed(&target.slide_id, &requested)?;
+            crate::picture::validate_picture(&picture.content_type, &picture.media_bytes)
+                .map_err(|error| invalid(error, &requested))?;
+            Ok(Planned::property(
+                index,
+                requested,
+                &target.slide_id,
+                None,
+                Property::Background,
+                Some(Effect::BackgroundPicture(picture.clone())),
+            ))
+        }
+        EditStep::AddSection { before, name } => {
+            let requested = EditTarget::Slide(before.clone());
+            listed(&before.slide_id, &requested)?;
+            name_check(name, &requested)?;
+            Ok(Planned::structural(
+                index,
+                before,
+                Vec::new(),
+                Some(Effect::AddSection(name.clone())),
+            ))
+        }
+        EditStep::RenameSection { target, name } => {
+            let requested = EditTarget::Section(target.clone());
+            let at = section(target, &requested)?;
+            name_check(name, &requested)?;
+            let effect =
+                (deck.sections()[at].name != *name).then(|| Effect::RenameSection(name.clone()));
+            Ok(Planned::property(
+                index,
+                requested,
+                &target.section_id,
+                None,
+                Property::Section,
+                effect,
+            ))
+        }
+        EditStep::RemoveSection { target } => {
+            let requested = EditTarget::Section(target.clone());
+            section(target, &requested)?;
+            Ok(Planned::property(
+                index,
+                requested,
+                &target.section_id,
+                None,
+                Property::Section,
+                Some(Effect::RemoveSection),
+            ))
+        }
+        EditStep::MoveSection { target, index: to } => {
+            let requested = EditTarget::Section(target.clone());
+            let from = section(target, &requested)?;
+            let count = deck.sections().len();
+            if *to as usize >= count {
+                return Err(invalid(
+                    format!("index {to} is past the deck's {count} sections"),
+                    &requested,
+                ));
+            }
+            let moving = &deck.sections()[from];
+            let mut sections: Vec<Vec<String>> = deck
+                .sections()
+                .iter()
+                .map(|section| {
+                    section
+                        .slide_ids
+                        .iter()
+                        .filter(|id| order.contains(id))
+                        .cloned()
+                        .collect()
+                })
+                .collect();
+            let block = sections.remove(from);
+            sections.insert(*to as usize, block);
+            let listed: Vec<String> = sections.into_iter().flatten().collect();
+            let rest: Vec<String> = order
+                .iter()
+                .filter(|id| !listed.contains(id))
+                .cloned()
+                .collect();
+            *order = listed.into_iter().chain(rest).collect();
+            let effect = (from != *to as usize).then_some(Effect::MoveSection(*to));
+            Ok(Planned::property(
+                index,
+                requested,
+                &moving.id,
+                None,
+                Property::Section,
+                effect,
+            ))
+        }
+        EditStep::SetSlideSize { size, mode } => {
+            let requested = EditTarget::Deck;
+            let (width, height) = deck.size();
+            for extent in [size.width_emu, size.height_emu] {
+                if !(914_400..=51_206_400).contains(&extent) {
+                    return Err(invalid(
+                        format!("a slide is 914400 to 51206400 EMU a side, not {extent}"),
+                        &requested,
+                    ));
+                }
+            }
+            let effect =
+                (width != size.width_emu || height != size.height_emu || size.size_type.is_some())
+                    .then(|| Effect::SlideSize(size.clone(), *mode));
+            Ok(Planned::property(
+                index,
+                requested,
+                "",
+                None,
+                Property::Size,
+                effect,
+            ))
+        }
+        _ => unreachable!("only design steps"),
     }
 }
 
@@ -2947,6 +3217,7 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
                 return Ok(Made {
                     shapes: stage.slide_shape_ids(&receipt.slide_id)?,
                     slides: vec![receipt.slide_id],
+                    sections: Vec::new(),
                 });
             }
             Some(Effect::DuplicateSlide(index)) => {
@@ -2958,6 +3229,7 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
                 return Ok(Made {
                     shapes: stage.slide_shape_ids(&receipt.slide_id)?,
                     slides: vec![receipt.slide_id],
+                    sections: Vec::new(),
                 });
             }
             Some(Effect::DeleteSlide) => {
@@ -2992,6 +3264,31 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
                     stage.add_picture(&context, slide, draft)?.shape_id,
                 ]));
             }
+            Some(Effect::Hidden(hidden)) => {
+                stage.set_slide_hidden(&context, slide, *hidden)?;
+            }
+            Some(Effect::BackgroundPicture(picture)) => {
+                stage.set_slide_background_picture(&context, slide, picture)?;
+            }
+            Some(Effect::AddSection(name)) => {
+                let receipt = stage.add_section(&context, slide, name)?;
+                return Ok(Made {
+                    sections: vec![receipt.section_id],
+                    ..Made::default()
+                });
+            }
+            Some(Effect::RenameSection(name)) => {
+                stage.rename_section(&context, slide, name)?;
+            }
+            Some(Effect::RemoveSection) => {
+                stage.remove_section(&context, slide)?;
+            }
+            Some(Effect::MoveSection(index)) => {
+                stage.move_section(&context, slide, *index)?;
+            }
+            Some(Effect::SlideSize(size, mode)) => {
+                stage.set_slide_size(&context, size, *mode)?;
+            }
         }
         Ok(Made::default())
     };
@@ -3005,7 +3302,7 @@ fn execute(stage: &DeckSession, steps: &[Planned]) -> EditResult<BTreeMap<u32, M
         let made = run(planned).map_err(|error| {
             EditError::InvalidState(format!("staged step {} failed: {error}", planned.index))
         })?;
-        if !made.slides.is_empty() || !made.shapes.is_empty() {
+        if !made.slides.is_empty() || !made.shapes.is_empty() || !made.sections.is_empty() {
             created.insert(planned.index, made);
         }
     }
@@ -3060,6 +3357,7 @@ fn receipts(steps: &[Planned], applied: bool, created: &BTreeMap<u32, Made>) -> 
                 target,
                 shape_ids: made.map(|made| made.shapes.clone()).unwrap_or_default(),
                 slide_ids: made.map(|made| made.slides.clone()).unwrap_or_default(),
+                section_ids: made.map(|made| made.sections.clone()).unwrap_or_default(),
             }
         })
         .collect()
@@ -3087,9 +3385,16 @@ impl DeckSession {
             return refuse(pending_failure());
         }
         let before = self.snapshot()?;
+        let masters_before = if request.steps.iter().any(targets_master) {
+            self.master_snapshots(&self.render_package())?
+        } else {
+            Vec::new()
+        };
+        let mut planning = before.clone();
+        planning.slides.extend(masters_before.iter().cloned());
         let mut steps: Vec<Planned> = Vec::with_capacity(request.steps.len());
         {
-            let deck = Deck::new(&before, &self.package);
+            let deck = Deck::new(&planning, &self.package);
             let mut order: Vec<String> =
                 before.slides.iter().map(|slide| slide.id.clone()).collect();
             for (index, step) in request.steps.iter().enumerate() {
@@ -3118,6 +3423,7 @@ impl DeckSession {
             id_counter: self.id_counter.load(Ordering::Relaxed),
             source: request.source,
             before,
+            masters_before,
             steps,
         }))
     }
@@ -3140,6 +3446,9 @@ impl DeckSession {
         }
         let base_state = self.doc.transact().state_vector();
         let stage = self.stage()?;
+        if !plan.masters_before.is_empty() {
+            stage.materialize_masters()?;
+        }
         let created = execute(&stage, &plan.steps)?;
         let staged = match stage.validated_snapshot() {
             Ok(staged) => staged,
@@ -3153,6 +3462,8 @@ impl DeckSession {
         if staged == plan.before
             && crate::save::collect_east_asian_fonts(&stage.doc, &staged)?
                 == crate::save::collect_east_asian_fonts(&self.doc, &plan.before)?
+            && (plan.masters_before.is_empty()
+                || stage.master_snapshots(&stage.render_package())? == plan.masters_before)
         {
             return Ok(Ok(None));
         }

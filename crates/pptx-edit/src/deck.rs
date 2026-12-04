@@ -38,9 +38,11 @@ use crate::{
     SlideSnapshot, TextAutofitMode, TextInsets, TransformReceipt,
 };
 
-const SCHEMA_VERSION: f64 = 2.9;
+/// 3.0 follows 2.9: hidden slides, sections, slide size types, picture backgrounds and masters
+/// and layouts in the live model. A 2.10 would read as 2.1.
+const SCHEMA_VERSION: f64 = 3.0;
 /// Versions [`migrate_doc`] can carry forward. Anything else is unreadable.
-const MIGRATABLE_SCHEMA_VERSIONS: [f64; 11] = [
+const MIGRATABLE_SCHEMA_VERSIONS: [f64; 12] = [
     1.0,
     2.0,
     2.1,
@@ -51,6 +53,7 @@ const MIGRATABLE_SCHEMA_VERSIONS: [f64; 11] = [
     2.6,
     2.7,
     2.8,
+    2.9,
     SCHEMA_VERSION,
 ];
 const MAX_GEOMETRY: i64 = 1_000_000_000_000_000;
@@ -67,6 +70,13 @@ pub(crate) struct SlideMetadata {
     index: usize,
     name: Option<String>,
     layout_part_path: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    hidden: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    section_id: Option<String>,
+    /// The slide's own background; absent when it shows its layout's or master's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<crate::design::BackgroundSummary>,
 }
 
 #[cfg(any(feature = "engine", test))]
@@ -89,10 +99,19 @@ pub(crate) struct LayoutMetadata {
 
 #[cfg(any(feature = "engine", test))]
 #[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct DeckMetadata {
     slides: Vec<SlideMetadata>,
     layouts: Vec<LayoutMetadata>,
     size: DeckSize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size_type: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sections: Vec<crate::SectionSnapshot>,
+    masters: Vec<crate::MasterSummary>,
+    /// `slides` lists the masters and layouts.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    master_view: bool,
 }
 
 pub(crate) fn seed_doc(doc: &Doc, package: &PptxPackage, fingerprint: &str) -> EditResult<()> {
@@ -155,13 +174,14 @@ pub(crate) fn seed_doc(doc: &Doc, package: &PptxPackage, fingerprint: &str) -> E
         }
         slide_id_by_part.insert(slide.part_path.clone(), slide_id);
     }
+    crate::design::seed_sections(&mut txn, &order, package)?;
     seed_comments(&mut txn, package, &|part| {
         slide_id_by_part.get(part).cloned()
     })?;
     Ok(())
 }
 
-fn seed_shape(
+pub(crate) fn seed_shape(
     shapes: &MapRef,
     stories: &MapRef,
     txn: &mut TransactionMut<'_>,
@@ -315,11 +335,11 @@ pub(crate) fn child_rect_of<T: ReadTxn>(shape: &MapRef, txn: &T) -> EditResult<O
     }))
 }
 
-fn seeded_slide_id(slide_index: usize, reference_id: u32) -> String {
+pub(crate) fn seeded_slide_id(slide_index: usize, reference_id: u32) -> String {
     format!("slide:{slide_index}:{reference_id}")
 }
 
-fn seeded_shape_id(slide_id: &str, path: &str) -> String {
+pub(crate) fn seeded_shape_id(slide_id: &str, path: &str) -> String {
     format!("{slide_id}:shape:{path}")
 }
 
@@ -340,7 +360,7 @@ pub(crate) fn shape_base(shape: &ShapeNode) -> &ShapeBase {
     }
 }
 
-fn insert_json<T: serde::Serialize>(
+pub(crate) fn insert_json<T: serde::Serialize>(
     map: &MapRef,
     txn: &mut TransactionMut<'_>,
     key: &str,
@@ -355,26 +375,58 @@ fn insert_json<T: serde::Serialize>(
 }
 
 impl DeckSession {
+    /// The deck, its placeholders drawing where edited layouts and masters put them.
     pub fn snapshot(&self) -> EditResult<DeckSnapshot> {
-        snapshot_doc(&self.doc, &self.package)
+        snapshot_doc(&self.doc, &self.render_package())
     }
 
     #[cfg(any(feature = "engine", test))]
     pub(crate) fn session_metadata(&self) -> EditResult<DeckMetadata> {
+        let size = self.slide_size()?;
+        let masters = self.masters();
         let txn = self.doc.transact();
-        let meta = required_map(&txn, META)?;
         let slides = required_map(&txn, SLIDES)?;
+        let sections = crate::design::section_snapshots(&txn)?;
+        let section_of: HashMap<&str, &str> = sections
+            .iter()
+            .flat_map(|section| {
+                section
+                    .slide_ids
+                    .iter()
+                    .map(|slide| (slide.as_str(), section.id.as_str()))
+            })
+            .collect();
         let mut summaries = Vec::new();
-        for slide_id in live_slide_ids(&txn)? {
+        if self.master_view() {
+            for master in &masters {
+                summaries.push(SlideMetadata {
+                    id: master.id.clone(),
+                    index: master.index,
+                    name: master.name.clone(),
+                    layout_part_path: (master.kind == crate::MasterKind::Layout)
+                        .then(|| master.part_path.clone()),
+                    hidden: false,
+                    section_id: None,
+                    background: None,
+                });
+            }
+        }
+        for slide_id in live_slide_ids(&txn)?
+            .into_iter()
+            .filter(|_| !self.master_view())
+        {
             let slide = slides
                 .get(&txn, &slide_id)
                 .and_then(|value| value.cast::<MapRef>().ok())
                 .ok_or_else(|| EditError::InvalidState(format!("missing slide {slide_id}")))?;
             summaries.push(SlideMetadata {
-                id: slide_id,
                 index: summaries.len(),
                 name: map_string(&slide, &txn, "name"),
                 layout_part_path: map_string(&slide, &txn, "layoutPartPath"),
+                hidden: crate::design::slide_hidden(&slide, &txn, &self.package).unwrap_or(false),
+                section_id: section_of.get(slide_id.as_str()).map(|id| (*id).to_owned()),
+                background: crate::design::background_summary(&slide, &txn, &self.package),
+                id: slide_id,
             });
         }
         let layouts = self
@@ -392,9 +444,13 @@ impl DeckSession {
             slides: summaries,
             layouts,
             size: DeckSize {
-                width: required_i64(&meta, &txn, "widthEmu")?,
-                height: required_i64(&meta, &txn, "heightEmu")?,
+                width: size.width_emu,
+                height: size.height_emu,
             },
+            size_type: size.size_type,
+            sections,
+            masters,
+            master_view: self.master_view(),
         })
     }
 
@@ -405,7 +461,7 @@ impl DeckSession {
 
     /// Snapshot one slide without materializing the rest of the deck.
     pub fn slide_scope(&self, slide_index: usize) -> EditResult<SlideScope> {
-        slide_scope(&self.doc, &self.package, slide_index)
+        slide_scope(&self.doc, &self.render_package(), slide_index)
     }
 
     fn next_slide_id<T: ReadTxn>(&self, slides: &MapRef, txn: &T) -> String {
@@ -805,11 +861,12 @@ impl DeckSession {
         }
         let background = background.map(normalized_background);
         let read = self.doc.transact();
-        let slide = slide_ref(&read, slide_id)?;
+        let slide = deck_slide_ref(&read, slide_id)?;
         let (before, _) = slide_background(&slide, &read, &self.package);
         drop(read);
         self.automatic_undo_barrier();
         let mut txn = self.transact_for(context);
+        crate::design::clear_background_picture(&slide, &mut txn);
         match &background {
             Some(background) => {
                 insert_json(&slide, &mut txn, "backgroundJson", Some(background))?;
@@ -825,6 +882,7 @@ impl DeckSession {
             slide_id: slide_id.to_owned(),
             before,
             after: background,
+            picture: false,
         })
     }
 
@@ -1062,6 +1120,9 @@ impl DeckSession {
 
     /// Resolves a display-list image from the source package or shared edits.
     pub fn media_bytes(&self, asset_id: &str) -> EditResult<Vec<u8>> {
+        if let Some((_, bytes)) = crate::design::live_media(&self.doc.transact(), asset_id) {
+            return Ok(bytes);
+        }
         if let Some(shape_id) = asset_id.strip_prefix("pending-media:") {
             let txn = self.doc.transact();
             let shape = shape_ref(&txn, shape_id)?;
@@ -1494,7 +1555,10 @@ impl DeckSession {
     }
 }
 
-fn layout_master_path<'a>(package: &'a PptxPackage, layout: &'a SlideLayout) -> Option<&'a str> {
+pub(crate) fn layout_master_path<'a>(
+    package: &'a PptxPackage,
+    layout: &'a SlideLayout,
+) -> Option<&'a str> {
     layout.master_part_path.as_deref().or_else(|| {
         package
             .masters
@@ -2316,6 +2380,7 @@ fn migrate_doc_schema(doc: &Doc, version: f64) -> EditResult<()> {
         if version < 2.5 {
             meta.insert(&mut txn, "highlightsPendingSource", true);
         }
+        meta.insert(&mut txn, "sectionsPendingSource", true);
         meta.insert(&mut txn, "schemaVersion", SCHEMA_VERSION);
         return Ok(());
     } else {
@@ -2331,6 +2396,7 @@ fn migrate_doc_to_v2_3(doc: &Doc) -> EditResult<()> {
     meta.insert(&mut txn, "kernPendingSource", true);
     meta.insert(&mut txn, "strikePendingSource", true);
     meta.insert(&mut txn, "highlightsPendingSource", true);
+    meta.insert(&mut txn, "sectionsPendingSource", true);
     meta.insert(&mut txn, "schemaVersion", SCHEMA_VERSION);
     Ok(())
 }
@@ -2352,6 +2418,7 @@ fn migrate_doc_to_v2_2(doc: &Doc) -> EditResult<PptxPackage> {
     meta.insert(&mut txn, "strikePendingSource", true);
     meta.insert(&mut txn, "highlightsPendingSource", true);
     defer_legacy_runs(&mut txn, &meta);
+    meta.insert(&mut txn, "sectionsPendingSource", true);
     meta.insert(&mut txn, "schemaVersion", SCHEMA_VERSION);
     Ok(package)
 }
@@ -2541,6 +2608,7 @@ fn migrate_doc_to_v2_1(doc: &Doc) -> EditResult<PptxPackage> {
         meta.insert(&mut txn, "olePicturesPendingSource", true);
     }
     defer_legacy_runs(&mut txn, &meta);
+    meta.insert(&mut txn, "sectionsPendingSource", true);
     meta.insert(&mut txn, "schemaVersion", SCHEMA_VERSION);
     Ok(package)
 }
@@ -2878,7 +2946,7 @@ pub(crate) fn live_shape_order<T: ReadTxn>(order: &ArrayRef, txn: &T) -> EditRes
         .collect())
 }
 
-fn snapshot_slide<T: ReadTxn>(
+pub(crate) fn snapshot_slide<T: ReadTxn>(
     slides: &MapRef,
     shapes: &MapRef,
     stories: &MapRef,
@@ -2891,9 +2959,16 @@ fn snapshot_slide<T: ReadTxn>(
         tree,
         theme,
     } = slide_parts(slides, package, txn, slide_id)?;
-    let slide = slide_ref(txn, slide_id)?;
+    let slide = live_entry(slides, txn, slide_id)
+        .ok_or_else(|| EditError::SlideNotFound(slide_id.to_owned()))?;
     snapshot.notes = slide_notes(&slide, txn, package);
     (snapshot.background, snapshot.background_edited) = slide_background(&slide, txn, package);
+    snapshot.background_picture = crate::design::slide_background_picture(&slide, txn);
+    if snapshot.background_picture.is_some() {
+        snapshot.background = None;
+        snapshot.background_edited = true;
+    }
+    snapshot.hidden = crate::design::slide_hidden(&slide, txn, package);
     let context = SlideContext::new(
         package,
         snapshot.source_part_path.as_deref(),
@@ -2952,6 +3027,7 @@ pub(crate) fn slide_parts<T: ReadTxn>(
             notes: String::new(),
             background: None,
             background_edited: false,
+            background_picture: None,
             shapes: Vec::new(),
         },
         theme,
@@ -3016,6 +3092,7 @@ pub(crate) fn snapshot_doc(doc: &Doc, package: &PptxPackage) -> EditResult<DeckS
         slides: slide_snapshots,
         comment_flavor: snapshot_flavor(&txn)?,
         comments: snapshot_comments(&txn)?,
+        sections: crate::design::section_snapshots(&txn)?,
     })
 }
 
@@ -3045,6 +3122,7 @@ pub(crate) fn snapshot_selected_slides(
         slides: selected,
         comment_flavor: snapshot_flavor(&txn)?,
         comments: Vec::new(),
+        sections: Vec::new(),
     })
 }
 
@@ -3491,6 +3569,7 @@ fn seeded_snapshot(package: &PptxPackage, color_map: bool) -> EditResult<DeckSna
         slides,
         comment_flavor: package.comment_flavor.unwrap_or_default(),
         comments: baseline_comments(package, &|part| slide_id_by_part.get(part).cloned()),
+        sections: crate::design::baseline_sections(package),
     })
 }
 
@@ -3528,7 +3607,7 @@ fn baseline_slide(
     Ok(SlideSnapshot {
         header_footer: None,
         title: None,
-        hidden: None,
+        hidden: slide.hidden.filter(|hidden| *hidden),
         layout: None,
         id: slide_id,
         source_part_path: Some(slide.part_path.clone()),
@@ -3537,11 +3616,12 @@ fn baseline_slide(
         notes: slide.notes.clone(),
         background: slide.background.clone(),
         background_edited: false,
+        background_picture: None,
         shapes,
     })
 }
 
-fn baseline_shape(
+pub(crate) fn baseline_shape(
     slide_id: &str,
     path: &str,
     shape: &ShapeNode,
@@ -3785,7 +3865,7 @@ pub(crate) fn live_slide_ids<T: ReadTxn>(txn: &T) -> EditResult<Vec<String>> {
         .collect())
 }
 
-fn live_slide_index<T: ReadTxn>(txn: &T, slide_id: &str) -> EditResult<u32> {
+pub(crate) fn live_slide_index<T: ReadTxn>(txn: &T, slide_id: &str) -> EditResult<u32> {
     live_slide_order(txn)?
         .iter()
         .position(|(_, id)| id == slide_id)
@@ -3794,6 +3874,8 @@ fn live_slide_index<T: ReadTxn>(txn: &T, slide_id: &str) -> EditResult<u32> {
 }
 
 /// The raw order index that places a new entry at visible `index`, and the visible length.
+/// Right after the slide before `index`, so a slide lands in that slide's section; the first
+/// slide's place for index 0.
 fn slide_insert_position<T: ReadTxn>(
     order: &ArrayRef,
     txn: &T,
@@ -3801,14 +3883,20 @@ fn slide_insert_position<T: ReadTxn>(
 ) -> EditResult<(u32, u32)> {
     let live = live_slide_order(txn)?;
     let length = live.len() as u32;
-    match live.get(index as usize) {
-        Some((position, _)) => Ok((*position, length)),
-        None if index == length => Ok((order.len(txn), length)),
-        None => Err(EditError::OutOfBounds { index, length }),
+    if index > length {
+        return Err(EditError::OutOfBounds { index, length });
     }
+    if index == 0 {
+        return Ok((
+            live.first()
+                .map_or(order.len(txn), |(position, _)| *position),
+            length,
+        ));
+    }
+    Ok((live[index as usize - 1].0 + 1, length))
 }
 
-fn remove_slide_entries(order: &ArrayRef, txn: &mut TransactionMut<'_>, slide_id: &str) {
+pub(crate) fn remove_slide_entries(order: &ArrayRef, txn: &mut TransactionMut<'_>, slide_id: &str) {
     let indices: Vec<u32> = order
         .iter(&*txn)
         .enumerate()
@@ -3825,7 +3913,18 @@ pub(crate) fn required_map<T: ReadTxn>(txn: &T, name: &str) -> EditResult<MapRef
         .ok_or_else(|| EditError::InvalidState(format!("missing {name}")))
 }
 
+/// A slide, or a master or layout an edit materialized, which shape edits take as a slide.
 pub(crate) fn slide_ref<T: ReadTxn>(txn: &T, slide_id: &str) -> EditResult<MapRef> {
+    live_entry(&required_map(txn, SLIDES)?, txn, slide_id)
+        .or_else(|| {
+            txn.get_map(crate::MASTERS)
+                .and_then(|masters| live_entry(&masters, txn, slide_id))
+        })
+        .ok_or_else(|| EditError::SlideNotFound(slide_id.to_owned()))
+}
+
+/// A slide of the deck, never a master or layout.
+pub(crate) fn deck_slide_ref<T: ReadTxn>(txn: &T, slide_id: &str) -> EditResult<MapRef> {
     live_entry(&required_map(txn, SLIDES)?, txn, slide_id)
         .ok_or_else(|| EditError::SlideNotFound(slide_id.to_owned()))
 }
@@ -3843,7 +3942,7 @@ pub(crate) fn live_entry<T: ReadTxn>(entries: &MapRef, txn: &T, id: &str) -> Opt
         .filter(|entry| entry.contains_key(txn, "id"))
 }
 
-fn entry_is_deleted<T: ReadTxn>(entries: &MapRef, txn: &T, id: &str) -> bool {
+pub(crate) fn entry_is_deleted<T: ReadTxn>(entries: &MapRef, txn: &T, id: &str) -> bool {
     entries
         .get(txn, id)
         .and_then(|value| value.cast::<MapRef>().ok())
@@ -3979,7 +4078,7 @@ pub(crate) fn write_shape_size(
     shape.insert(txn, "height", height as f64);
 }
 
-fn required_u32<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> EditResult<u32> {
+pub(crate) fn required_u32<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> EditResult<u32> {
     let value = required_i64(map, txn, key)?;
     u32::try_from(value).map_err(|_| {
         EditError::InvalidState(format!("{key} value {value} is outside the u32 range"))
@@ -4240,7 +4339,7 @@ pub(crate) fn map_string<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> Option
     map.get(txn, key).and_then(|value| out_string(&value))
 }
 
-fn out_string(value: &Out) -> Option<String> {
+pub(crate) fn out_string(value: &Out) -> Option<String> {
     match value {
         Out::Any(Any::String(value)) => Some(value.to_string()),
         _ => None,
@@ -5035,12 +5134,45 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(index, slide)| {
-                serde_json::json!({
+                let mut entry = serde_json::json!({
                     "id": slide.id,
                     "index": index,
                     "name": slide.name,
                     "layoutPartPath": slide.layout_part_path,
-                })
+                });
+                if slide.hidden == Some(true) {
+                    entry["hidden"] = true.into();
+                }
+                let source = session
+                    .package()
+                    .slides
+                    .iter()
+                    .find(|source| Some(&source.part_path) == slide.source_part_path.as_ref());
+                if slide.background_picture.is_some()
+                    || !slide.background_edited
+                        && source.is_some_and(|source| source.background_picture.is_some())
+                {
+                    entry["background"] = serde_json::json!({ "kind": "picture" });
+                } else if let Some(fill) = &slide.background {
+                    entry["background"] = match fill.fill_type.as_str() {
+                        "gradient" => serde_json::json!({ "kind": "gradient" }),
+                        "solid" => match fill.color.as_ref().and_then(|color| color.rgb.as_ref()) {
+                            Some(rgb) => {
+                                serde_json::json!({ "kind": "color", "color": format!("#{rgb}") })
+                            }
+                            None => serde_json::json!({ "kind": "color" }),
+                        },
+                        _ => serde_json::json!({ "kind": "none" }),
+                    };
+                }
+                if let Some(section) = snapshot
+                    .sections
+                    .iter()
+                    .find(|section| section.slide_ids.contains(&slide.id))
+                {
+                    entry["sectionId"] = section.id.clone().into();
+                }
+                entry
             })
             .collect();
         let layouts: Vec<_> = session
@@ -5056,13 +5188,18 @@ mod tests {
                 })
             })
             .collect();
+        let mut expected = serde_json::json!({
+            "slides": slides,
+            "layouts": layouts,
+            "size": { "width": snapshot.width_emu, "height": snapshot.height_emu },
+            "masters": session.masters(),
+        });
+        if let Some(kind) = session.slide_size().unwrap().size_type {
+            expected["sizeType"] = kind.into();
+        }
         assert_eq!(
             serde_json::to_value(session.session_metadata().unwrap()).unwrap(),
-            serde_json::json!({
-                "slides": slides,
-                "layouts": layouts,
-                "size": { "width": snapshot.width_emu, "height": snapshot.height_emu },
-            })
+            expected
         );
     }
 

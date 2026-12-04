@@ -688,7 +688,122 @@ fn parse_presentation(
             .child("defaultTextStyle")
             .and_then(|style| style.child("defPPr"))
             .map(|properties| Box::new(parse_paragraph_properties(Some(properties)))),
+        size_type: slide_size
+            .and_then(|size| size.attribute("type"))
+            .map(str::to_owned),
+        sections: parse_sections(root),
     })
+}
+
+/// `package` with the masters and layouts of `parents` patched and read again, for drawing their
+/// edits; its part bytes stay the source's, so it must not be saved.
+pub fn with_parent_edits(
+    package: &PptxPackage,
+    parents: &[crate::ParentWrite],
+) -> Result<PptxPackage, PptxError> {
+    let (replacements, new_parts) = crate::write::parent_part_edits(package, parents)?;
+    let mut output = package.clone();
+    let limits = ParseLimits::default();
+    let mut budget = ParseBudget::new(&limits);
+    let current = |path: &str| -> Option<Vec<u8>> {
+        replacements
+            .get(path)
+            .cloned()
+            .or_else(|| {
+                new_parts
+                    .iter()
+                    .find(|(name, _)| name == path)
+                    .map(|(_, bytes)| bytes.clone())
+            })
+            .or_else(|| package.part_bytes(path).map(<[u8]>::to_vec))
+    };
+    for (path, bytes) in replacements
+        .iter()
+        .chain(new_parts.iter().map(|(path, bytes)| (path, bytes)))
+    {
+        if let Some(source) = relationship_source(path) {
+            let parsed = parse_relationships(bytes, path, &source, &mut budget)?;
+            output.relationships.insert(source, parsed);
+        } else if path.starts_with("ppt/media/") {
+            output.media.push(MediaPart {
+                part_path: path.clone(),
+                content_type: String::new(),
+                bytes: bytes.clone(),
+            });
+        }
+    }
+    for parent in parents {
+        let Some(bytes) = current(&parent.part_path) else {
+            continue;
+        };
+        let root = parse_xml(&bytes, &parent.part_path, &mut budget)?;
+        let relationships = output
+            .relationships
+            .get(&parent.part_path)
+            .cloned()
+            .unwrap_or_default();
+        let data = common_slide_data(
+            &root,
+            &relationships,
+            &parent.part_path,
+            &mut budget,
+            output.shape_elements,
+        )?;
+        if let Some(layout) = output
+            .layouts
+            .iter_mut()
+            .find(|layout| layout.part_path == parent.part_path)
+        {
+            layout.shapes = data.shapes;
+            layout.background = data.background;
+            layout.background_picture = data.background_picture;
+            layout.background_reference = data.background_reference;
+        } else if let Some(master) = output
+            .masters
+            .iter_mut()
+            .find(|master| master.part_path == parent.part_path)
+        {
+            master.shapes = data.shapes;
+            master.background = data.background;
+            master.background_picture = data.background_picture;
+            master.background_reference = data.background_reference;
+        }
+    }
+    let masters = output.masters.clone();
+    for layout in &mut output.layouts {
+        let master = column_master(&masters, Some(layout));
+        normalize_shape_columns(
+            &mut layout.shapes,
+            &[],
+            master.map_or(&[], |master| master.shapes.as_slice()),
+        );
+    }
+    for master in &mut output.masters {
+        normalize_shape_columns(&mut master.shapes, &[], &[]);
+    }
+    Ok(output)
+}
+
+pub(crate) const SECTION_LIST_URI: &str = "{521415D9-36F7-43E2-AB2F-B90AF26B5E84}";
+
+fn parse_sections(root: &XmlElement) -> Vec<SlideSection> {
+    root.child("extLst")
+        .into_iter()
+        .flat_map(|list| list.children_named("ext"))
+        .filter(|ext| ext.attribute("uri") == Some(SECTION_LIST_URI))
+        .filter_map(|ext| ext.child("sectionLst"))
+        .flat_map(|list| list.children_named("section"))
+        .map(|section| SlideSection {
+            name: section.attribute("name").unwrap_or_default().to_owned(),
+            id: section.attribute("id").unwrap_or_default().to_owned(),
+            slide_ids: section
+                .child("sldIdLst")
+                .into_iter()
+                .flat_map(|list| list.children_named("sldId"))
+                .filter_map(|slide| slide.attribute("id").and_then(|id| id.parse().ok()))
+                .collect(),
+        })
+        .collect()
 }
 
 /// The parts a chart may be referenced from, plus the theme cascade that

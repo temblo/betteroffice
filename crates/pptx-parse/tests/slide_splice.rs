@@ -148,9 +148,11 @@ fn save(bytes: &[u8], shapes: Vec<ShapeWrite>, background: Option<BackgroundWrit
                 shapes,
                 background,
                 layout_part_path: None,
+                hidden: None,
             }],
             comments: None,
             notes: None,
+            ..Default::default()
         },
     )
     .unwrap()

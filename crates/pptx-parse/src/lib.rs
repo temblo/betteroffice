@@ -36,14 +36,15 @@ pub use inventory::{
 pub use model::*;
 pub use package::{
     effective_color_map, master_for_layout, parse_pptx, parse_pptx_with_limits,
-    parse_pptx_without_connectors, slide_theme, write_pptx,
+    parse_pptx_without_connectors, slide_theme, with_parent_edits, write_pptx,
 };
 pub use relationships::{Relationship, TargetMode, relationship_types};
 pub use write::{
     AltTextWrite, BackgroundWrite, DeckWrite, GroupAdd, InheritedTransform, LinkWrite, NotesWrite,
-    ParagraphWrite, PictureAdd, RunWrite, ShapeAdd, ShapePatch, ShapeWrite, SlideWrite, TableAdd,
-    TableCellWrite, TableRowSource, TableStructure, TextTarget, TextWrite,
-    is_supported_image_content_type, text_paragraph_xml, write_pptx_with_edits,
+    ParagraphWrite, ParentWrite, PictureAdd, RunWrite, SectionWrite, ShapeAdd, ShapePatch,
+    ShapeWrite, SlideSizeWrite, SlideWrite, TableAdd, TableCellWrite, TableRowSource,
+    TableStructure, TextTarget, TextWrite, is_supported_image_content_type, text_paragraph_xml,
+    write_pptx_with_edits,
 };
 pub use xml::ParseLimits;
 

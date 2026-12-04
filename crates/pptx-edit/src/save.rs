@@ -8,8 +8,9 @@ use ooxml_drawingml::{ColorValue, ShapeFill};
 use pptx_parse::{
     AltTextWrite, BackgroundWrite, Bullet, CommentAuthorWrite, CommentFlavor, CommentSlide,
     CommentWrite, CommentsWrite, DeckWrite, GroupAdd, InheritedTransform, LinkWrite, NotesWrite,
-    ParagraphWrite, PictureAdd, PictureCrop, PptxPackage, RunProperties, RunWrite, ShapeAdd,
-    ShapeNode, ShapePatch, ShapeWrite, SlideWrite, TableAdd, TextAutofit, TextTarget, TextWrite,
+    ParagraphWrite, ParentWrite, PictureAdd, PictureCrop, PptxPackage, RunProperties, RunWrite,
+    SectionWrite, ShapeAdd, ShapeNode, ShapePatch, ShapeWrite, SlideSizeWrite, SlideWrite,
+    TableAdd, TextAutofit, TextTarget, TextWrite,
 };
 use yrs::Transact;
 
@@ -46,7 +47,7 @@ impl DeckSession {
                     .to_owned(),
             ));
         }
-        let current = self.snapshot()?;
+        let current = crate::deck::snapshot_doc(&self.doc, &self.package)?;
         if let Some(attribute) =
             crate::source_run_properties::unrecovered_attribute(&self.doc, &current)
         {
@@ -57,13 +58,25 @@ impl DeckSession {
         }
         let baseline = baseline_snapshot(&self.package)?;
         let east_asian_fonts = collect_east_asian_fonts(&self.doc, &current)?;
-        if current == baseline && east_asian_fonts.is_empty() {
+        let masters = if self.masters_materialized() {
+            self.master_snapshots(&self.package)?
+        } else {
+            Vec::new()
+        };
+        let size = size_write(self)?;
+        let sections = sections_write(self, &current, &baseline)?;
+        if current == baseline
+            && east_asian_fonts.is_empty()
+            && size.is_none()
+            && sections.is_none()
+            && parent_writes(self, &masters, &HashMap::new())?.is_empty()
+        {
             return pptx_parse::write_pptx(&self.package)
                 .map_err(|error| EditError::Write(error.to_string()));
         }
         let autofit = resolve(&current, &baseline)?;
         let copy_origins = comment_copy_origins(&self.doc.transact())?;
-        let deck = deck_write(
+        let mut deck = deck_write(
             &current,
             &baseline,
             self,
@@ -71,6 +84,9 @@ impl DeckSession {
             &copy_origins,
             &east_asian_fonts,
         )?;
+        deck.size = size;
+        deck.sections = sections;
+        deck.parents = parent_writes(self, &masters, &autofit)?;
         pptx_parse::write_pptx_with_edits(&self.package, &deck)
             .map_err(|error| EditError::Write(error.to_string()))
     }
@@ -169,8 +185,9 @@ fn deck_write(
                 part_path: source_part_path(slide)?,
                 shapes: Writes::new(&unlocked, &base.shapes, autofit, &context, east_asian_fonts)
                     .slide(&slide.shapes)?,
-                background: background_write(slide, base),
+                background: background_write(session, slide, base)?,
                 layout_part_path: changed_layout(slide, base),
+                hidden: (slide.hidden != base.hidden).then(|| slide.hidden.unwrap_or(false)),
             },
             None if slide.source_part_path.is_some() => {
                 let mut base = baseline
@@ -193,8 +210,9 @@ fn deck_write(
                         east_asian_fonts,
                     )
                     .slide(&slide.shapes)?,
-                    background: background_write(slide, &base),
+                    background: background_write(session, slide, &base)?,
                     layout_part_path: changed_layout(slide, &base),
+                    hidden: (slide.hidden != base.hidden).then(|| slide.hidden.unwrap_or(false)),
                 }
             }
             None => SlideWrite::Add {
@@ -202,7 +220,14 @@ fn deck_write(
                 layout_part_path: slide.layout_part_path.clone(),
                 shapes: Writes::new(&unlocked, &[], autofit, &context, east_asian_fonts)
                     .slide(&slide.shapes)?,
-                background: slide.background.clone().map(Box::new),
+                background: match &slide.background_picture {
+                    Some(picture) => Some(picture_background(session, picture)?),
+                    None => slide
+                        .background
+                        .clone()
+                        .map(|fill| BackgroundWrite::Set(Box::new(fill))),
+                },
+                hidden: slide.hidden == Some(true),
             },
         };
         slides.push(write);
@@ -211,7 +236,117 @@ fn deck_write(
         slides,
         comments: comments_write(current, baseline, package, copy_origins),
         notes: notes_write(current, baseline),
+        ..DeckWrite::default()
     })
+}
+
+/// `p:sldSz` when an edit changed the slide size or its type.
+fn size_write(session: &DeckSession) -> EditResult<Option<SlideSizeWrite>> {
+    let size = session.slide_size()?;
+    let presentation = &session.package().presentation;
+    let changed = size.width_emu != presentation.width_emu
+        || size.height_emu != presentation.height_emu
+        || size.size_type != presentation.size_type;
+    Ok(changed.then_some(SlideSizeWrite {
+        width_emu: size.width_emu,
+        height_emu: size.height_emu,
+        size_type: size.size_type,
+    }))
+}
+
+/// The sections to write when they differ from the file's, over the slides in `current` order.
+fn sections_write(
+    session: &DeckSession,
+    current: &DeckSnapshot,
+    baseline: &DeckSnapshot,
+) -> EditResult<Option<Vec<SectionWrite>>> {
+    let live = crate::design::live_sections(&session.doc.transact())?;
+    let guids = crate::design::baseline_section_guids(session.package());
+    let unchanged = current.sections == baseline.sections
+        && live
+            .iter()
+            .all(|section| guids.get(&section.id) == Some(&section.guid));
+    if unchanged {
+        return Ok(None);
+    }
+    let index: HashMap<&str, usize> = current
+        .slides
+        .iter()
+        .enumerate()
+        .map(|(index, slide)| (slide.id.as_str(), index))
+        .collect();
+    Ok(Some(
+        live.into_iter()
+            .map(|section| SectionWrite {
+                slides: section
+                    .slide_ids
+                    .iter()
+                    .filter_map(|id| index.get(id.as_str()).copied())
+                    .collect(),
+                name: section.name,
+                id: section.guid,
+            })
+            .collect(),
+    ))
+}
+
+/// Shape writes for every materialized master and layout an edit changed.
+pub(crate) fn parent_writes(
+    session: &DeckSession,
+    current: &[SlideSnapshot],
+    autofit: &HashMap<String, TextAutofit>,
+) -> EditResult<Vec<ParentWrite>> {
+    if current.is_empty() {
+        return Ok(Vec::new());
+    }
+    let package = session.package();
+    let unlocked = session.unlocked_shapes()?;
+    let fonts_deck = DeckSnapshot {
+        width_emu: 0,
+        height_emu: 0,
+        slides: current.to_vec(),
+        comment_flavor: CommentFlavor::default(),
+        comments: Vec::new(),
+        sections: Vec::new(),
+    };
+    let east_asian_fonts = collect_east_asian_fonts(&session.doc, &fonts_deck)?;
+    let mut writes = Vec::new();
+    for ((summary, layout), live) in crate::masters::master_view(package).iter().zip(current) {
+        let base = crate::masters::baseline_parent(package, summary, layout.as_deref())?;
+        if &base == live && !slide_has_east_asian_fonts(live, &east_asian_fonts) {
+            continue;
+        }
+        let context = SlideContext::new(package, Some(&summary.part_path), layout.as_deref());
+        writes.push(ParentWrite {
+            part_path: summary.part_path.clone(),
+            shapes: Writes::new(
+                &unlocked,
+                &base.shapes,
+                autofit,
+                &context,
+                &east_asian_fonts,
+            )
+            .slide(&live.shapes)?,
+        });
+    }
+    Ok(writes)
+}
+
+fn picture_background(
+    session: &DeckSession,
+    picture: &pptx_parse::PictureFill,
+) -> EditResult<BackgroundWrite> {
+    let asset = picture
+        .media_part_path
+        .as_deref()
+        .ok_or_else(|| EditError::Write("a background image has no media".into()))?;
+    let (content_type, media_bytes) = crate::design::live_media(&session.doc.transact(), asset)
+        .ok_or_else(|| EditError::Write("a background image's media is missing".into()))?;
+    Ok(BackgroundWrite::Picture(Box::new(PictureAdd {
+        media_bytes,
+        content_type,
+        crop: PictureCrop::default(),
+    })))
 }
 
 fn changed_layout(current: &SlideSnapshot, baseline: &SlideSnapshot) -> Option<String> {
@@ -238,8 +373,15 @@ fn rename_duplicate_shape(shape: &mut ShapeSnapshot, old_slide: &str, new_slide:
 
 /// The background write a slide's snapshot change needs; `None` keeps the
 /// source declaration untouched.
-fn background_write(current: &SlideSnapshot, baseline: &SlideSnapshot) -> Option<BackgroundWrite> {
-    match &current.background {
+fn background_write(
+    session: &DeckSession,
+    current: &SlideSnapshot,
+    baseline: &SlideSnapshot,
+) -> EditResult<Option<BackgroundWrite>> {
+    if let Some(picture) = &current.background_picture {
+        return picture_background(session, picture).map(Some);
+    }
+    Ok(match &current.background {
         Some(fill) if current.background != baseline.background => {
             Some(BackgroundWrite::Set(Box::new(fill.clone())))
         }
@@ -247,7 +389,7 @@ fn background_write(current: &SlideSnapshot, baseline: &SlideSnapshot) -> Option
             Some(BackgroundWrite::Clear)
         }
         _ => None,
-    }
+    })
 }
 
 fn notes_write(current: &DeckSnapshot, baseline: &DeckSnapshot) -> Option<NotesWrite> {

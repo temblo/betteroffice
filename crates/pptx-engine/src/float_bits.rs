@@ -97,6 +97,7 @@ impl FloatBitsWalk for pptx_edit::SlideSnapshot {
             notes,
             background,
             background_edited,
+            background_picture,
             shapes,
         } = self;
         header_footer.float_bits(out);
@@ -110,6 +111,7 @@ impl FloatBitsWalk for pptx_edit::SlideSnapshot {
         notes.float_bits(out);
         background.float_bits(out);
         background_edited.float_bits(out);
+        background_picture.float_bits(out);
         shapes.float_bits(out);
     }
 }

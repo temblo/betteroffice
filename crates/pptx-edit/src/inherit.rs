@@ -24,12 +24,25 @@ impl<'a> SlideContext<'a> {
         layout_part_path: Option<&str>,
     ) -> Self {
         let parents = SlideParents::resolve(package, source_part_path, layout_part_path);
+        let own = |path: &str| {
+            parents
+                .layout
+                .filter(|layout| layout.part_path == path)
+                .map(|layout| layout.shapes.as_slice())
+                .or_else(|| {
+                    parents
+                        .master
+                        .filter(|master| master.part_path == path)
+                        .map(|master| master.shapes.as_slice())
+                })
+        };
         Self {
             layout: parents.layout,
             master: parents.master,
             source_shapes: parents
                 .slide
                 .map(|slide| slide.shapes.as_slice())
+                .or_else(|| source_part_path.and_then(own))
                 .unwrap_or_default(),
             slide_indices: None,
         }

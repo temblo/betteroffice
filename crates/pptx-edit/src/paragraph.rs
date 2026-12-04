@@ -491,6 +491,26 @@ impl<'a> SlideParents<'a> {
         source_part_path: Option<&str>,
         layout_part_path: Option<&str>,
     ) -> Self {
+        if let Some(path) = source_part_path
+            && let Some(master) = package
+                .masters
+                .iter()
+                .find(|master| master.part_path == path)
+        {
+            return Self {
+                slide: None,
+                layout: None,
+                master: Some(master),
+            };
+        }
+        let layout_part_path = source_part_path
+            .filter(|path| {
+                package
+                    .layouts
+                    .iter()
+                    .any(|layout| layout.part_path == *path)
+            })
+            .or(layout_part_path);
         let slide = source_part_path
             .and_then(|path| package.slides.iter().find(|slide| slide.part_path == path));
         let layout_path =

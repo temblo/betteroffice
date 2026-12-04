@@ -20,7 +20,7 @@ pub struct Renderer {
     active_slide: Option<String>,
     clock: u64,
     font_epoch: u64,
-    package_identity: Option<(yrs::Doc, usize)>,
+    package_identity: Option<(yrs::Doc, std::sync::Arc<pptx_parse::PptxPackage>)>,
     generation: u64,
     next_token: u64,
     layout_keys: HashMap<String, LayoutKeyRecord>,
@@ -143,7 +143,10 @@ impl Renderer {
         let scope = slide_scope(session, slide_index)?;
         let requests = self
             .renderer
-            .requested_font_faces_with_scripts(session.package(), std::slice::from_ref(&scope))
+            .requested_font_faces_with_scripts(
+                &session.render_package(),
+                std::slice::from_ref(&scope),
+            )
             .map_err(engine_error)?;
         for request in requests {
             let key = (
@@ -284,7 +287,7 @@ impl Renderer {
         session: &pptx_edit::DeckSession,
         slide_id: Option<&str>,
     ) -> Result<String, EngineError> {
-        let ids = session.slide_ids().map_err(engine_error)?;
+        let ids = session.view_slide_ids().map_err(engine_error)?;
         let indices = match slide_id {
             Some(id) => vec![
                 ids.iter()
@@ -301,7 +304,7 @@ impl Renderer {
             .collect::<Result<Vec<_>, _>>()?;
         let faces = self
             .renderer
-            .requested_font_faces_with_scripts(session.package(), &scopes)
+            .requested_font_faces_with_scripts(&session.render_package(), &scopes)
             .map_err(engine_error)?;
         #[derive(Serialize)]
         struct RequestedFaces {
@@ -362,7 +365,7 @@ impl Renderer {
         &mut self,
         session: &pptx_edit::DeckSession,
     ) -> Result<String, EngineError> {
-        let snapshot = session.snapshot().map_err(engine_error)?;
+        let snapshot = session.view_snapshot().map_err(engine_error)?;
         let version = Rc::new(session.version());
         self.sync_package(session);
         let mut keys = BTreeMap::new();
@@ -378,7 +381,8 @@ impl Renderer {
                 index,
                 snapshot.width_emu,
                 snapshot.height_emu,
-                if pptx_edit::paragraph::has_internal_slide_links(session.package(), slide) {
+                if pptx_edit::paragraph::has_internal_slide_links(&session.render_package(), slide)
+                {
                     &slide_part_paths
                 } else {
                     &[]
@@ -541,7 +545,7 @@ impl Renderer {
             .iter()
             .position(|id| id == slide_id)
             .ok_or_else(|| EngineError::message("shape preview slide is unavailable"))?;
-        let mut scope = session.slide_scope(slide_index).map_err(engine_error)?;
+        let mut scope = session.view_scope(slide_index).map_err(engine_error)?;
         let shape = scope
             .slide
             .shapes
@@ -554,7 +558,7 @@ impl Renderer {
         shape.height = rect.height;
         let rendered = self
             .renderer
-            .layout_scoped_slide(session.package(), &scope)
+            .layout_scoped_slide(&session.render_package(), &scope)
             .map_err(engine_error)?;
         serde_json::to_string(&rendered.display_list).map_err(engine_error)
     }
@@ -563,7 +567,7 @@ impl Renderer {
 impl Renderer {
     fn prune_layout_keys(&mut self, session: &pptx_edit::DeckSession) -> Result<(), EngineError> {
         if self.layout_keys.len() > 256 {
-            let ids = session.slide_ids().map_err(engine_error)?;
+            let ids = session.view_slide_ids().map_err(engine_error)?;
             if self.layout_keys.len() > 256.max(ids.len().saturating_mul(2)) {
                 let live: HashSet<_> = ids.into_iter().collect();
                 self.layout_keys.retain(|id, _| live.contains(id));
@@ -573,9 +577,9 @@ impl Renderer {
     }
 
     fn sync_package(&mut self, session: &pptx_edit::DeckSession) {
-        let package = session.package() as *const pptx_parse::PptxPackage as usize;
-        if self.package_identity.as_ref().is_none_or(|(doc, address)| {
-            !yrs::Doc::ptr_eq(doc, session.yrs_doc()) || *address != package
+        let package = session.render_package();
+        if self.package_identity.as_ref().is_none_or(|(doc, current)| {
+            !yrs::Doc::ptr_eq(doc, session.yrs_doc()) || !std::sync::Arc::ptr_eq(current, &package)
         }) {
             self.package_identity = Some((session.yrs_doc().clone(), package));
             self.generation = self
@@ -667,7 +671,7 @@ impl Renderer {
         if self.rendered.get(id).is_none_or(|cached| cached.key != key) {
             let rendered = self
                 .renderer
-                .layout_scoped_slide(session.package(), scope)
+                .layout_scoped_slide(&session.render_package(), scope)
                 .map_err(engine_error)?;
             #[cfg(test)]
             {
@@ -776,7 +780,7 @@ fn slide_scope(
     slide_index: u32,
 ) -> Result<pptx_edit::SlideScope, EngineError> {
     session
-        .slide_scope(slide_index as usize)
+        .view_scope(slide_index as usize)
         .map_err(|error| match error {
             pptx_edit::EditError::OutOfBounds { .. } => engine_error(
                 pptx_render::RenderError::SlideNotFound(slide_index as usize),

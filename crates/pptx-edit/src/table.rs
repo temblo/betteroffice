@@ -723,6 +723,36 @@ fn frame_growth<T: ReadTxn>(shape: &MapRef, txn: &T) -> Option<(i64, i64)> {
     Some((width - base_width as i64, height - base_height as i64))
 }
 
+/// Scales a live table's rows, columns and the frame they grew from by `scale`.
+pub(crate) fn scale_live_table(
+    shape: &MapRef,
+    txn: &mut TransactionMut<'_>,
+    scale: f64,
+) -> EditResult<()> {
+    if !is_live(shape, &*txn) {
+        return Ok(());
+    }
+    for (maps, key) in [(ROWS, "height"), (COLUMNS, "width")] {
+        let Some(lines) = child_map(shape, &*txn, maps) else {
+            continue;
+        };
+        let entries: Vec<(String, MapRef)> = lines
+            .iter(&*txn)
+            .filter_map(|(id, value)| Some((id.to_owned(), value.cast::<MapRef>().ok()?)))
+            .collect();
+        for (_, line) in entries {
+            let length = length_value(&line, &*txn, key).max(0) as f64;
+            line.insert(txn, key, (length * scale).round());
+        }
+    }
+    for key in [BASE_WIDTH, BASE_HEIGHT] {
+        if let Some(base) = map_number(shape, &*txn, key) {
+            shape.insert(txn, key, (base * scale).round());
+        }
+    }
+    Ok(())
+}
+
 /// The width and height a shape draws from the ones it stores.
 pub(crate) fn framed_size<T: ReadTxn>(
     shape: &MapRef,

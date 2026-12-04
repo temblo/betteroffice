@@ -35,7 +35,8 @@ impl Presentation {
     /// decoded images are cached on the deck.
     pub fn render_png(&self, target: PngTarget, options: &RenderOptions) -> Result<RenderedPng> {
         let scope = self.prepare_slide(target.slide)?;
-        let package = self.package();
+        let package = self.session_render_package();
+        let package = package.as_ref();
         let rendered = {
             let renderer = self.renderer();
             renderer
@@ -51,8 +52,8 @@ impl Presentation {
             }
             rendered => (rendered?, None),
         };
-        let mut images: AssetMap<'_> = self
-            .media()
+        let mut images: AssetMap<'_> = package
+            .media
             .iter()
             .map(|part| (part.part_path.as_str(), part.bytes.as_slice()))
             .collect();
@@ -63,7 +64,9 @@ impl Presentation {
             .filter_map(|primitive| match primitive {
                 pptx_render::Primitive::Image {
                     asset_id: Some(id), ..
-                } if id.starts_with("pending-media:") => Some(id.as_str()),
+                } if id.starts_with("pending-media:") || id.starts_with("live-media:") => {
+                    Some(id.as_str())
+                }
                 _ => None,
             })
             .map(|id| self.media_bytes(id).map(|bytes| (id, bytes)))

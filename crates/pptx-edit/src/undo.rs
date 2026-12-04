@@ -446,6 +446,9 @@ fn build_inner(
     let meta = txn
         .get_map(META)
         .ok_or_else(|| EditError::InvalidState("missing meta map".to_owned()))?;
+    let sections = txn.get_map(crate::SECTIONS);
+    let masters = txn.get_map(crate::MASTERS);
+    let master_order = txn.get_array(crate::MASTER_ORDER);
     drop(txn);
     let options = yrs::undo::Options {
         capture_timeout_millis: CAPTURE_TIMEOUT_MS,
@@ -462,6 +465,15 @@ fn build_inner(
     inner.expand_scope(doc, &stories);
     inner.expand_scope(doc, &comments);
     inner.expand_scope(doc, &meta);
+    if let Some(sections) = &sections {
+        inner.expand_scope(doc, sections);
+    }
+    if let Some(masters) = &masters {
+        inner.expand_scope(doc, masters);
+    }
+    if let Some(master_order) = &master_order {
+        inner.expand_scope(doc, master_order);
+    }
     let flag = Arc::clone(kept);
     inner.observe_item_added_with("kept", move |_, _| flag.store(true, Ordering::Relaxed));
     Ok(inner)

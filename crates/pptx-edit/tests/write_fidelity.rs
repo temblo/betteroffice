@@ -4298,6 +4298,7 @@ fn set_slide_layout_writer_requires_exactly_one_layout_relationship() {
                         .collect(),
                     background: None,
                     layout_part_path: Some("ppt/slideLayouts/slideLayout2.xml".into()),
+                    hidden: None,
                 },
                 pptx_parse::SlideWrite::Keep {
                     part_path: "ppt/slides/slide2.xml".into(),
@@ -4305,6 +4306,7 @@ fn set_slide_layout_writer_requires_exactly_one_layout_relationship() {
             ],
             comments: None,
             notes: None,
+            ..Default::default()
         };
         assert!(
             matches!(pptx_parse::write_pptx_with_edits(&package, &write), Err(pptx_parse::PptxError::InvalidSlideLayoutRelationships { count: actual, .. }) if actual == count)

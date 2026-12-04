@@ -40,10 +40,40 @@ const MIN_SLIDE_ID: u32 = 256;
 const MAX_SLIDE_ID: u32 = 2_147_483_647;
 
 /// The desired final deck, expressed against the parsed source package.
+#[derive(Default)]
 pub struct DeckWrite {
     pub slides: Vec<SlideWrite>,
     pub comments: Option<CommentsWrite>,
     pub notes: Option<NotesWrite>,
+    /// A new `p:sldSz`.
+    pub size: Option<SlideSizeWrite>,
+    /// The sections over the final slides; an empty list removes `p14:sectionLst`.
+    pub sections: Option<Vec<SectionWrite>>,
+    /// Masters and layouts whose shapes an edit changed.
+    pub parents: Vec<ParentWrite>,
+}
+
+/// `p:sldSz`: its extent in EMU and `type`, absent for a custom size.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlideSizeWrite {
+    pub width_emu: i64,
+    pub height_emu: i64,
+    pub size_type: Option<String>,
+}
+
+/// A `p14:section` over slides given by their index in [`DeckWrite::slides`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct SectionWrite {
+    pub name: String,
+    /// The section's `{GUID}`.
+    pub id: String,
+    pub slides: Vec<usize>,
+}
+
+/// A slide master or layout part whose shape tree is patched like a slide's.
+pub struct ParentWrite {
+    pub part_path: String,
+    pub shapes: Vec<ShapeWrite>,
 }
 
 /// Changed speaker notes; empty text clears the body placeholder.
@@ -63,27 +93,33 @@ pub enum SlideWrite {
         shapes: Vec<ShapeWrite>,
         background: Option<BackgroundWrite>,
         layout_part_path: Option<String>,
+        /// A new `@show`: `Some(true)` hides the slide.
+        hidden: Option<bool>,
     },
     Clone {
         part_path: String,
         shapes: Vec<ShapeWrite>,
         background: Option<BackgroundWrite>,
         layout_part_path: Option<String>,
+        hidden: Option<bool>,
     },
     /// Mint a new slide part. `shapes` holds only new shapes and groups.
     Add {
         name: Option<String>,
         layout_part_path: Option<String>,
         shapes: Vec<ShapeWrite>,
-        background: Option<Box<ShapeFill>>,
+        background: Option<BackgroundWrite>,
+        hidden: bool,
     },
 }
 
-/// A slide background write: `Set` replaces the slide's `p:bg`, `Clear`
-/// removes it so the layout or master background shows.
+/// A slide background write: `Set` replaces the slide's `p:bg`, `Picture`
+/// replaces it with an image stretched over the slide, and `Clear` removes it
+/// so the layout or master background shows.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BackgroundWrite {
     Set(Box<ShapeFill>),
+    Picture(Box<PictureAdd>),
     Clear,
 }
 
@@ -322,6 +358,7 @@ pub struct ShapeAdd {
     pub alt_text: AltTextWrite,
 }
 
+#[derive(Clone, Debug, PartialEq)]
 pub struct PictureAdd {
     pub media_bytes: Vec<u8>,
     pub content_type: String,
@@ -379,6 +416,7 @@ pub fn write_pptx_with_edits(
                 shapes,
                 background,
                 layout_part_path,
+                hidden,
             } = slide
             {
                 let bytes = package
@@ -405,8 +443,19 @@ pub fn write_pptx_with_edits(
                 {
                     root.attributes.clone_from(&original_root.attributes);
                 }
+                if let Some(hidden) = hidden {
+                    set_slide_hidden(&mut root, *hidden);
+                }
                 if root != original_root {
-                    let xml = if layout_part_path.is_some() || has_placeholder_patch(shapes) {
+                    let attributes_only = hidden.is_some()
+                        && background.is_none()
+                        && shapes
+                            .iter()
+                            .all(|shape| matches!(shape, ShapeWrite::Keep { .. }));
+                    let xml = if attributes_only
+                        || layout_part_path.is_some()
+                        || has_placeholder_patch(shapes)
+                    {
                         crate::attribute_patch::patch_attributes(bytes, &original_root, &root)
                             .or_else(|| {
                                 crate::slide_splice::splice_slide(bytes, &original_root, &root)
@@ -460,6 +509,7 @@ pub fn write_pptx_with_edits(
                             shapes,
                             background,
                             layout_part_path,
+                            hidden,
                         } => {
                             let bytes = package
                                 .part_bytes(source)
@@ -527,6 +577,9 @@ pub fn write_pptx_with_edits(
                                 &mut sink,
                                 &mut budget,
                             )?;
+                            if let Some(hidden) = hidden {
+                                set_slide_hidden(&mut root, *hidden);
+                            }
                             sink.store(&part_path, serialize_xml(&root));
                         }
                         SlideWrite::Add {
@@ -534,6 +587,7 @@ pub fn write_pptx_with_edits(
                             layout_part_path,
                             shapes,
                             background,
+                            hidden,
                         } => {
                             let layout = layout_part_path
                                 .clone()
@@ -558,7 +612,8 @@ pub fn write_pptx_with_edits(
                             let xml = slide_xml(
                                 name.as_deref(),
                                 shapes,
-                                background.as_deref(),
+                                background.as_ref(),
+                                *hidden,
                                 &part_path,
                                 &slide_paths,
                                 &mut sink,
@@ -615,6 +670,24 @@ pub fn write_pptx_with_edits(
             &mut replacements,
             &mut budget,
         )?;
+    }
+    if deck.size.is_some() || deck.sections.is_some() {
+        patch_presentation_properties(
+            package,
+            deck,
+            &final_order,
+            &minted,
+            &mut replacements,
+            &mut budget,
+        )?;
+    }
+    if !deck.parents.is_empty() {
+        let mut sink = PartSink {
+            package,
+            replacements: &mut replacements,
+            new_parts: &mut new_parts,
+        };
+        patch_parent_parts(package, &deck.parents, &slide_paths, &mut sink, &mut budget)?;
     }
     if let Some(comments) = &deck.comments {
         patch_comment_parts(
@@ -2143,10 +2216,11 @@ fn patch_linked_slide(
     let writes_links = !links.is_empty();
     prefixes.links = link_relationships(links.into_iter(), part, slide_paths, sink, budget)?;
     if let Some(background) = background {
+        let element = background_write_element(background, &prefixes, part, sink, budget)?;
         let common = root
             .child_mut("cSld")
             .ok_or_else(|| write_error(part, "slide has no common slide data"))?;
-        patch_background(common, background, &prefixes, part)?;
+        patch_background(common, element);
     }
     let mut next_shape_id = max_shape_id(root).checked_add(1);
     let tree = root
@@ -2172,23 +2246,297 @@ fn patch_linked_slide(
 }
 
 /// Inserts, replaces or removes the slide's `p:bg` declaration.
-fn patch_background(
-    common: &mut XmlElement,
-    background: &BackgroundWrite,
-    prefixes: &Prefixes,
-    part: &str,
-) -> Result<(), PptxError> {
+fn patch_background(common: &mut XmlElement, element: Option<XmlElement>) {
     common.children.retain(|child| match child {
         XmlNode::Element(element) => element.local_name() != "bg",
         _ => true,
     });
-    if let BackgroundWrite::Set(fill) = background {
-        common.children.insert(
-            0,
-            XmlNode::Element(background_element(fill, prefixes, part)?),
-        );
+    if let Some(element) = element {
+        common.children.insert(0, XmlNode::Element(element));
+    }
+}
+
+/// The `p:bg` a background write declares, minting a picture's media part; `None` clears it.
+fn background_write_element(
+    background: &BackgroundWrite,
+    prefixes: &Prefixes,
+    part: &str,
+    sink: &mut PartSink<'_>,
+    budget: &mut ParseBudget<'_>,
+) -> Result<Option<XmlElement>, PptxError> {
+    Ok(match background {
+        BackgroundWrite::Set(fill) => Some(background_element(fill, prefixes, part)?),
+        BackgroundWrite::Picture(picture) => {
+            let relationship_id = add_picture_media(picture, part, sink, budget)?;
+            let mut fill = XmlElement::new(prefixes.drawing("blipFill"))
+                .with_attribute("dpi", "0")
+                .with_attribute("rotWithShape", "1")
+                .with_child(
+                    XmlElement::new(prefixes.drawing("blip"))
+                        .with_attribute(prefixes.relationship("embed"), relationship_id),
+                )
+                .with_child(XmlElement::new(prefixes.drawing("srcRect")));
+            if !picture.crop.is_whole() {
+                fill.children.pop();
+                fill = fill.with_child(crop_element(&picture.crop, prefixes));
+            }
+            let fill = fill.with_child(
+                XmlElement::new(prefixes.drawing("stretch"))
+                    .with_child(XmlElement::new(prefixes.drawing("fillRect"))),
+            );
+            Some(
+                XmlElement::new(prefixes.presentation("bg")).with_child(
+                    XmlElement::new(prefixes.presentation("bgPr"))
+                        .with_child(fill)
+                        .with_child(XmlElement::new(prefixes.drawing("effectLst"))),
+                ),
+            )
+        }
+        BackgroundWrite::Clear => None,
+    })
+}
+
+/// `p:sld/@show`: absent for a shown slide, `0` for a hidden one.
+fn set_slide_hidden(root: &mut XmlElement, hidden: bool) {
+    if hidden {
+        root.set_attribute("show", "0");
+    } else {
+        root.attributes.remove("show");
+    }
+}
+
+const PRESENTATION_2010_NS: &str = "http://schemas.microsoft.com/office/powerpoint/2010/main";
+
+/// Writes `p:sldSz` and `p14:sectionLst` into the presentation part.
+fn patch_presentation_properties(
+    package: &PptxPackage,
+    deck: &DeckWrite,
+    final_order: &[FinalSlide<'_>],
+    minted: &[MintedSlide],
+    replacements: &mut HashMap<String, Vec<u8>>,
+    budget: &mut ParseBudget<'_>,
+) -> Result<(), PptxError> {
+    let path = package.presentation.part_path.as_str();
+    let bytes = match replacements.get(path) {
+        Some(bytes) => bytes.clone(),
+        None => package
+            .part_bytes(path)
+            .ok_or_else(|| PptxError::MissingPart(path.to_owned()))?
+            .to_vec(),
+    };
+    let original = parse_xml(&bytes, path, budget)?;
+    let mut root = original.clone();
+    let presentation_prefix = resolve_prefix(&mut root, PRESENTATIONML_NS, "p");
+    if let Some(size) = &deck.size {
+        if root.child_mut("sldSz").is_none() {
+            let position = root
+                .children
+                .iter()
+                .position(|child| {
+                    matches!(child, XmlNode::Element(element) if element.local_name() == "notesSz")
+                })
+                .unwrap_or(root.children.len());
+            root.children.insert(
+                position,
+                XmlNode::Element(XmlElement::new(qualified(&presentation_prefix, "sldSz"))),
+            );
+        }
+        let element = root
+            .child_mut("sldSz")
+            .ok_or_else(|| write_error(path, "missing slide size"))?;
+        element.set_attribute("cx", size.width_emu.to_string());
+        element.set_attribute("cy", size.height_emu.to_string());
+        match &size.size_type {
+            Some(kind) => element.set_attribute("type", kind.clone()),
+            None => {
+                element.attributes.remove("type");
+            }
+        }
+    }
+    if let Some(sections) = &deck.sections {
+        let slide_ids: Vec<u32> = final_order
+            .iter()
+            .map(|slide| match slide {
+                FinalSlide::Existing(reference) => reference.id,
+                FinalSlide::Added(index) => minted[*index].slide_id,
+            })
+            .collect();
+        write_section_list(&mut root, sections, &slide_ids, &presentation_prefix, path)?;
+    }
+    if root != original {
+        let xml = crate::attribute_patch::patch_attributes(&bytes, &original, &root)
+            .unwrap_or_else(|| serialize_xml(&root));
+        replacements.insert(path.to_owned(), xml);
     }
     Ok(())
+}
+
+fn write_section_list(
+    root: &mut XmlElement,
+    sections: &[SectionWrite],
+    slide_ids: &[u32],
+    presentation_prefix: &str,
+    part: &str,
+) -> Result<(), PptxError> {
+    let list = (!sections.is_empty())
+        .then(|| -> Result<XmlElement, PptxError> {
+            let mut list =
+                XmlElement::new("p14:sectionLst").with_attribute("xmlns:p14", PRESENTATION_2010_NS);
+            for section in sections {
+                let mut ids = XmlElement::new("p14:sldIdLst");
+                for index in &section.slides {
+                    let id = slide_ids
+                        .get(*index)
+                        .ok_or_else(|| write_error(part, "a section names a missing slide"))?;
+                    ids = ids.with_child(
+                        XmlElement::new("p14:sldId").with_attribute("id", id.to_string()),
+                    );
+                }
+                list = list.with_child(
+                    XmlElement::new("p14:section")
+                        .with_attribute("name", section.name.clone())
+                        .with_attribute("id", section.id.clone())
+                        .with_child(ids),
+                );
+            }
+            Ok(list)
+        })
+        .transpose()?;
+    let ext_position = root.children.iter().position(
+        |child| matches!(child, XmlNode::Element(element) if element.local_name() == "extLst"),
+    );
+    let Some(ext_position) = ext_position else {
+        if let Some(list) = list {
+            root.children.push(XmlNode::Element(
+                XmlElement::new(qualified(presentation_prefix, "extLst")).with_child(
+                    XmlElement::new(qualified(presentation_prefix, "ext"))
+                        .with_attribute("uri", crate::package::SECTION_LIST_URI)
+                        .with_child(list),
+                ),
+            ));
+        }
+        return Ok(());
+    };
+    let XmlNode::Element(extensions) = &mut root.children[ext_position] else {
+        unreachable!();
+    };
+    let existing = extensions.children.iter().position(|child| {
+        matches!(child, XmlNode::Element(element)
+            if element.local_name() == "ext"
+                && element.attribute("uri") == Some(crate::package::SECTION_LIST_URI))
+    });
+    match (existing, list) {
+        (Some(index), Some(list)) => {
+            let XmlNode::Element(ext) = &mut extensions.children[index] else {
+                unreachable!();
+            };
+            ext.children = vec![XmlNode::Element(list)];
+        }
+        (Some(index), None) => {
+            extensions.children.remove(index);
+            if !extensions
+                .children
+                .iter()
+                .any(|child| matches!(child, XmlNode::Element(_)))
+            {
+                root.children.remove(ext_position);
+            }
+        }
+        (None, Some(list)) => {
+            extensions.children.insert(
+                0,
+                XmlNode::Element(
+                    XmlElement::new(qualified(presentation_prefix, "ext"))
+                        .with_attribute("uri", crate::package::SECTION_LIST_URI)
+                        .with_child(list),
+                ),
+            );
+        }
+        (None, None) => {}
+    }
+    Ok(())
+}
+
+/// Patches master and layout shape trees as slides' are patched.
+fn patch_parent_parts(
+    package: &PptxPackage,
+    parents: &[ParentWrite],
+    slide_paths: &[String],
+    sink: &mut PartSink<'_>,
+    budget: &mut ParseBudget<'_>,
+) -> Result<(), PptxError> {
+    for parent in parents {
+        let bytes = package
+            .part_bytes(&parent.part_path)
+            .ok_or_else(|| PptxError::MissingPart(parent.part_path.clone()))?;
+        let mut root = parse_xml(bytes, &parent.part_path, budget)?;
+        let original_root = root.clone();
+        let theme = parent_theme(package, &parent.part_path);
+        patch_linked_slide(
+            &mut root,
+            &parent.shapes,
+            None,
+            Some(&theme),
+            &parent.part_path,
+            package.shape_elements,
+            slide_paths,
+            sink,
+            budget,
+        )?;
+        if root != original_root {
+            let xml = crate::slide_splice::splice_slide(bytes, &original_root, &root)
+                .unwrap_or_else(|| serialize_xml(&root));
+            sink.store(&parent.part_path, xml);
+        }
+    }
+    Ok(())
+}
+
+/// Parts a write replaces, by path, and parts it adds.
+pub(crate) type PartEdits = (HashMap<String, Vec<u8>>, Vec<(String, Vec<u8>)>);
+
+/// The parts a write of `parents` alone replaces and adds, for a package that draws them.
+pub(crate) fn parent_part_edits(
+    package: &PptxPackage,
+    parents: &[ParentWrite],
+) -> Result<PartEdits, PptxError> {
+    let limits = ParseLimits::default();
+    let mut budget = ParseBudget::new(&limits);
+    let mut replacements = HashMap::new();
+    let mut new_parts = Vec::new();
+    let slide_paths: Vec<String> = package
+        .presentation
+        .slides
+        .iter()
+        .map(|reference| reference.part_path.clone())
+        .collect();
+    let mut sink = PartSink {
+        package,
+        replacements: &mut replacements,
+        new_parts: &mut new_parts,
+    };
+    patch_parent_parts(package, parents, &slide_paths, &mut sink, &mut budget)?;
+    Ok((replacements, new_parts))
+}
+
+/// The theme a master or layout part draws with.
+pub(crate) fn parent_theme(package: &PptxPackage, part_path: &str) -> Theme {
+    if package
+        .layouts
+        .iter()
+        .any(|layout| layout.part_path == part_path)
+    {
+        return crate::slide_theme(package, None, Some(part_path));
+    }
+    let layout = package
+        .layouts
+        .iter()
+        .find(|layout| layout.master_part_path.as_deref() == Some(part_path));
+    crate::slide_theme(
+        package,
+        None,
+        layout.map(|layout| layout.part_path.as_str()),
+    )
 }
 
 /// `<p:bg><p:bgPr>…fill…<a:effectLst/></p:bgPr></p:bg>`, the first `cSld` child.
@@ -4065,15 +4413,20 @@ fn add_picture_media(
     budget: &mut ParseBudget<'_>,
 ) -> Result<String, PptxError> {
     let extension = image_extension(&picture.content_type)?;
-    let media_part_path = next_media_part_path(sink.package, sink.new_parts.as_slice(), extension);
-    sink.store(&media_part_path, picture.media_bytes.clone());
-    ensure_media_content_type(
-        sink,
-        extension,
-        &media_part_path,
-        &picture.content_type,
-        budget,
-    )?;
+    let written = sink
+        .new_parts
+        .iter()
+        .find(|(path, bytes)| path.starts_with("ppt/media/") && *bytes == picture.media_bytes)
+        .map(|(path, _)| path.clone());
+    let media_part_path = match written {
+        Some(path) => path,
+        None => {
+            let path = next_media_part_path(sink.package, sink.new_parts.as_slice(), extension);
+            sink.store(&path, picture.media_bytes.clone());
+            ensure_media_content_type(sink, extension, &path, &picture.content_type, budget)?;
+            path
+        }
+    };
     let relationships_path = slide_relationships_path(slide_part_path);
     let target = relative_target(slide_part_path, &media_part_path);
     add_relationship(
@@ -5753,7 +6106,8 @@ fn picture_shape_element(
 fn slide_xml(
     name: Option<&str>,
     shapes: &[ShapeWrite],
-    background: Option<&ShapeFill>,
+    background: Option<&BackgroundWrite>,
+    hidden: bool,
     part: &str,
     slide_paths: &[String],
     sink: &mut PartSink<'_>,
@@ -5824,8 +6178,13 @@ fn slide_xml(
     if let Some(name) = name {
         common.set_attribute("name", name);
     }
-    if let Some(fill) = background {
-        common = common.with_child(background_element(fill, &prefixes, part)?);
+    if let Some(background) = background
+        && let Some(element) = background_write_element(background, &prefixes, part, sink, budget)?
+    {
+        common = common.with_child(element);
+    }
+    if hidden {
+        root.set_attribute("show", "0");
     }
     root = root.with_child(common.with_child(tree)).with_child(
         XmlElement::new(prefixes.presentation("clrMapOvr"))
@@ -6307,7 +6666,8 @@ mod tests {
         let xml = slide_xml(
             None,
             &[],
-            Some(&fill),
+            Some(&BackgroundWrite::Set(Box::new(fill))),
+            false,
             "ppt/slides/slide9.xml",
             &[],
             &mut sink,

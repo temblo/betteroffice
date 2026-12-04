@@ -524,6 +524,56 @@ impl PptxDocument {
         self.inner.move_slide_json(args).map_err(to_js)
     }
 
+    #[wasm_bindgen(js_name = setSlideHiddenJson)]
+    pub fn set_slide_hidden_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_slide_hidden_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setSlideBackgroundJson)]
+    pub fn set_slide_background_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_slide_background_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = addSectionJson)]
+    pub fn add_section_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.add_section_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = renameSectionJson)]
+    pub fn rename_section_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.rename_section_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = removeSectionJson)]
+    pub fn remove_section_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.remove_section_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = moveSectionJson)]
+    pub fn move_section_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.move_section_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setSlideSizeJson)]
+    pub fn set_slide_size_json(&self, args: &str) -> Result<String, JsValue> {
+        self.inner.set_slide_size_json(args).map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = materializeMastersJson)]
+    pub fn materialize_masters_json(&self) -> Result<String, JsValue> {
+        self.inner.materialize_masters_json().map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = setMasterView)]
+    pub fn set_master_view(&self, on: bool) {
+        self.inner.set_master_view(on);
+    }
+
+    #[wasm_bindgen(js_name = masterView)]
+    pub fn master_view(&self) -> bool {
+        self.inner.master_view()
+    }
+
     #[wasm_bindgen(js_name = addTextBoxJson)]
     pub fn add_text_box_json(&self, args: &str) -> Result<String, JsValue> {
         self.inner.add_text_box_json(args).map_err(to_js)

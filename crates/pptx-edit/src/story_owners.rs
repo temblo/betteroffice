@@ -84,9 +84,10 @@ fn path_holds<T: ReadTxn>(txn: &T, story_id: &str, path: &OwnerPath) -> bool {
     let Ok(slide) = slide_ref(txn, &path.slide_id) else {
         return false;
     };
-    let slide_listed = txn
-        .get_array(SLIDE_ORDER)
-        .is_some_and(|order| order_lists(&order, txn, &path.slide_id));
+    let slide_listed = [SLIDE_ORDER, crate::MASTER_ORDER].into_iter().any(|name| {
+        txn.get_array(name)
+            .is_some_and(|order| order_lists(&order, txn, &path.slide_id))
+    });
     if !slide_listed
         || !slide_shape_order(&slide, txn).is_ok_and(|order| order_lists(&order, txn, top))
     {
@@ -124,7 +125,11 @@ fn array_lists<T: ReadTxn>(map: &MapRef, txn: &T, key: &str, id: &str) -> bool {
 
 /// First path to a live owner of `story_id`, skipping anything that cannot be read.
 pub(crate) fn find_path<T: ReadTxn>(txn: &T, story_id: &str) -> Option<OwnerPath> {
-    for slide_id in live_slide_ids(txn).ok()? {
+    let parts = live_slide_ids(txn)
+        .ok()?
+        .into_iter()
+        .chain(crate::masters::master_ids(txn));
+    for slide_id in parts {
         let Some(top) = slide_ref(txn, &slide_id)
             .and_then(|slide| slide_shape_order(&slide, txn))
             .and_then(|order| live_shape_order(&order, txn))

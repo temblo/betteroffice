@@ -18,8 +18,10 @@ mod arrange;
 mod batch;
 mod comments;
 mod deck;
+mod design;
 mod effects;
 mod inherit;
+mod masters;
 mod metafile;
 mod model;
 mod outline_gradients;
@@ -51,11 +53,13 @@ pub use arrange::MAX_ARRANGED_SHAPES;
 pub use batch::{
     BackgroundGuard, DocumentVersion, EditApplication, EditFailure, EditFailureCode, EditHistory,
     EditOutcome, EditPreview, EditReceipt, EditRefusal, EditRequest, EditSource, EditStep,
-    EditTarget, EditValidation, FillGuard, MAX_REQUEST_BYTES, OutlineGuard, RectGuard, SlideTarget,
-    TargetEdge, TextGuard, ValidationOutcome, outcome_json, oversized_request,
+    EditTarget, EditValidation, FillGuard, MAX_REQUEST_BYTES, OutlineGuard, RectGuard,
+    SectionTarget, SlideTarget, TargetEdge, TextGuard, ValidationOutcome, outcome_json,
+    oversized_request,
 };
 #[doc(hidden)]
 pub use deck::baseline_snapshot;
+pub use masters::{MasterKind, MasterSummary};
 #[doc(hidden)]
 pub use metafile::MetafileSvgCache;
 pub use model::*;
@@ -99,6 +103,13 @@ pub(crate) const SLIDES: &str = "pptx:slides";
 pub(crate) const SHAPES: &str = "pptx:shapes";
 pub(crate) const STORIES: &str = "pptx:stories";
 pub(crate) const COMMENTS: &str = "pptx:comments";
+/// Section id to `{name, guid}`; each section's header sits in the slide order before its slides.
+pub(crate) const SECTIONS: &str = "pptx:sections";
+/// Masters and layouts an edit materialized, by id, laid out as slides are.
+pub(crate) const MASTERS: &str = "pptx:masters";
+pub(crate) const MASTER_ORDER: &str = "pptx:master-order";
+/// Images edits added outside a picture, by content hash.
+pub(crate) const MEDIA: &str = "pptx:media";
 pub(crate) const REMOTE_ORIGIN: &str = "pptx:remote";
 pub(crate) const HYDRATE_ORIGIN: &str = "pptx:hydrate";
 pub(crate) const MIGRATE_ORIGIN: &str = "pptx:migrate";
@@ -123,6 +134,10 @@ pub struct DeckSession {
     client_id: u64,
     id_counter: AtomicU64,
     package: Arc<PptxPackage>,
+    /// The package with edited masters and layouts, for drawing, keyed by what they hold.
+    render_package: RefCell<Option<masters::RenderPackage>>,
+    /// Slide-indexed reads and drawing show the masters and layouts instead of the slides.
+    master_view: std::cell::Cell<bool>,
     undo: RefCell<DeckUndoManager>,
     collaborative: std::cell::Cell<bool>,
     proposals: RefCell<proposals::ProposalStore>,
@@ -239,6 +254,7 @@ impl DeckSession {
         package: Arc<PptxPackage>,
         version_nonce: u64,
     ) -> EditResult<Self> {
+        design::ensure_roots(&doc);
         let undo = DeckUndoManager::new(&doc, client_id)?;
         let (epoch, _epoch_observer) = watch_epoch(&doc)?;
         Ok(Self {
@@ -246,6 +262,8 @@ impl DeckSession {
             client_id,
             id_counter: AtomicU64::new(id_counter),
             package,
+            render_package: RefCell::new(None),
+            master_view: Default::default(),
             undo: RefCell::new(undo),
             collaborative: Default::default(),
             proposals: Default::default(),
@@ -327,12 +345,14 @@ impl DeckSession {
             source_run_properties::import_source(&self, &mut import, property)?;
         }
         story::import_source_numbering_restarts(&self.doc, import.source)?;
+        design::import_source_sections(&self.doc, import.source)?;
         outline_gradients::import_source(&self, &mut import)?;
         import.sync_package_json(&self.doc, self.package())?;
         effects::preserve_theme_styles(&mut package, self.package());
         collect_garbage(&self.doc, None);
         Ok(Self {
             package: Arc::new(package),
+            render_package: RefCell::new(None),
             baseline_epoch: self.epoch(),
             ..self
         })
