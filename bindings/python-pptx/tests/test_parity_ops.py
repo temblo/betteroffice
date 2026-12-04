@@ -327,7 +327,7 @@ def test_table_refusals_preserve_state(sample_bytes):
         deck.insert_table_column(0, shape_id, 0, "after", width="stretch")
     assert deck.read_content() == before and not deck.is_edited
     non_table = next(shape for shape in deck[0].shapes if shape.kind == "shape")
-    with pytest.raises(bo.PptxError, match="shape must identify a table from the outline"):
+    with pytest.raises(bo.PptxError, match="shape must identify an editable table"):
         deck.check_table_edit("insert_table_row", 0, non_table.id, 0, "before")
     assert deck.read_content() == before and not deck.is_edited
 

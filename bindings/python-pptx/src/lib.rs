@@ -418,6 +418,7 @@ fn text_style(
         baseline_pct,
         kern_pt,
         caps,
+        highlight: None,
     })
 }
 
@@ -432,6 +433,7 @@ fn text_style_patch(style: TextStyle) -> TextStylePatch {
         strike: style.strike,
         spacing_pt: style.spacing_pt,
         baseline_pct: style.baseline_pct,
+        highlight: None,
     }
 }
 
@@ -2058,7 +2060,11 @@ impl PyPresentation {
         width_pt: Option<f64>,
     ) -> PyResult<PyStrokeEdit> {
         let slide_id = self.resolve_slide_id(slide)?;
-        let stroke = ShapeStroke { color, width_pt, ..Default::default() };
+        let stroke = ShapeStroke {
+            color,
+            width_pt,
+            ..Default::default()
+        };
         let receipt = self.committed(self.presentation.set_shape_stroke(
             &self.edit_ctx(),
             &slide_id,
