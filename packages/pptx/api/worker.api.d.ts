@@ -106,7 +106,7 @@ export interface PptxPresence {
 import type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess } from '../../../shared/host-contracts/edits';
 import type { AnimationClass, AnimationDirection, AnimationEffectName, AnimationPatch, AnimationTrigger, SlideTransitionPatch } from './types';
 import type { PictureCropFractions, PictureMedia, PlaceholderMapping, SlideSize, SlideSizeMode, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions } from './types';
-import type { ChartDataSnapshot, ChartTable, CommentSnapshot } from './types';
+import type { ChartDataSnapshot, ChartTable, CommentSnapshot, ThemeColorSlot, ThemeDefinition, ThemeFontSlot } from './types';
 import type { ArrangeMode, ArrangeRelative, HyperlinkTarget, LineDraft, ParagraphAlignment, ParagraphPropertiesPatch, ShapeFill, ShapeOutline, ShapeRect, ShapeStroke, SlideSnapshot, TextAutofitMode, TextStyle, TextStylePatch, ZOrder } from './types';
 export type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess, } from '../../../shared/host-contracts/edits';
 /** Provenance only: it selects neither permissions nor history. */
@@ -328,6 +328,32 @@ export type PptxEditStep = {
     op: 'setChartData';
     target: PptxShapeTarget;
     table: ChartTable;
+}
+/**
+ * Gives every master a built-in theme by id, or `theme` in full: its colours, fonts and name.
+ * Shapes and text that take theirs from the theme follow. One theme step per batch.
+ * @experimental
+ */
+ | {
+    op: 'applyTheme';
+    builtin: string;
+    theme?: never;
+} | {
+    op: 'applyTheme';
+    theme: ThemeDefinition;
+    builtin?: never;
+}
+/** Sets one colour of the deck's theme as `#RRGGBB`. @experimental */
+ | {
+    op: 'setThemeColor';
+    slot: ThemeColorSlot;
+    color: string;
+}
+/** Sets the theme's heading or body typeface. @experimental */
+ | {
+    op: 'setThemeFont';
+    slot: ThemeFontSlot;
+    typeface: string;
 }
 /** Adds a table on top of the slide; the receipt names it. */
  | {
@@ -1261,11 +1287,11 @@ import type { DeckSnapshot, HyperlinkTarget, MasterSummary, ParagraphAlignment, 
 import type { PresentationSessionOpenOptions, PresentationSlideLayoutSummary, PresentationSlideSummary, PresentationWireFrame } from './methods';
 import type { SlicedFontRead } from './commandSlicedFonts';
 import type { DefaultFontFace } from '../../../../shared/pptxDefaultFonts';
-export type PresentationCommandAccessMethods = Pick<PresentationHandle, 'snapshot' | 'story' | 'findText' | 'validateEdits' | 'exportStructured' | 'exportMarkdown' | 'searchText' | 'listProposals' | 'comments' | 'previewProposal' | 'layoutProposalSlide' | 'layoutProposalDiffSlide' | 'layoutProposalDiffSlideById' | 'proposalSlideStrip' | 'layoutSlide' | 'encodeStateVector' | 'encodeStateAsUpdate' | 'slideMotion' | 'findAllText' | 'commentFlavor' | 'chartData'>;
+export type PresentationCommandAccessMethods = Pick<PresentationHandle, 'snapshot' | 'story' | 'findText' | 'validateEdits' | 'exportStructured' | 'exportMarkdown' | 'searchText' | 'listProposals' | 'comments' | 'previewProposal' | 'layoutProposalSlide' | 'layoutProposalDiffSlide' | 'layoutProposalDiffSlideById' | 'proposalSlideStrip' | 'layoutSlide' | 'encodeStateVector' | 'encodeStateAsUpdate' | 'slideMotion' | 'findAllText' | 'commentFlavor' | 'chartData' | 'theme' | 'builtinThemes' | 'themeFromFile'>;
 export type PresentationCommandAccessMethod = keyof PresentationCommandAccessMethods;
 export type PresentationCommandAccessResult = ReturnType<PresentationCommandAccessMethods[PresentationCommandAccessMethod]>;
-export type PresentationCommandMutationMethods = Pick<PresentationHandle, 'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn' | 'addTable' | 'setTableCellFill' | 'setTableCellBorders' | 'mergeTableCells' | 'splitTableCell' | 'distributeTable' | 'setTableStyleOptions' | 'setPictureCrop' | 'replacePicture' | 'resetPicture' | 'setShapeAltText' | 'setChartData' | 'setShapeFill' | 'setShapeStroke' | 'setShapeAdjust' | 'removeShape' | 'setShapeTransforms' | 'arrangeShapes' | 'groupShapes' | 'ungroupShapes' | 'removeShapes' | 'duplicateShapes' | 'addLine' | 'bringShapeToFront' | 'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal' | 'setSlidesLayout' | 'setSlideHidden' | 'setSlidesHidden' | 'setSlideBackground' | 'setSlidesBackground' | 'addSection' | 'renameSection' | 'removeSection' | 'moveSection' | 'setSlideSize' | 'materializeMasters' | 'setSlideTransition' | 'setSlidesTransition' | 'addAnimation' | 'setAnimation' | 'removeAnimation' | 'moveAnimation' | 'startCommentThread' | 'setCommentText' | 'replaceAllText'>;
-export declare const PRESENTATION_COMMAND_MUTATIONS: readonly ["insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "setChartData", "setShapeFill", "setShapeStroke", "setShapeAdjust", "removeShape", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "insertSlide", "deleteSlide", "moveSlide", "duplicateSlide", "deleteSlides", "moveSlides", "duplicateSlides", "setSlideNotes", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "setSlidesLayout", "setSlideHidden", "setSlidesHidden", "setSlideBackground", "setSlidesBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "setSlideTransition", "setSlidesTransition", "addAnimation", "setAnimation", "removeAnimation", "moveAnimation", "startCommentThread", "setCommentText", "replaceAllText"];
+export type PresentationCommandMutationMethods = Pick<PresentationHandle, 'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn' | 'addTable' | 'setTableCellFill' | 'setTableCellBorders' | 'mergeTableCells' | 'splitTableCell' | 'distributeTable' | 'setTableStyleOptions' | 'setPictureCrop' | 'replacePicture' | 'resetPicture' | 'setShapeAltText' | 'setChartData' | 'applyTheme' | 'applyBuiltinTheme' | 'setThemeColor' | 'setThemeFont' | 'setShapeFill' | 'setShapeStroke' | 'setShapeAdjust' | 'removeShape' | 'setShapeTransforms' | 'arrangeShapes' | 'groupShapes' | 'ungroupShapes' | 'removeShapes' | 'duplicateShapes' | 'addLine' | 'bringShapeToFront' | 'sendShapeToBack' | 'bringShapeForward' | 'sendShapeBackward' | 'insertSlide' | 'deleteSlide' | 'moveSlide' | 'duplicateSlide' | 'deleteSlides' | 'moveSlides' | 'duplicateSlides' | 'setSlideNotes' | 'addComment' | 'replyToComment' | 'setCommentStatus' | 'setCommentPosition' | 'removeComment' | 'setCommentFlavor' | 'propose' | 'acceptProposal' | 'rejectProposal' | 'setSlidesLayout' | 'setSlideHidden' | 'setSlidesHidden' | 'setSlideBackground' | 'setSlidesBackground' | 'addSection' | 'renameSection' | 'removeSection' | 'moveSection' | 'setSlideSize' | 'materializeMasters' | 'setSlideTransition' | 'setSlidesTransition' | 'addAnimation' | 'setAnimation' | 'removeAnimation' | 'moveAnimation' | 'startCommentThread' | 'setCommentText' | 'replaceAllText'>;
+export declare const PRESENTATION_COMMAND_MUTATIONS: readonly ["insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "setChartData", "applyTheme", "applyBuiltinTheme", "setThemeColor", "setThemeFont", "setShapeFill", "setShapeStroke", "setShapeAdjust", "removeShape", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "insertSlide", "deleteSlide", "moveSlide", "duplicateSlide", "deleteSlides", "moveSlides", "duplicateSlides", "setSlideNotes", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "propose", "acceptProposal", "rejectProposal", "setSlidesLayout", "setSlideHidden", "setSlidesHidden", "setSlideBackground", "setSlidesBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "setSlideTransition", "setSlidesTransition", "addAnimation", "setAnimation", "removeAnimation", "moveAnimation", "startCommentThread", "setCommentText", "replaceAllText"];
 export type PresentationCommandMutation = {
     [K in keyof PresentationCommandMutationMethods]: {
         method: K;
@@ -1776,6 +1802,8 @@ export interface PresentationCommandArrangedShape {
 }
 export interface PresentationCommandEditState {
     readOnly: boolean;
+    /** The deck's theme as its first master uses it. */
+    theme?: import('../types').DeckTheme | null;
     notes?: {
         slideId: string;
         text: string;
@@ -2484,6 +2512,10 @@ export declare const PRESENTATION_REPLAY_MUTATORS: {
     resetPicture: true;
     setShapeAltText: true;
     setChartData: true;
+    applyTheme: true;
+    applyBuiltinTheme: true;
+    setThemeColor: true;
+    setThemeFont: true;
     insertSlide: true;
     duplicateSlide: true;
     deleteSlide: true;
@@ -5281,6 +5313,45 @@ export interface AltTextReceipt {
     decorative: boolean;
 }
 /**
+ * A colour slot of a theme: dark and light text and background colours, six accents and the
+ * link colours.
+ * @experimental
+ */
+export type ThemeColorSlot = 'dk1' | 'lt1' | 'dk2' | 'lt2' | 'accent1' | 'accent2' | 'accent3' | 'accent4' | 'accent5' | 'accent6' | 'hlink' | 'folHlink';
+/** Headings (`major`) or body (`minor`). @experimental */
+export type ThemeFontSlot = 'major' | 'minor';
+/**
+ * A theme: its name, all twelve colours as `#RRGGBB` and its heading and body typefaces. Names and
+ * typefaces hold 1 to 128 characters.
+ * @experimental
+ */
+export type ThemeDefinition = {
+    name: string;
+    colors: Record<ThemeColorSlot, string>;
+    fonts: {
+        major: string;
+        minor: string;
+    };
+};
+/**
+ * A theme the editor ships, with the colours a picker previews it with: background, text and the
+ * first four accents.
+ * @experimental
+ */
+export type BuiltinTheme = ThemeDefinition & {
+    id: string;
+    preview: string[];
+};
+/** The deck's theme as its first master uses it. @experimental */
+export type DeckTheme = ThemeDefinition & {
+    partPath: string;
+};
+/** @experimental */
+export interface ThemeReceipt {
+    changed: boolean;
+    theme: ThemeDefinition;
+}
+/**
  * A chart's data: one value per category in each series, `null` for a blank point. At most 255
  * series, 10,000 values and 1,024 characters per name or category.
  * @experimental
@@ -5403,15 +5474,18 @@ export class PptxDocument {
      * Anchors a caret offset so that later edits, undo and remote updates move it.
      */
     anchorCaretJson(args: string): string;
+    applyBuiltinThemeJson(args: string): string;
     /**
      * Applies a batch all-or-nothing: `{"ok":true,"baseVersion","version","applied","source",
      * "changedSlides","changedStories","receipts"}`.
      */
     applyEditsJson(request: string): string;
+    applyThemeJson(args: string): string;
     applyUpdateJson(update: Uint8Array): string;
     arrangeShapesJson(args: string): string;
     bringShapeForwardJson(args: string): string;
     bringShapeToFrontJson(args: string): string;
+    builtinThemesJson(): string;
     canRedo(): boolean;
     canUndo(): boolean;
     chartDataJson(args: string): string;
@@ -5551,6 +5625,8 @@ export class PptxDocument {
     setTableCellFillJson(args: string): string;
     setTableStyleOptionsJson(args: string): string;
     setTextLinkJson(args: string): string;
+    setThemeColorJson(args: string): string;
+    setThemeFontJson(args: string): string;
     setUndoCaptureMode(mode: string): void;
     slideLayoutMappingJson(args: string): string;
     slideMotionJson(args: string): string;
@@ -5559,6 +5635,8 @@ export class PptxDocument {
     startUpdateObservation(): void;
     storyFormattingJson(args: string): string;
     storyJson(args: string): string;
+    themeFromFileJson(bytes: Uint8Array): string;
+    themeJson(): string;
     undoCaptureMode(): string;
     undoJson(): string;
     /**
@@ -5682,11 +5760,14 @@ export interface InitOutput {
     readonly pptxdocument_addUndoBoundary: (a: number) => void;
     readonly pptxdocument_adoptPeerIdentity: (a: number) => [number, number];
     readonly pptxdocument_anchorCaretJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_applyBuiltinThemeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_applyEditsJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_applyThemeJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_applyUpdateJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_arrangeShapesJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_bringShapeForwardJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_bringShapeToFrontJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_builtinThemesJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_canRedo: (a: number) => number;
     readonly pptxdocument_canUndo: (a: number) => number;
     readonly pptxdocument_chartDataJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -5792,6 +5873,8 @@ export interface InitOutput {
     readonly pptxdocument_setTableCellFillJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTableStyleOptionsJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setTextLinkJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setThemeColorJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setThemeFontJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setUndoCaptureMode: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_slideLayoutMappingJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_slideMotionJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -5800,6 +5883,8 @@ export interface InitOutput {
     readonly pptxdocument_startUpdateObservation: (a: number) => [number, number];
     readonly pptxdocument_storyFormattingJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_storyJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_themeFromFileJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_themeJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_undoCaptureMode: (a: number) => [number, number];
     readonly pptxdocument_undoJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_undoProfiledJson: (a: number) => [number, number, number, number];
@@ -5863,7 +5948,7 @@ import type { Proposal, ProposalAcceptance, ProposalDiffSlide, ProposalEdit, Pro
 import type { PptxEditRefusal, PptxEditRequest, PptxEditResult, PptxFindRequest, PptxFindResult, PptxReadRequest, PptxReadResult, PptxTextField, PptxValidationResult } from '../edits';
 import type { CollaborationReplica, CollaborationUpdateOrigin } from '../collaboration/types';
 import type { AnimationDraft, AnimationPatch, AnimationReceipt, SlideMotion, SlideTransitionPatch } from '../types';
-import type { CommentDraft, CommentEditor, CommentFlavor, CommentReceipt, CommentSnapshot, PptxReplaceAllReceipt, PptxTextQuery, PptxTextQueryResult, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ArrangeMode, ArrangeRelative, LineDraft, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, ChartDataReceipt, ChartDataSnapshot, ChartTable, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions, MasterSummary, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt } from '../types';
+import type { CommentDraft, CommentEditor, CommentFlavor, CommentReceipt, CommentSnapshot, PptxReplaceAllReceipt, PptxTextQuery, PptxTextQueryResult, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ArrangeMode, ArrangeRelative, LineDraft, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, ChartDataReceipt, ChartDataSnapshot, ChartTable, BuiltinTheme, DeckTheme, ThemeColorSlot, ThemeDefinition, ThemeFontSlot, ThemeReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions, MasterSummary, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt } from '../types';
 export type WasmInitInput = InitInput | Promise<InitInput>;
 export interface InspectPresentationOptions {
     includeMedia?: boolean;
@@ -6064,6 +6149,20 @@ export interface PresentationHandle extends CollaborationReplica {
     resetPicture(slideId: string, shapeId: string, size?: boolean): PictureReceipt;
     /** Sets a shape's alternative text; absent fields stay and empty strings clear them. */
     setShapeAltText(slideId: string, shapeId: string, altText: AltTextDraft): AltTextReceipt;
+    /** The deck's theme as its first master uses it. */
+    theme(): DeckTheme;
+    /** The themes the editor ships. */
+    builtinThemes(): BuiltinTheme[];
+    /** The theme of the first master of a deck or template, from its bytes. */
+    themeFromFile(bytes: Uint8Array): ThemeDefinition;
+    /** Gives every master `theme`'s colours, fonts and name as one change. */
+    applyTheme(theme: ThemeDefinition): ThemeReceipt;
+    /** Applies a built-in theme by id. */
+    applyBuiltinTheme(id: string): ThemeReceipt;
+    /** Sets one colour of the deck's theme. */
+    setThemeColor(slot: ThemeColorSlot, color: string): ThemeReceipt;
+    /** Sets the theme's heading or body typeface. */
+    setThemeFont(slot: ThemeFontSlot, typeface: string): ThemeReceipt;
     /** A chart's data, where its workbook lives and why it cannot be edited, if it cannot. */
     chartData(slideId: string, shapeId: string): ChartDataSnapshot;
     /** Replaces a chart's data as one change: its caches and, when in the file, its workbook at save. */
@@ -6231,7 +6330,7 @@ export declare class PresentationPeerError extends Error {
     readonly code: string;
     constructor(code: string, message: string);
 }
-declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "setChartData", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "setSlideHidden", "setSlideBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "setSlideTransition", "addAnimation", "setAnimation", "removeAnimation", "moveAnimation", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "setCommentText", "replaceAllText", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
+declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "setChartData", "applyTheme", "applyBuiltinTheme", "setThemeColor", "setThemeFont", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "setSlideHidden", "setSlideBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "setSlideTransition", "addAnimation", "setAnimation", "removeAnimation", "moveAnimation", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "setCommentText", "replaceAllText", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
 /** @internal */
 export type PresentationReplayOp = {
     [K in typeof replayMethods[number]]: {

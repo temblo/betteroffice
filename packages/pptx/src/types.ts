@@ -1188,6 +1188,49 @@ export interface AltTextReceipt {
 }
 
 /**
+ * A colour slot of a theme: dark and light text and background colours, six accents and the
+ * link colours.
+ * @experimental
+ */
+export type ThemeColorSlot = 'dk1' | 'lt1' | 'dk2' | 'lt2' | 'accent1' | 'accent2' | 'accent3' | 'accent4' |
+  'accent5' | 'accent6' | 'hlink' | 'folHlink';
+
+/** Headings (`major`) or body (`minor`). @experimental */
+export type ThemeFontSlot = 'major' | 'minor';
+
+/**
+ * A theme: its name, all twelve colours as `#RRGGBB` and its heading and body typefaces. Names and
+ * typefaces hold 1 to 128 characters.
+ * @experimental
+ */
+export type ThemeDefinition = {
+  name: string;
+  colors: Record<ThemeColorSlot, string>;
+  fonts: { major: string; minor: string };
+};
+
+/**
+ * A theme the editor ships, with the colours a picker previews it with: background, text and the
+ * first four accents.
+ * @experimental
+ */
+export type BuiltinTheme = ThemeDefinition & {
+  id: string;
+  preview: string[];
+};
+
+/** The deck's theme as its first master uses it. @experimental */
+export type DeckTheme = ThemeDefinition & {
+  partPath: string;
+};
+
+/** @experimental */
+export interface ThemeReceipt {
+  changed: boolean;
+  theme: ThemeDefinition;
+}
+
+/**
  * A chart's data: one value per category in each series, `null` for a blank point. At most 255
  * series, 10,000 values and 1,024 characters per name or category.
  * @experimental

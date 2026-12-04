@@ -20,7 +20,7 @@ import type { PptxEditRequest, PptxEditResult, PptxStoryTarget, PptxStoryText, P
 import type { ProposalDiffSlide } from '../proposals';
 import { DEFAULT_EDITOR_TEXT_STYLE, insertionEchoRun, insertionStyle, typingStyle } from '../textFormatting';
 import { linkExtent, linkState, paragraphState, storyLinks, validHyperlink, validParagraphProperties } from './commandParagraphs';
-import type { HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PptxCaretAnchor, SlideDisplayList, SlidePrimitive, ShapeRect, ShapeDraft, PresetShapeDraft, PictureDraft, ShapeReceipt, ShapeSnapshot, SlideSnapshot, StorySnapshot, TextStyle, TextStyleSnapshot } from '../types';
+import type { HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PptxCaretAnchor, SlideDisplayList, SlidePrimitive, ShapeRect, ShapeDraft, PresetShapeDraft, PictureDraft, ShapeReceipt, ShapeSnapshot, SlideSnapshot, StorySnapshot, TextStyle, TextStyleSnapshot, DeckTheme } from '../types';
 import { canMoveShape, canResizeShape, drawnOrientation, effectiveShapeRect, findShape, isLineShape, MIN_SHAPE_SIZE_EMU,
   parentSpace, shapePath } from './commandShapes';
 import { ownRotation, parentVector, uprightSpace } from './commandParentSpace';
@@ -853,7 +853,7 @@ export function registerPresentationCommandHandlers(
       .filter((member): member is ShapeSnapshot => member !== null)) : null;
     const order = shape && slide ? slide.shapes.findIndex((value) => value.id === shape.id) : -1;
     const color = (value: string | null | undefined) => value && /^[#]?[0-9a-f]{6}$/i.test(value) ? `#${value.replace(/^#/, '')}` : null;
-    lastEditState = { readOnly, ...(opened.isProposalsAvailable() ? { proposals: opened.listProposals() } : {}), notes: activeSlideId ? { slideId: activeSlideId, text: notes.get(activeSlideId) ?? '' } : null,
+    lastEditState = { readOnly, theme: deckTheme(), ...(opened.isProposalsAvailable() ? { proposals: opened.listProposals() } : {}), notes: activeSlideId ? { slideId: activeSlideId, text: notes.get(activeSlideId) ?? '' } : null,
       object: shape && slide ? { formattable: shape.kind === 'shape' && (arrangement?.items.every((item) => item.formattable) ?? true),
         geometry: shape.geometry ?? null,
         fill: shape.fill?.type === 'none' ? null : color(shape.resolvedFillColor), stroke: color(shape.resolvedOutlineColor),
@@ -875,6 +875,11 @@ export function registerPresentationCommandHandlers(
       paragraph, link, hyperlink: link && link !== 'mixed' && link.kind === 'url' ? { url: link.href } : null, table: tableState(opened),
       canEditText: selection !== null && !readOnly, echoRun } };
     return lastEditState;
+  }
+
+  /** The deck's theme, as the theme commands report it. */
+  function deckTheme(): DeckTheme | null {
+    try { return presentation().theme(); } catch { return null; }
   }
 
   /** A chart's workbook and refusal, as the chart data command reads them. */
@@ -2447,6 +2452,9 @@ export function registerPresentationCommandHandlers(
         case 'layoutSlide': return withDefaultPaintFonts(opened.layoutSlide(args[0] as number));
         case 'slideMotion': return opened.slideMotion(args[0] as string);
         case 'chartData': return opened.chartData(args[0] as string, args[1] as string);
+        case 'theme': return opened.theme();
+        case 'builtinThemes': return opened.builtinThemes();
+        case 'themeFromFile': return opened.themeFromFile(args[0] as Uint8Array);
         case 'findAllText': return opened.findAllText(args[0] as Parameters<PresentationHandle['findAllText']>[0],
           args[1] as Parameters<PresentationHandle['findAllText']>[1]);
         case 'layoutProposalSlide': return withDefaultPaintFonts(opened.layoutProposalSlide(args[0] as string, args[1] as number));

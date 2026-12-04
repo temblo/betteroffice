@@ -118,6 +118,12 @@ import type {
   ChartDataReceipt,
   ChartDataSnapshot,
   ChartTable,
+  BuiltinTheme,
+  DeckTheme,
+  ThemeColorSlot,
+  ThemeDefinition,
+  ThemeFontSlot,
+  ThemeReceipt,
   PictureCropFractions,
   PictureMedia,
   PictureReceipt,
@@ -328,6 +334,20 @@ export interface PresentationHandle extends CollaborationReplica {
   resetPicture(slideId: string, shapeId: string, size?: boolean): PictureReceipt;
   /** Sets a shape's alternative text; absent fields stay and empty strings clear them. */
   setShapeAltText(slideId: string, shapeId: string, altText: AltTextDraft): AltTextReceipt;
+  /** The deck's theme as its first master uses it. */
+  theme(): DeckTheme;
+  /** The themes the editor ships. */
+  builtinThemes(): BuiltinTheme[];
+  /** The theme of the first master of a deck or template, from its bytes. */
+  themeFromFile(bytes: Uint8Array): ThemeDefinition;
+  /** Gives every master `theme`'s colours, fonts and name as one change. */
+  applyTheme(theme: ThemeDefinition): ThemeReceipt;
+  /** Applies a built-in theme by id. */
+  applyBuiltinTheme(id: string): ThemeReceipt;
+  /** Sets one colour of the deck's theme. */
+  setThemeColor(slot: ThemeColorSlot, color: string): ThemeReceipt;
+  /** Sets the theme's heading or body typeface. */
+  setThemeFont(slot: ThemeFontSlot, typeface: string): ThemeReceipt;
   /** A chart's data, where its workbook lives and why it cannot be edited, if it cannot. */
   chartData(slideId: string, shapeId: string): ChartDataSnapshot;
   /** Replaces a chart's data as one change: its caches and, when in the file, its workbook at save. */
@@ -520,7 +540,7 @@ const replayMethods = [
   'setParagraphProperties', 'setTextLink', 'insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn',
   'addTable', 'setTableCellFill', 'setTableCellBorders', 'mergeTableCells', 'splitTableCell', 'distributeTable',
   'setTableStyleOptions', 'setPictureCrop', 'replacePicture', 'resetPicture', 'setShapeAltText', 'setChartData',
-  'insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'setSlideNotes', 'setSlideLayout', 'addTextBox', 'addShape', 'addPicture',
+  'applyTheme', 'applyBuiltinTheme', 'setThemeColor', 'setThemeFont', 'insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'setSlideNotes', 'setSlideLayout', 'addTextBox', 'addShape', 'addPicture',
   'setSlideHidden', 'setSlideBackground', 'addSection', 'renameSection', 'removeSection', 'moveSection', 'setSlideSize',
   'materializeMasters', 'setSlideTransition', 'addAnimation', 'setAnimation', 'removeAnimation', 'moveAnimation',
   'removeShape', 'moveShape', 'resizeShape', 'setShapeRect', 'setShapeFill', 'setShapeStroke',
@@ -1321,6 +1341,27 @@ function openPresentationInternal(
     },
     setShapeAltText(slideId, shapeId, altText): AltTextReceipt {
       return jsonWasmCall(() => doc.setShapeAltTextJson(JSON.stringify({ slideId, shapeId, altText })), true);
+    },
+    theme(): DeckTheme {
+      return jsonWasmCall(() => doc.themeJson());
+    },
+    builtinThemes(): BuiltinTheme[] {
+      return jsonWasmCall(() => doc.builtinThemesJson());
+    },
+    themeFromFile(bytes): ThemeDefinition {
+      return jsonWasmCall(() => doc.themeFromFileJson(bytes));
+    },
+    applyTheme(theme): ThemeReceipt {
+      return jsonWasmCall(() => doc.applyThemeJson(JSON.stringify({ theme })), true);
+    },
+    applyBuiltinTheme(id): ThemeReceipt {
+      return jsonWasmCall(() => doc.applyBuiltinThemeJson(JSON.stringify({ id })), true);
+    },
+    setThemeColor(slot, color): ThemeReceipt {
+      return jsonWasmCall(() => doc.setThemeColorJson(JSON.stringify({ slot, color })), true);
+    },
+    setThemeFont(slot, typeface): ThemeReceipt {
+      return jsonWasmCall(() => doc.setThemeFontJson(JSON.stringify({ slot, typeface })), true);
     },
     chartData(slideId, shapeId): ChartDataSnapshot {
       return jsonWasmCall(() => doc.chartDataJson(JSON.stringify({ slideId, shapeId })));

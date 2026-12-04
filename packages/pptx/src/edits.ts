@@ -34,7 +34,7 @@ import type {
   TableDraft,
   TableStyleOptions,
 } from './types';
-import type { ChartDataSnapshot, ChartTable, CommentSnapshot } from './types';
+import type { ChartDataSnapshot, ChartTable, CommentSnapshot, ThemeColorSlot, ThemeDefinition, ThemeFontSlot } from './types';
 import type {
   ArrangeMode,
   ArrangeRelative,
@@ -212,6 +212,17 @@ export type PptxEditStep =
    * @experimental
    */
   | { op: 'setChartData'; target: PptxShapeTarget; table: ChartTable }
+  /**
+   * Gives every master a built-in theme by id, or `theme` in full: its colours, fonts and name.
+   * Shapes and text that take theirs from the theme follow. One theme step per batch.
+   * @experimental
+   */
+  | { op: 'applyTheme'; builtin: string; theme?: never }
+  | { op: 'applyTheme'; theme: ThemeDefinition; builtin?: never }
+  /** Sets one colour of the deck's theme as `#RRGGBB`. @experimental */
+  | { op: 'setThemeColor'; slot: ThemeColorSlot; color: string }
+  /** Sets the theme's heading or body typeface. @experimental */
+  | { op: 'setThemeFont'; slot: ThemeFontSlot; typeface: string }
   /** Adds a table on top of the slide; the receipt names it. */
   | { op: 'addTable'; target: PptxSlideTarget; table: TableDraft }
   /**

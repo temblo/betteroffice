@@ -5,6 +5,7 @@ import { presentationMetadata, type PresentationHandle } from '../wasm/loader';
 import type { PresentationCommandMutation } from './commandProtocol';
 import { findShape, findTopLevelShape } from './commandShapes';
 import { prepareChart } from './commandCharts';
+import { prepareTheme } from './commandThemes';
 import { prepareCellsAndPictures } from './commandCells';
 import { prepareDesign } from './commandDesign';
 import { prepareMotion } from './commandMotion';
@@ -249,6 +250,8 @@ export function prepareCommandOperation(handle: PresentationHandle, mutation: Pr
     if (method === 'deleteSlides') return ids.length < live.size ? () => handle.deleteSlides(ids) : null;
     return () => handle.duplicateSlides(ids);
   }
+  const theme = prepareTheme(handle, mutation, text);
+  if (theme !== undefined) return theme;
   const design = prepareDesign(handle, snapshot, mutation);
   if (design !== undefined) return design;
   const motion = prepareMotion(handle, snapshot, mutation);
