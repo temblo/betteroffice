@@ -34,7 +34,7 @@ import type {
   TableDraft,
   TableStyleOptions,
 } from './types';
-import type { CommentSnapshot } from './types';
+import type { ChartDataSnapshot, ChartTable, CommentSnapshot } from './types';
 import type {
   ArrangeMode,
   ArrangeRelative,
@@ -205,6 +205,13 @@ export type PptxEditStep =
   | { op: 'resetPicture'; target: PptxShapeTarget; size?: boolean }
   /** A shape's alternative text; absent fields stay and empty strings clear them. */
   | { op: 'setAltText'; target: PptxShapeTarget; title?: string; description?: string; decorative?: boolean }
+  /**
+   * Replaces a chart's data: its caches, and its workbook when the file holds it. Refused with
+   * `unsupported` for a chart whose data cannot be edited and `invalid-step` for a table past the
+   * limits or with a value count that does not match the categories.
+   * @experimental
+   */
+  | { op: 'setChartData'; target: PptxShapeTarget; table: ChartTable }
   /** Adds a table on top of the slide; the receipt names it. */
   | { op: 'addTable'; target: PptxSlideTarget; table: TableDraft }
   /**
@@ -475,6 +482,8 @@ export type PptxReadResult =
       stories: PptxStoryText[];
       /** The comments and replies on the read slides, oldest first. */
       comments?: CommentSnapshot[];
+      /** The data of the charts on the read slides; absent when they hold none. @experimental */
+      charts?: ChartDataSnapshot[];
     }
   | PptxEditRefusal;
 

@@ -263,7 +263,7 @@ export interface PptxPresence {
 import type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess } from '../../../shared/host-contracts/edits';
 import type { AnimationClass, AnimationDirection, AnimationEffectName, AnimationPatch, AnimationTrigger, SlideTransitionPatch } from './types';
 import type { PictureCropFractions, PictureMedia, PlaceholderMapping, SlideSize, SlideSizeMode, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions } from './types';
-import type { CommentSnapshot } from './types';
+import type { ChartDataSnapshot, ChartTable, CommentSnapshot } from './types';
 import type { ArrangeMode, ArrangeRelative, HyperlinkTarget, LineDraft, ParagraphAlignment, ParagraphPropertiesPatch, ShapeFill, ShapeOutline, ShapeRect, ShapeStroke, SlideSnapshot, TextAutofitMode, TextStyle, TextStylePatch, ZOrder } from './types';
 export type { EditSuccess, OperationFailure, OperationRefusal, ValidationSuccess, } from '../../../shared/host-contracts/edits';
 /** Provenance only: it selects neither permissions nor history. */
@@ -474,6 +474,17 @@ export type PptxEditStep = {
     title?: string;
     description?: string;
     decorative?: boolean;
+}
+/**
+ * Replaces a chart's data: its caches, and its workbook when the file holds it. Refused with
+ * `unsupported` for a chart whose data cannot be edited and `invalid-step` for a table past the
+ * limits or with a value count that does not match the categories.
+ * @experimental
+ */
+ | {
+    op: 'setChartData';
+    target: PptxShapeTarget;
+    table: ChartTable;
 }
 /** Adds a table on top of the slide; the receipt names it. */
  | {
@@ -833,6 +844,8 @@ export type PptxReadResult = {
     stories: PptxStoryText[];
     /** The comments and replies on the read slides, oldest first. */
     comments?: CommentSnapshot[];
+    /** The data of the charts on the read slides; absent when they hold none. @experimental */
+    charts?: ChartDataSnapshot[];
 } | PptxEditRefusal;
 /** A slide, one shape and its descendants, or one story; `storyId` needs `shapeId`. */
 export interface PptxFindScope {
@@ -892,7 +905,7 @@ export { PptxExportError } from './structuredExport';
 export type { ExportCompletion, ExportDiagnostic, ExportSeverity, MarkdownAnchor, PptxAnchor, PptxAnchorScope, PptxExportComment, PptxExportDiagnostic, PptxExportDiagnosticCode, PptxExportFailure, PptxExportFailureCode, PptxExportList, PptxExportMark, PptxExportNotes, PptxExportObject, PptxExportObjectKind, PptxExportOptions, PptxExportParagraph, PptxExportRefusal, PptxExportResult, PptxExportRun, PptxExportShape, PptxExportShapeKind, PptxExportSlide, PptxExportStory, PptxExportTable, PptxExportTableCell, PptxMarkdownContent, PptxMarkdownOptions, PptxSourceProvenance, PptxStructuredContent, PptxTextSpan, } from './structuredExport';
 export type { InspectPresentationOptions, OpenPresentationOptions, SavePresentationOptions, PresentationHandle, UndoCaptureMode, WasmInitInput, } from './wasm/loader';
 export type { EditSuccess, OperationFailure, OperationRefusal, PptxEditFailure, PptxEditFailureCode, PptxEditHistory, PptxEditPreview, PptxEditReceipt, PptxEditRefusal, PptxEditRequest, PptxEditResult, PptxEditSource, PptxEditStep, PptxEditTarget, PptxAnimationTarget, PptxCommentTarget, PptxFindMatch, PptxFindRequest, PptxFindResult, PptxFindScope, PptxParagraphText, PptxReadRequest, PptxReadResult, PptxShapeTarget, PptxSlideTarget, PptxStoryTarget, PptxStoryText, PptxTextField, PptxTextGuard, PptxTextRange, PptxTextTarget, PptxValidationResult, ValidationSuccess, } from './edits';
-export type { BlipEffect, BulletFont, CaretStop, ColorTransform, ColorValue, CommentDraft, CommentEditor, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, EditProfile, GeometryPathCommand, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ImageEffect, ImageCrop, ImagePrimitive, InheritedGeometry, LayoutProfile, Paint, ParagraphAlignment, ParagraphPropertiesPatch, ParagraphSnapshot, ParagraphSpacing, PictureDraft, PlaceholderPrimitive, PositionedGlyph, PositionedTextLine, PositionedTextRun, PlaceholderMapping, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxReplaceAllReceipt, PptxTextMatch, PptxTextQuery, PptxTextQueryMatch, PptxTextQueryResult, PptxTextSearchOptions, PrimitiveTransform, ShapeAdjustReceipt, ShapeDraft, ShapeText, ShapeFill, ShapeFillReceipt, ShapeGradient, ShapeKind, ShapeLineEnd, ShapeOutline, ShapePrimitive, ShapeReceipt, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapeGeometry, ShapesReceipt, ArrangeMode, ArrangeRelative, ZOrder, LineDash, LineEndType, LineDraft, ShapeAltText, TextLanguage, TextLink, TextLinkTarget, TableGrid, TableGridCell, ChartData, ChartDataSeries, SlideDisplayList, SlidePrimitive, SlideReceipt, SlideSnapshot, SlideLayoutSnapshot, HeaderFooterSettings, SlideHeaderFooterText, SlideDateText, SlideHeaderFooter, StorySnapshot, Stroke, StrokeEnd, TextAutofitMode, TextBoxPrimitive, TextInsets, TextReceipt, TextParagraphDraft, TextRunLink, TextRunSnapshot, TextStyle, TextStylePatch, TextStyleSnapshot, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableBorderEdges, TableCellRange, TableDraft, TableStyleOptions, UpdateEvent, MasterSummary, AnimationClass, AnimationDirection, AnimationDraft, AnimationEffectName, AnimationEmphasisEffect, AnimationEntranceEffect, AnimationPatch, AnimationReceipt, AnimationSnapshot, AnimationTrigger, SlideMotion, SlideTransition, SlideTransitionDirection, SlideTransitionKind, SlideTransitionPatch, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt, } from './types';
+export type { BlipEffect, BulletFont, CaretStop, ColorTransform, ColorValue, CommentDraft, CommentEditor, CommentFlavor, CommentReceipt, CommentSnapshot, DeckSnapshot, EditProfile, GeometryPathCommand, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ImageEffect, ImageCrop, ImagePrimitive, InheritedGeometry, LayoutProfile, Paint, ParagraphAlignment, ParagraphPropertiesPatch, ParagraphSnapshot, ParagraphSpacing, PictureDraft, PlaceholderPrimitive, PositionedGlyph, PositionedTextLine, PositionedTextRun, PlaceholderMapping, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxReplaceAllReceipt, PptxTextMatch, PptxTextQuery, PptxTextQueryMatch, PptxTextQueryResult, PptxTextSearchOptions, PrimitiveTransform, ShapeAdjustReceipt, ShapeDraft, ShapeText, ShapeFill, ShapeFillReceipt, ShapeGradient, ShapeKind, ShapeLineEnd, ShapeOutline, ShapePrimitive, ShapeReceipt, ShapeRect, ShapeSnapshot, ShapeStroke, ShapeStrokeReceipt, ShapeZOrderReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapeGeometry, ShapesReceipt, ArrangeMode, ArrangeRelative, ZOrder, LineDash, LineEndType, LineDraft, ShapeAltText, TextLanguage, TextLink, TextLinkTarget, TableGrid, TableGridCell, ChartData, ChartDataSeries, SlideDisplayList, SlidePrimitive, SlideReceipt, SlideSnapshot, SlideLayoutSnapshot, HeaderFooterSettings, SlideHeaderFooterText, SlideDateText, SlideHeaderFooter, StorySnapshot, Stroke, StrokeEnd, TextAutofitMode, TextBoxPrimitive, TextInsets, TextReceipt, TextParagraphDraft, TextRunLink, TextRunSnapshot, TextStyle, TextStylePatch, TextStyleSnapshot, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, ChartDataReceipt, ChartDataRefusal, ChartDataSnapshot, ChartTable, ChartTableSeries, ChartWorkbook, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableBorderEdges, TableCellRange, TableDraft, TableStyleOptions, UpdateEvent, MasterSummary, AnimationClass, AnimationDirection, AnimationDraft, AnimationEffectName, AnimationEmphasisEffect, AnimationEntranceEffect, AnimationPatch, AnimationReceipt, AnimationSnapshot, AnimationTrigger, SlideMotion, SlideTransition, SlideTransitionDirection, SlideTransitionKind, SlideTransitionPatch, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt, } from './types';
 export { ANIMATION_AMOUNTS, ANIMATION_DIRECTIONS, ANIMATION_EFFECTS, TRANSITION_BLACK, TRANSITION_DIRECTIONS } from './motion';
 /** @internal */
 export { validAnimationPatch, validTransitionPatch } from './motion';
@@ -1619,6 +1632,7 @@ export declare const PRESENTATION_REPLAY_MUTATORS: {
     replacePicture: true;
     resetPicture: true;
     setShapeAltText: true;
+    setChartData: true;
     insertSlide: true;
     duplicateSlide: true;
     deleteSlide: true;
@@ -3999,6 +4013,58 @@ export interface AltTextReceipt {
     description: string | null;
     decorative: boolean;
 }
+/**
+ * A chart's data: one value per category in each series, `null` for a blank point. At most 255
+ * series, 10,000 values and 1,024 characters per name or category.
+ * @experimental
+ */
+export interface ChartTable {
+    categories: string[];
+    series: ChartTableSeries[];
+}
+/** @experimental */
+export interface ChartTableSeries {
+    name: string;
+    values: (number | null)[];
+    /**
+     * The chart's series this one keeps, by its place among the chart part's series, so it keeps its
+     * formatting; absent for a new series, which copies the series before it.
+     */
+    source?: number;
+}
+/**
+ * Where a chart's data lives besides the chart: `embedded` in a workbook inside the file, which an
+ * edit rewrites; `linked` to a file outside, which an edit leaves alone while the chart's caches
+ * change; or `none`.
+ * @experimental
+ */
+export type ChartWorkbook = 'embedded' | 'linked' | 'none';
+/**
+ * Why a chart's data cannot be edited: scatter, bubble, stock and surface charts (`chartType`),
+ * categories on more than one level, no workbook to keep the data, no series, or a session
+ * without the file's parts (`noSource`).
+ * @experimental
+ */
+export type ChartDataRefusal = 'chartType' | 'multiLevelCategories' | 'noWorkbook' | 'noSeries' | 'noSource';
+/** @experimental */
+export interface ChartDataSnapshot {
+    slideId: string;
+    shapeId: string;
+    partPath: string;
+    table: ChartTable;
+    workbook: ChartWorkbook;
+    /** How many series the chart part holds, which a series' `source` indexes. */
+    sourceSeries: number;
+    /** Absent when the data can be edited. */
+    refusal?: ChartDataRefusal;
+}
+/** @experimental */
+export interface ChartDataReceipt {
+    slideId: string;
+    shapeId: string;
+    partPath: string;
+    changed: boolean;
+}
 /** A new table of `rows` by `columns` cells, 1 to 75 each, at `rect` or centered on the slide. */
 export interface TableDraft {
     name?: string;
@@ -4081,6 +4147,7 @@ export class PptxDocument {
     bringShapeToFrontJson(args: string): string;
     canRedo(): boolean;
     canUndo(): boolean;
+    chartDataJson(args: string): string;
     checkTableEditJson(args: string): void;
     clearUpdateObservation(): void;
     commentFlavorJson(): string;
@@ -4190,6 +4257,7 @@ export class PptxDocument {
     sendShapeToBackJson(args: string): string;
     sessionMetadataJson(): string;
     setAnimationJson(args: string): string;
+    setChartDataJson(args: string): string;
     setCollaborative(): void;
     setCommentFlavorJson(args: string): string;
     setCommentPositionJson(args: string): string;
@@ -4354,6 +4422,7 @@ export interface InitOutput {
     readonly pptxdocument_bringShapeToFrontJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_canRedo: (a: number) => number;
     readonly pptxdocument_canUndo: (a: number) => number;
+    readonly pptxdocument_chartDataJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_checkTableEditJson: (a: number, b: number, c: number) => [number, number];
     readonly pptxdocument_clearUpdateObservation: (a: number) => void;
     readonly pptxdocument_clientId: (a: number) => number;
@@ -4429,6 +4498,7 @@ export interface InitOutput {
     readonly pptxdocument_sendShapeToBackJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_sessionMetadataJson: (a: number) => [number, number, number, number];
     readonly pptxdocument_setAnimationJson: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly pptxdocument_setChartDataJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCollaborative: (a: number) => [number, number];
     readonly pptxdocument_setCommentFlavorJson: (a: number, b: number, c: number) => [number, number, number, number];
     readonly pptxdocument_setCommentPositionJson: (a: number, b: number, c: number) => [number, number, number, number];
@@ -4526,7 +4596,7 @@ import type { Proposal, ProposalAcceptance, ProposalDiffSlide, ProposalEdit, Pro
 import type { PptxEditRefusal, PptxEditRequest, PptxEditResult, PptxFindRequest, PptxFindResult, PptxReadRequest, PptxReadResult, PptxTextField, PptxValidationResult } from '../edits';
 import type { CollaborationReplica, CollaborationUpdateOrigin } from '../collaboration/types';
 import type { AnimationDraft, AnimationPatch, AnimationReceipt, SlideMotion, SlideTransitionPatch } from '../types';
-import type { CommentDraft, CommentEditor, CommentFlavor, CommentReceipt, CommentSnapshot, PptxReplaceAllReceipt, PptxTextQuery, PptxTextQueryResult, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ArrangeMode, ArrangeRelative, LineDraft, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions, MasterSummary, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt } from '../types';
+import type { CommentDraft, CommentEditor, CommentFlavor, CommentReceipt, CommentSnapshot, PptxReplaceAllReceipt, PptxTextQuery, PptxTextQueryResult, DeckSnapshot, HistoryProfile, HistoryResult, HitTestResult, HyperlinkTarget, ParagraphAlignment, ParagraphPropertiesPatch, PictureDraft, PresetShapeDraft, Profiled, ProfiledLayout, PptxFontFace, PptxCaretAnchor, PptxTextMatch, PptxTextSearchOptions, ShapeAdjustReceipt, ShapeDraft, ShapeFillReceipt, ShapeReceipt, ShapeRect, ShapeStroke, ShapeStrokeReceipt, ShapeTransformEntry, ShapeTransformReceipt, ShapesReceipt, ArrangeMode, ArrangeRelative, LineDraft, ShapeZOrderReceipt, SlideDisplayList, SlideReceipt, StorySnapshot, TextReceipt, TextParagraphDraft, TextStyle, TextStylePatch, TransformReceipt, TableReceipt, AltTextDraft, AltTextReceipt, ChartDataReceipt, ChartDataSnapshot, ChartTable, PictureCropFractions, PictureMedia, PictureReceipt, TableAxis, TableBorderDraft, TableCellRange, TableDraft, TableStyleOptions, MasterSummary, SectionReceipt, SectionSnapshot, SlideBackground, SlideBackgroundReceipt, SlideBackgroundSummary, SlideSize, SlideSizeMode, SlideSizeReceipt } from '../types';
 export type WasmInitInput = InitInput | Promise<InitInput>;
 export interface InspectPresentationOptions {
     includeMedia?: boolean;
@@ -4727,6 +4797,10 @@ export interface PresentationHandle extends CollaborationReplica {
     resetPicture(slideId: string, shapeId: string, size?: boolean): PictureReceipt;
     /** Sets a shape's alternative text; absent fields stay and empty strings clear them. */
     setShapeAltText(slideId: string, shapeId: string, altText: AltTextDraft): AltTextReceipt;
+    /** A chart's data, where its workbook lives and why it cannot be edited, if it cannot. */
+    chartData(slideId: string, shapeId: string): ChartDataSnapshot;
+    /** Replaces a chart's data as one change: its caches and, when in the file, its workbook at save. */
+    setChartData(slideId: string, shapeId: string, table: ChartTable): ChartDataReceipt;
     /** Throws the refusal the matching table edit would throw, without changing the deck. */
     checkTableEdit(method: 'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn', slideId: string, shapeId: string, index: number, position?: 'before' | 'after', cells?: readonly string[], width?: 'split' | 'copy'): void;
     insertSlide(index: number, layoutPartPath?: string, options?: {
@@ -4890,7 +4964,7 @@ export declare class PresentationPeerError extends Error {
     readonly code: string;
     constructor(code: string, message: string);
 }
-declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "setSlideHidden", "setSlideBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "setSlideTransition", "addAnimation", "setAnimation", "removeAnimation", "moveAnimation", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "setCommentText", "replaceAllText", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
+declare const replayMethods: readonly ["insertText", "deleteText", "formatText", "setStoryParagraphs", "insertParagraphBreak", "setParagraphAlignment", "setParagraphProperties", "setTextLink", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "addTable", "setTableCellFill", "setTableCellBorders", "mergeTableCells", "splitTableCell", "distributeTable", "setTableStyleOptions", "setPictureCrop", "replacePicture", "resetPicture", "setShapeAltText", "setChartData", "insertSlide", "duplicateSlide", "deleteSlide", "moveSlide", "setSlideNotes", "setSlideLayout", "addTextBox", "addShape", "addPicture", "setSlideHidden", "setSlideBackground", "addSection", "renameSection", "removeSection", "moveSection", "setSlideSize", "materializeMasters", "setSlideTransition", "addAnimation", "setAnimation", "removeAnimation", "moveAnimation", "removeShape", "moveShape", "resizeShape", "setShapeRect", "setShapeFill", "setShapeStroke", "setShapeAdjust", "setShapeTransforms", "arrangeShapes", "groupShapes", "ungroupShapes", "removeShapes", "duplicateShapes", "addLine", "bringShapeToFront", "sendShapeToBack", "bringShapeForward", "sendShapeBackward", "addComment", "replyToComment", "setCommentStatus", "setCommentPosition", "removeComment", "setCommentFlavor", "setCommentText", "replaceAllText", "propose", "acceptProposal", "rejectProposal", "applyEdits", "addUndoBoundary", "undo", "redo"];
 /** @internal */
 export type PresentationReplayOp = {
     [K in typeof replayMethods[number]]: {

@@ -50,7 +50,7 @@ import { findLine, hitGeometry, indexHitGeometry, navigateGeometry, transformedR
 import {
   CommandOutcomeUnknown, PRESENTATION_COMMAND_ADMISSION,
   type PresentationCommandAck,
-  type PresentationCommandEditState, type PresentationCommandArrangementState, type PresentationCommandPictureState,
+  type PresentationCommandEditState, type PresentationCommandArrangementState, type PresentationCommandPictureState, type PresentationCommandChartState,
   type PresentationCommandTableCell, type PresentationCommandTableState,
   type PresentationCommandEnvelope,
   type PresentationCommandFence,
@@ -862,6 +862,7 @@ export function registerPresentationCommandHandlers(
         ...(arrangement ? { arrangement } : {}),
         ...(arrangement && arrangement.shapeIds.length > 1 ? {} : {
           picture: shape.kind === 'picture' ? { crop: pictureCrop(slide.id, shape) } : null,
+          chart: chartState(slide.id, shape),
           altText: { title: shape.title ?? '', description: shape.description ?? '', decorative: shape.decorative ?? false },
         }) }
         : arrangement && slide ? { formattable: false, geometry: null, fill: null, stroke: null, strokeWidth: null, adjustments: {},
@@ -874,6 +875,17 @@ export function registerPresentationCommandHandlers(
       paragraph, link, hyperlink: link && link !== 'mixed' && link.kind === 'url' ? { url: link.href } : null, table: tableState(opened),
       canEditText: selection !== null && !readOnly, echoRun } };
     return lastEditState;
+  }
+
+  /** A chart's workbook and refusal, as the chart data command reads them. */
+  function chartState(slideId: string, shape: ShapeSnapshot): PresentationCommandChartState | null {
+    if ((shape.graphic as { type?: string } | null)?.type !== 'chart') return null;
+    try {
+      const data = presentation().chartData(slideId, shape.id);
+      return { workbook: data.workbook, refusal: data.refusal ?? null };
+    } catch {
+      return null;
+    }
   }
 
   /** The fractions of a picture's image its crop cuts away: what an edit set, else the file's as drawn. */
@@ -2434,6 +2446,7 @@ export function registerPresentationCommandHandlers(
         case 'previewProposal': return opened.previewProposal(args[0] as string);
         case 'layoutSlide': return withDefaultPaintFonts(opened.layoutSlide(args[0] as number));
         case 'slideMotion': return opened.slideMotion(args[0] as string);
+        case 'chartData': return opened.chartData(args[0] as string, args[1] as string);
         case 'findAllText': return opened.findAllText(args[0] as Parameters<PresentationHandle['findAllText']>[0],
           args[1] as Parameters<PresentationHandle['findAllText']>[1]);
         case 'layoutProposalSlide': return withDefaultPaintFonts(opened.layoutProposalSlide(args[0] as string, args[1] as number));

@@ -1187,6 +1187,64 @@ export interface AltTextReceipt {
   decorative: boolean;
 }
 
+/**
+ * A chart's data: one value per category in each series, `null` for a blank point. At most 255
+ * series, 10,000 values and 1,024 characters per name or category.
+ * @experimental
+ */
+export interface ChartTable {
+  categories: string[];
+  series: ChartTableSeries[];
+}
+
+/** @experimental */
+export interface ChartTableSeries {
+  name: string;
+  values: (number | null)[];
+  /**
+   * The chart's series this one keeps, by its place among the chart part's series, so it keeps its
+   * formatting; absent for a new series, which copies the series before it.
+   */
+  source?: number;
+}
+
+/**
+ * Where a chart's data lives besides the chart: `embedded` in a workbook inside the file, which an
+ * edit rewrites; `linked` to a file outside, which an edit leaves alone while the chart's caches
+ * change; or `none`.
+ * @experimental
+ */
+export type ChartWorkbook = 'embedded' | 'linked' | 'none';
+
+/**
+ * Why a chart's data cannot be edited: scatter, bubble, stock and surface charts (`chartType`),
+ * categories on more than one level, no workbook to keep the data, no series, or a session
+ * without the file's parts (`noSource`).
+ * @experimental
+ */
+export type ChartDataRefusal = 'chartType' | 'multiLevelCategories' | 'noWorkbook' | 'noSeries' | 'noSource';
+
+/** @experimental */
+export interface ChartDataSnapshot {
+  slideId: string;
+  shapeId: string;
+  partPath: string;
+  table: ChartTable;
+  workbook: ChartWorkbook;
+  /** How many series the chart part holds, which a series' `source` indexes. */
+  sourceSeries: number;
+  /** Absent when the data can be edited. */
+  refusal?: ChartDataRefusal;
+}
+
+/** @experimental */
+export interface ChartDataReceipt {
+  slideId: string;
+  shapeId: string;
+  partPath: string;
+  changed: boolean;
+}
+
 /** A new table of `rows` by `columns` cells, 1 to 75 each, at `rect` or centered on the slide. */
 export interface TableDraft {
   name?: string;

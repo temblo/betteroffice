@@ -76,7 +76,7 @@ export type {
   PresentationCommandResizeHandle, PresentationCommandSelectionReference, PresentationCommandTextInput,
   PresentationRichParagraph, PresentationRichRun,
   PresentationCommandThumbnailRequest, PresentationCommandThumbnailResult, PresentationCommandToolbarContext,
-  PresentationCommandTableCell, PresentationCommandTableState, PresentationCommandPictureState, PresentationCommandAltTextState,
+  PresentationCommandTableCell, PresentationCommandTableState, PresentationCommandPictureState, PresentationCommandAltTextState, PresentationCommandChartState,
 } from './session/commandProtocol';
 
 /** @internal */

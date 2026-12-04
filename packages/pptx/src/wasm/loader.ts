@@ -115,6 +115,9 @@ import type {
   TableReceipt,
   AltTextDraft,
   AltTextReceipt,
+  ChartDataReceipt,
+  ChartDataSnapshot,
+  ChartTable,
   PictureCropFractions,
   PictureMedia,
   PictureReceipt,
@@ -325,6 +328,10 @@ export interface PresentationHandle extends CollaborationReplica {
   resetPicture(slideId: string, shapeId: string, size?: boolean): PictureReceipt;
   /** Sets a shape's alternative text; absent fields stay and empty strings clear them. */
   setShapeAltText(slideId: string, shapeId: string, altText: AltTextDraft): AltTextReceipt;
+  /** A chart's data, where its workbook lives and why it cannot be edited, if it cannot. */
+  chartData(slideId: string, shapeId: string): ChartDataSnapshot;
+  /** Replaces a chart's data as one change: its caches and, when in the file, its workbook at save. */
+  setChartData(slideId: string, shapeId: string, table: ChartTable): ChartDataReceipt;
   /** Throws the refusal the matching table edit would throw, without changing the deck. */
   checkTableEdit(method: 'insertTableRow' | 'deleteTableRow' | 'insertTableColumn' | 'deleteTableColumn', slideId: string, shapeId: string, index: number, position?: 'before' | 'after', cells?: readonly string[], width?: 'split' | 'copy'): void;
   insertSlide(
@@ -512,7 +519,7 @@ const replayMethods = [
   'insertText', 'deleteText', 'formatText', 'setStoryParagraphs', 'insertParagraphBreak', 'setParagraphAlignment',
   'setParagraphProperties', 'setTextLink', 'insertTableRow', 'deleteTableRow', 'insertTableColumn', 'deleteTableColumn',
   'addTable', 'setTableCellFill', 'setTableCellBorders', 'mergeTableCells', 'splitTableCell', 'distributeTable',
-  'setTableStyleOptions', 'setPictureCrop', 'replacePicture', 'resetPicture', 'setShapeAltText',
+  'setTableStyleOptions', 'setPictureCrop', 'replacePicture', 'resetPicture', 'setShapeAltText', 'setChartData',
   'insertSlide', 'duplicateSlide', 'deleteSlide', 'moveSlide', 'setSlideNotes', 'setSlideLayout', 'addTextBox', 'addShape', 'addPicture',
   'setSlideHidden', 'setSlideBackground', 'addSection', 'renameSection', 'removeSection', 'moveSection', 'setSlideSize',
   'materializeMasters', 'setSlideTransition', 'addAnimation', 'setAnimation', 'removeAnimation', 'moveAnimation',
@@ -1314,6 +1321,12 @@ function openPresentationInternal(
     },
     setShapeAltText(slideId, shapeId, altText): AltTextReceipt {
       return jsonWasmCall(() => doc.setShapeAltTextJson(JSON.stringify({ slideId, shapeId, altText })), true);
+    },
+    chartData(slideId, shapeId): ChartDataSnapshot {
+      return jsonWasmCall(() => doc.chartDataJson(JSON.stringify({ slideId, shapeId })));
+    },
+    setChartData(slideId, shapeId, table): ChartDataReceipt {
+      return jsonWasmCall(() => doc.setChartDataJson(JSON.stringify({ slideId, shapeId, table })), true);
     },
     insertSlide(index, layoutPartPath, options): SlideReceipt {
       return jsonWasmCall(
