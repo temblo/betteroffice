@@ -80,7 +80,7 @@ fn adding_and_removing_a_reply_preserves_source_xml_and_authors() {
 }
 
 #[test]
-fn concurrent_root_deletion_promotes_replies_in_both_update_orders() {
+fn concurrent_root_deletion_hides_replies_in_both_update_orders() {
     let left = DeckSession::open(MODERN, 726).unwrap();
     let right = DeckSession::open(MODERN, 727).unwrap();
     let root = first_root(&left);
@@ -92,7 +92,7 @@ fn concurrent_root_deletion_promotes_replies_in_both_update_orders() {
             &root.id,
             "Concurrent",
             "C",
-            "Keep this reply 😀",
+            "A reply its thread no longer has",
             "2026-09-05T12:00:00Z",
         )
         .unwrap();
@@ -102,14 +102,13 @@ fn concurrent_root_deletion_promotes_replies_in_both_update_orders() {
     right.apply_update_v1(&deletion).unwrap();
     assert_eq!(left.snapshot().unwrap(), right.snapshot().unwrap());
     let expected = left.snapshot().unwrap();
-    assert_eq!(expected.comments.len(), 3);
-    let promoted = expected
-        .comments
-        .iter()
-        .find(|comment| comment.id == reply.comment_id)
-        .unwrap();
-    assert_eq!(promoted.parent_id, None);
-    assert_eq!(promoted.text, "Keep this reply 😀");
+    assert_eq!(expected.comments.len(), 2);
+    assert!(
+        expected
+            .comments
+            .iter()
+            .all(|comment| comment.id != reply.comment_id)
+    );
     let saved = left.save().unwrap();
     assert_eq!(parts(&right.save().unwrap()), parts(&saved));
     for updates in [[&deletion, &addition], [&addition, &deletion]] {
@@ -121,15 +120,9 @@ fn concurrent_root_deletion_promotes_replies_in_both_update_orders() {
         assert_eq!(parts(&receiver.save().unwrap()), parts(&saved));
     }
     let reopened = DeckSession::open(&saved, 729).unwrap();
-    let comments = reopened.comments().unwrap();
-    assert_eq!(comments.len(), 3);
+    assert_eq!(reopened.comments().unwrap().len(), 2);
     assert!(
-        comments
-            .iter()
-            .any(|comment| comment.text == promoted.text && comment.parent_id.is_none())
-    );
-    let followup = left
-        .reply_to_comment(
+        left.reply_to_comment(
             &context,
             &reply.comment_id,
             "Concurrent",
@@ -137,18 +130,7 @@ fn concurrent_root_deletion_promotes_replies_in_both_update_orders() {
             "Follow-up",
             "2026-09-05T12:01:00Z",
         )
-        .unwrap();
-    assert_eq!(
-        followup.parent_id.as_deref(),
-        Some(reply.comment_id.as_str())
-    );
-    assert_eq!(
-        DeckSession::open(&left.save().unwrap(), 730)
-            .unwrap()
-            .comments()
-            .unwrap()
-            .len(),
-        4
+        .is_err()
     );
 }
 
@@ -473,7 +455,7 @@ fn editing_a_comment_preserves_an_untouched_empty_comment_part() {
 }
 
 #[test]
-fn undoing_a_root_deletion_preserves_replies_to_a_promoted_comment() {
+fn undoing_a_root_deletion_brings_back_a_concurrent_reply_in_its_thread() {
     let left = DeckSession::open(MODERN, 745).unwrap();
     let right = DeckSession::open(MODERN, 746).unwrap();
     let root = first_root(&left);
@@ -494,57 +476,30 @@ fn undoing_a_root_deletion_preserves_replies_to_a_promoted_comment() {
     right
         .apply_update_v1(&left.encode_state_as_update_v1())
         .unwrap();
-    let followup = right
-        .reply_to_comment(
-            &context,
-            &reply.comment_id,
-            "Peer",
-            "P",
-            "Follow-up",
-            "2026-09-05T15:01:00Z",
-        )
-        .unwrap();
-    left.apply_update_v1(&right.encode_state_as_update_v1())
-        .unwrap();
+    assert_eq!(right.comments().unwrap().len(), 2);
     assert!(left.undo());
     right
         .apply_update_v1(&left.encode_state_as_update_v1())
         .unwrap();
     assert_eq!(left.snapshot().unwrap(), right.snapshot().unwrap());
-    assert_eq!(left.comments().unwrap().len(), 7);
+    assert_eq!(left.comments().unwrap().len(), 6);
+    assert_eq!(
+        left.comments()
+            .unwrap()
+            .iter()
+            .find(|comment| comment.id == reply.comment_id)
+            .unwrap()
+            .parent_id
+            .as_deref(),
+        Some(root.id.as_str())
+    );
     assert_eq!(
         DeckSession::open(&left.save().unwrap(), 747)
             .unwrap()
             .comments()
             .unwrap()
             .len(),
-        7
-    );
-    assert!(
-        left.comments()
-            .unwrap()
-            .iter()
-            .find(|comment| comment.id == followup.comment_id)
-            .unwrap()
-            .parent_id
-            .is_none()
-    );
-    left.reply_to_comment(
-        &context,
-        &followup.comment_id,
-        "Peer",
-        "P",
-        "Next reply",
-        "2026-09-05T15:02:00Z",
-    )
-    .unwrap();
-    assert_eq!(
-        DeckSession::open(&left.save().unwrap(), 748)
-            .unwrap()
-            .comments()
-            .unwrap()
-            .len(),
-        8
+        6
     );
 }
 

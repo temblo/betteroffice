@@ -516,3 +516,56 @@ fn a_deck_whose_comments_are_all_on_deleted_slides_can_change_its_flavor() {
     let reopened = DeckSession::open(&saved, 7122).unwrap();
     assert!(reopened.comments().unwrap().is_empty());
 }
+
+#[test]
+fn a_reply_to_a_thread_deleted_meanwhile_is_hidden_and_never_saved() {
+    let left = DeckSession::open(DEMO, 7123).unwrap();
+    let right = DeckSession::open(DEMO, 7124).unwrap();
+    let ctx = EditCtx::local("test");
+    left.set_comment_flavor(&ctx, CommentFlavor::Modern)
+        .unwrap();
+    let slide = left.slide_ids().unwrap()[0].clone();
+    let root = left
+        .add_comment_draft(&ctx, &slide, &draft("Root", None))
+        .unwrap()
+        .comment_id;
+    left.reply_to_comment(&ctx, &root, "Ben", "B", "Kept reply", CREATED)
+        .unwrap();
+    sync(&left, &right);
+    let late = right
+        .reply_to_comment(&ctx, &root, "Cy", "C", "Late reply", CREATED)
+        .unwrap()
+        .comment_id;
+    left.remove_comment(&ctx, &root).unwrap();
+    sync(&left, &right);
+    for session in [&left, &right] {
+        assert!(
+            session.comments().unwrap().is_empty(),
+            "{:?}",
+            session.comments()
+        );
+        let saved = session.save().unwrap();
+        let reopened = DeckSession::open(&saved, 7125).unwrap();
+        assert!(reopened.comments().unwrap().is_empty());
+        assert!(
+            session
+                .set_comment_text(&ctx, &late, "Edited while hidden")
+                .is_err()
+        );
+    }
+    assert_eq!(left.save().unwrap(), right.save().unwrap());
+
+    assert!(left.undo());
+    sync(&left, &right);
+    for session in [&left, &right] {
+        let comments = session.comments().unwrap();
+        assert_eq!(comments.len(), 3, "{comments:?}");
+        assert!(comments.iter().any(
+            |comment| comment.id == late && comment.parent_id.as_deref() == Some(root.as_str())
+        ));
+    }
+    assert!(right.undo());
+    sync(&left, &right);
+    assert_eq!(left.comments().unwrap().len(), 2);
+    assert_eq!(left.comments().unwrap(), right.comments().unwrap());
+}

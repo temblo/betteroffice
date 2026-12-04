@@ -184,7 +184,8 @@ pub(crate) struct CommentKey {
     pub slide_id: String,
 }
 
-/// The live comments, ordered by creation time and id, without reading their text.
+/// The live comments, ordered by creation time and id, without reading their text: those on a
+/// slide of the deck whose thread still exists.
 pub(crate) fn comment_keys<T: ReadTxn>(txn: &T) -> EditResult<Vec<CommentKey>> {
     let comments = required_map(txn, COMMENTS)?;
     let mut keys = Vec::new();
@@ -195,7 +196,8 @@ pub(crate) fn comment_keys<T: ReadTxn>(txn: &T) -> EditResult<Vec<CommentKey>> {
             )));
         };
         let slide_id = map_string(&entry, txn, "slideId").unwrap_or_default();
-        if crate::deck::deck_slide_ref(txn, &slide_id).is_err() {
+        if crate::deck::deck_slide_ref(txn, &slide_id).is_err() || orphaned(&comments, &entry, txn)
+        {
             continue;
         }
         keys.push((map_string(&entry, txn, "created"), id.to_owned(), slide_id));
@@ -230,6 +232,27 @@ pub(crate) fn snapshot_comment<T: ReadTxn>(
         shape_id: map_string(&entry, txn, "shapeId")
             .filter(|shape| crate::deck::shape_ref(txn, shape).is_ok()),
     })
+}
+
+/// Whether a reply lost its thread: a comment up its chain of parents is gone, as when a reply
+/// meets its thread's deletion from another replica. Such a reply is hidden until undo brings
+/// the thread back.
+fn orphaned<T: ReadTxn>(comments: &MapRef, entry: &MapRef, txn: &T) -> bool {
+    let mut next = map_string(entry, txn, "parentId");
+    let mut seen = std::collections::HashSet::new();
+    while let Some(id) = next {
+        if !seen.insert(id.clone()) || seen.len() > 128 {
+            return false;
+        }
+        let Some(parent) = comments
+            .get(txn, &id)
+            .and_then(|value| value.cast::<MapRef>().ok())
+        else {
+            return true;
+        };
+        next = map_string(&parent, txn, "parentId");
+    }
+    false
 }
 
 /// Promotes alternating levels so undo cannot create nested replies.
@@ -770,9 +793,11 @@ fn require_modern<T: ReadTxn>(txn: &T) -> EditResult<()> {
     }
 }
 
+/// A comment an edit can name: not a reply whose thread is gone.
 fn comment_ref<T: ReadTxn>(comments: &MapRef, txn: &T, comment_id: &str) -> EditResult<MapRef> {
     comments
         .get(txn, comment_id)
         .and_then(|value| value.cast::<MapRef>().ok())
+        .filter(|entry| !orphaned(comments, entry, txn))
         .ok_or_else(|| EditError::CommentNotFound(comment_id.to_owned()))
 }
