@@ -188,7 +188,16 @@
     "replaceImage": "Cambiar imagen",
     "resetPicture": "Restablecer imagen",
     "resetPictureAndSize": "Restablecer imagen y tamaño",
-    "altText": "Texto alternativo"
+    "altText": "Texto alternativo",
+    "slideLayout": "Diseño",
+    "slideBackground": "Fondo",
+    "hideSlide": "Ocultar diapositiva",
+    "addSection": "Agregar sección",
+    "renameSection": "Cambiar nombre de sección",
+    "removeSection": "Quitar sección",
+    "moveSection": "Mover sección",
+    "slideSize": "Tamaño de diapositiva",
+    "editMaster": "Editar patrón"
   },
   "slides": {
     "panelLabel": "Diapositivas",
@@ -372,7 +381,9 @@
       "groupRequired": "Selecciona un grupo primero.",
       "cellRangeRequired": "Selecciona varias celdas primero.",
       "mergedCellRequired": "Coloca el cursor en una celda combinada primero.",
-      "pictureRequired": "Selecciona una imagen primero."
+      "pictureRequired": "Selecciona una imagen primero.",
+      "masterView": "Esto no se aplica mientras se edita el patrón.",
+      "sectionRequired": "Seleccione primero una diapositiva de una sección."
     },
     "cut": "Cortar",
     "copy": "Copiar",
@@ -397,7 +408,20 @@
       "arrow": "Viñetas de flecha",
       "dash": "Viñetas de guion"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "Panorámica (16:9)",
+      "standard": "Estándar (4:3)",
+      "wide": "Panorámica (16:10)",
+      "a4": "Papel A4",
+      "custom": "Personalizado"
+    },
+    "backgrounds": {
+      "inherit": "Fondo del diseño",
+      "white": "Blanco",
+      "black": "Negro"
+    },
+    "untitledSection": "Sección sin título"
   },
   "plugins": {
     "toolbarGroup": "Complementos",

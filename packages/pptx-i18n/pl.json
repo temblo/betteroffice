@@ -188,7 +188,16 @@
     "replaceImage": "Zmień obraz",
     "resetPicture": "Resetuj obraz",
     "resetPictureAndSize": "Resetuj obraz i rozmiar",
-    "altText": "Tekst alternatywny"
+    "altText": "Tekst alternatywny",
+    "slideLayout": "Układ",
+    "slideBackground": "Tło",
+    "hideSlide": "Ukryj slajd",
+    "addSection": "Dodaj sekcję",
+    "renameSection": "Zmień nazwę sekcji",
+    "removeSection": "Usuń sekcję",
+    "moveSection": "Przenieś sekcję",
+    "slideSize": "Rozmiar slajdu",
+    "editMaster": "Edytuj wzorzec"
   },
   "slides": {
     "panelLabel": "Slajdy",
@@ -372,7 +381,9 @@
       "groupRequired": "Najpierw zaznacz grupę.",
       "cellRangeRequired": "Najpierw zaznacz kilka komórek.",
       "mergedCellRequired": "Najpierw umieść kursor w scalonej komórce.",
-      "pictureRequired": "Najpierw zaznacz obraz."
+      "pictureRequired": "Najpierw zaznacz obraz.",
+      "masterView": "To nie ma zastosowania podczas edytowania wzorca.",
+      "sectionRequired": "Najpierw zaznacz slajd w sekcji."
     },
     "cut": "Wytnij",
     "copy": "Kopiuj",
@@ -397,7 +408,20 @@
       "arrow": "Punktory strzałki",
       "dash": "Punktory myślniki"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "Panoramiczny (16:9)",
+      "standard": "Standardowy (4:3)",
+      "wide": "Panoramiczny (16:10)",
+      "a4": "Papier A4",
+      "custom": "Niestandardowy"
+    },
+    "backgrounds": {
+      "inherit": "Tło układu",
+      "white": "Biały",
+      "black": "Czarny"
+    },
+    "untitledSection": "Sekcja bez tytułu"
   },
   "plugins": {
     "toolbarGroup": "Wtyczki",

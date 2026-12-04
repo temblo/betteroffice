@@ -188,7 +188,16 @@
     "replaceImage": "Change picture",
     "resetPicture": "Reset picture",
     "resetPictureAndSize": "Reset picture and size",
-    "altText": "Alt text"
+    "altText": "Alt text",
+    "slideLayout": "Layout",
+    "slideBackground": "Background",
+    "hideSlide": "Hide slide",
+    "addSection": "Add section",
+    "renameSection": "Rename section",
+    "removeSection": "Remove section",
+    "moveSection": "Move section",
+    "slideSize": "Slide size",
+    "editMaster": "Edit master"
   },
   "slides": {
     "panelLabel": "Slides",
@@ -328,7 +337,9 @@
       "groupRequired": "Select a group first.",
       "cellRangeRequired": "Select several cells first.",
       "mergedCellRequired": "Place the cursor in a merged cell first.",
-      "pictureRequired": "Select a picture first."
+      "pictureRequired": "Select a picture first.",
+      "masterView": "This does not apply while editing the master.",
+      "sectionRequired": "Select a slide in a section first."
     },
     "cut": "Cut",
     "copy": "Copy",
@@ -353,7 +364,20 @@
       "arrow": "Arrow bullets",
       "dash": "Dash bullets"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "Widescreen (16:9)",
+      "standard": "Standard (4:3)",
+      "wide": "Widescreen (16:10)",
+      "a4": "A4 paper",
+      "custom": "Custom"
+    },
+    "backgrounds": {
+      "inherit": "Layout background",
+      "white": "White",
+      "black": "Black"
+    },
+    "untitledSection": "Untitled Section"
   },
   "plugins": {
     "toolbarGroup": "Plugins",

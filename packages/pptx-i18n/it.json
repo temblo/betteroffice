@@ -188,7 +188,16 @@
     "replaceImage": "Cambia immagine",
     "resetPicture": "Reimposta immagine",
     "resetPictureAndSize": "Reimposta immagine e dimensioni",
-    "altText": "Testo alternativo"
+    "altText": "Testo alternativo",
+    "slideLayout": "Layout",
+    "slideBackground": "Sfondo",
+    "hideSlide": "Nascondi diapositiva",
+    "addSection": "Aggiungi sezione",
+    "renameSection": "Rinomina sezione",
+    "removeSection": "Rimuovi sezione",
+    "moveSection": "Sposta sezione",
+    "slideSize": "Dimensioni diapositiva",
+    "editMaster": "Modifica schema"
   },
   "slides": {
     "panelLabel": "Diapositive",
@@ -372,7 +381,9 @@
       "groupRequired": "Seleziona prima un gruppo.",
       "cellRangeRequired": "Seleziona prima più celle.",
       "mergedCellRequired": "Posiziona prima il cursore in una cella unita.",
-      "pictureRequired": "Seleziona prima un'immagine."
+      "pictureRequired": "Seleziona prima un'immagine.",
+      "masterView": "Questo non si applica durante la modifica dello schema.",
+      "sectionRequired": "Seleziona prima una diapositiva in una sezione."
     },
     "cut": "Taglia",
     "copy": "Copia",
@@ -397,7 +408,20 @@
       "arrow": "Punti elenco a freccia",
       "dash": "Punti elenco a trattino"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "Widescreen (16:9)",
+      "standard": "Standard (4:3)",
+      "wide": "Widescreen (16:10)",
+      "a4": "Carta A4",
+      "custom": "Personalizzata"
+    },
+    "backgrounds": {
+      "inherit": "Sfondo del layout",
+      "white": "Bianco",
+      "black": "Nero"
+    },
+    "untitledSection": "Sezione senza titolo"
   },
   "plugins": {
     "toolbarGroup": "Plugin",

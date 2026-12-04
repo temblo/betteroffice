@@ -188,7 +188,16 @@
     "replaceImage": "Đổi hình ảnh",
     "resetPicture": "Đặt lại hình ảnh",
     "resetPictureAndSize": "Đặt lại hình ảnh và kích cỡ",
-    "altText": "Văn bản thay thế"
+    "altText": "Văn bản thay thế",
+    "slideLayout": "Bố cục",
+    "slideBackground": "Nền",
+    "hideSlide": "Ẩn trang chiếu",
+    "addSection": "Thêm phần",
+    "renameSection": "Đổi tên phần",
+    "removeSection": "Xóa phần",
+    "moveSection": "Di chuyển phần",
+    "slideSize": "Kích thước trang chiếu",
+    "editMaster": "Chỉnh sửa trang cái"
   },
   "slides": {
     "panelLabel": "Trang chiếu",
@@ -372,7 +381,9 @@
       "groupRequired": "Hãy chọn một nhóm trước.",
       "cellRangeRequired": "Hãy chọn nhiều ô trước.",
       "mergedCellRequired": "Hãy đặt con trỏ vào một ô đã gộp trước.",
-      "pictureRequired": "Hãy chọn một hình ảnh trước."
+      "pictureRequired": "Hãy chọn một hình ảnh trước.",
+      "masterView": "Không áp dụng khi đang chỉnh sửa trang cái.",
+      "sectionRequired": "Trước tiên hãy chọn một trang chiếu trong một phần."
     },
     "cut": "Cắt",
     "copy": "Sao chép",
@@ -397,7 +408,20 @@
       "arrow": "Dấu đầu dòng mũi tên",
       "dash": "Dấu đầu dòng gạch ngang"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "Màn hình rộng (16:9)",
+      "standard": "Chuẩn (4:3)",
+      "wide": "Màn hình rộng (16:10)",
+      "a4": "Giấy A4",
+      "custom": "Tùy chỉnh"
+    },
+    "backgrounds": {
+      "inherit": "Nền của bố cục",
+      "white": "Trắng",
+      "black": "Đen"
+    },
+    "untitledSection": "Phần không có tiêu đề"
   },
   "plugins": {
     "toolbarGroup": "Plugin",

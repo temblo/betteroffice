@@ -53,6 +53,19 @@ export type PptxAsyncEditorApi = Omit<PptxWorkerEditorApi,
    */
   paintThumbnail(slideId: string, canvas: HTMLCanvasElement, cssWidth: number): Promise<void>;
   /**
+   * Paints a slide layout, as the master view draws it, into `canvas` at `cssWidth` CSS pixels wide,
+   * for a layout picker. Rejects with `invalid-arguments` for a part that is not a layout of the deck.
+   * @experimental
+   */
+  paintLayout(layoutPartPath: string, canvas: HTMLCanvasElement, cssWidth: number): Promise<void>;
+  /**
+   * Tells the editor which slides the host's strip selects, in order; the slide commands (layout,
+   * background, hide, sections) act on them, and on the current slide while none is selected.
+   * `view.getSnapshot().selectedSlideIds` reports them.
+   * @experimental
+   */
+  selectSlides(slideIds: readonly string[]): void;
+  /**
    * Goes to the slide and selects the shapes, the first leading; an empty list clears the selection.
    * Shapes selected together share a parent: the slide, or one group. Repeated ids reject with
    * `invalid-arguments`.
@@ -202,6 +215,9 @@ export function createPeerlessEditorApi(run: PeerlessPresentation, canvas: HTMLC
     get view() { run.require(); return host ?? unsupported('view'); },
     paintThumbnail: (slideId, target, cssWidth) => host ? host.paintThumbnail(slideId, target, cssWidth)
       : Promise.reject(new PptxWorkerUnsupportedError('paintThumbnail')),
+    paintLayout: (layoutPartPath, target, cssWidth) => host ? host.paintLayout(layoutPartPath, target, cssWidth)
+      : Promise.reject(new PptxWorkerUnsupportedError('paintLayout')),
+    selectSlides: (slideIds) => host ? host.selectSlides(slideIds) : unsupported('selectSlides'),
     selectShapes,
     moveSlides: (slideIds, toIndex) => slideGroup('move', slideIds, async () => {
       await mutations.moveSlides(slideIds, toIndex);

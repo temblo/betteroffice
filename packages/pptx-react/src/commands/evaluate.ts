@@ -12,6 +12,7 @@ import {
   type PptxEditorTool,
   type PptxZoom,
 } from '../components/toolbarTypes';
+import type { PptxDesignEnvironment } from './designGates';
 import type {
   CommandReason,
   PptxAlignment,
@@ -130,6 +131,8 @@ export interface PptxCommandEnvironment {
     pending: readonly PptxProposalEnvironment[];
     canvas: PptxCanvasReviewEnvironment;
   } | null;
+  /** The slides, sections, layouts and size the slide design commands read. */
+  design?: PptxDesignEnvironment;
   /** A host-owned binding without a handler for `id`. */
   hostDisabled?(id: PptxCommandId): boolean;
   /** Gates for commands the binding brings along; `undefined` leaves `id` to the built-in gate. */
@@ -161,6 +164,8 @@ const REASON_KEYS: Record<PptxCommandFailureCode, TranslationKey> = {
   'cell-range-required': 'commands.reasons.cellRangeRequired',
   'merged-cell-required': 'commands.reasons.mergedCellRequired',
   'picture-required': 'commands.reasons.pictureRequired',
+  'master-view': 'commands.reasons.masterView',
+  'section-required': 'commands.reasons.sectionRequired',
   'review-active': 'commands.reasons.reviewActive',
   'preview-pending': 'commands.reasons.previewPending',
   'preview-failed': 'commands.reasons.previewFailed',
@@ -1006,6 +1011,17 @@ function evaluate<K extends PptxCommandId>(
       return result(
         evaluateProposal(id, env, args as PptxCommandArgs['proposalAccept'] | undefined)
       );
+    case 'slideLayout':
+    case 'slideBackground':
+    case 'hideSlide':
+    case 'addSection':
+    case 'renameSection':
+    case 'removeSection':
+    case 'moveSection':
+    case 'slideSize':
+      return { gate: writeGate(env) ?? reviewGate(env) ?? 'unsupported-command' };
+    case 'editMaster':
+      return { gate: documentGate(env) ?? 'unsupported-command' };
     default:
       return { gate: 'unsupported-command' };
   }

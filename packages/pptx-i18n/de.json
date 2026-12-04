@@ -188,7 +188,16 @@
     "replaceImage": "Grafik ändern",
     "resetPicture": "Grafik zurücksetzen",
     "resetPictureAndSize": "Grafik und Größe zurücksetzen",
-    "altText": "Alternativtext"
+    "altText": "Alternativtext",
+    "slideLayout": "Layout",
+    "slideBackground": "Hintergrund",
+    "hideSlide": "Folie ausblenden",
+    "addSection": "Abschnitt hinzufügen",
+    "renameSection": "Abschnitt umbenennen",
+    "removeSection": "Abschnitt entfernen",
+    "moveSection": "Abschnitt verschieben",
+    "slideSize": "Foliengröße",
+    "editMaster": "Folienmaster bearbeiten"
   },
   "slides": {
     "panelLabel": "Folien",
@@ -372,7 +381,9 @@
       "groupRequired": "Wählen Sie zuerst eine Gruppe aus.",
       "cellRangeRequired": "Markieren Sie zuerst mehrere Zellen.",
       "mergedCellRequired": "Setzen Sie den Cursor zuerst in eine verbundene Zelle.",
-      "pictureRequired": "Wählen Sie zuerst ein Bild aus."
+      "pictureRequired": "Wählen Sie zuerst ein Bild aus.",
+      "masterView": "Dies gilt nicht während der Bearbeitung des Masters.",
+      "sectionRequired": "Wählen Sie zuerst eine Folie in einem Abschnitt aus."
     },
     "cut": "Ausschneiden",
     "copy": "Kopieren",
@@ -397,7 +408,20 @@
       "arrow": "Pfeil-Aufzählungszeichen",
       "dash": "Strich-Aufzählungszeichen"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "Breitbild (16:9)",
+      "standard": "Standard (4:3)",
+      "wide": "Breitbild (16:10)",
+      "a4": "A4-Papier",
+      "custom": "Benutzerdefiniert"
+    },
+    "backgrounds": {
+      "inherit": "Layouthintergrund",
+      "white": "Weiß",
+      "black": "Schwarz"
+    },
+    "untitledSection": "Abschnitt ohne Titel"
   },
   "plugins": {
     "toolbarGroup": "Plugins",

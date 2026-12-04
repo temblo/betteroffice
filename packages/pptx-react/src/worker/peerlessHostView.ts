@@ -3,6 +3,7 @@ import { PptxCommandAdmissionError } from '../commands/createPptxCommandStore';
 import { slideTitle } from './slideMirror';
 import type { PeerlessConfirmedFrame, PeerlessViewSnapshot } from './peerlessViewStore';
 import { peerlessPainterFactories, type PeerlessPresentation } from './usePeerlessPresentation';
+import { peerlessSlideSelection, setPeerlessSlideSelection, subscribePeerlessSlideSelection } from './peerlessSlideSelection';
 
 /** @experimental */
 export interface PptxViewSlide {
@@ -11,10 +12,21 @@ export interface PptxViewSlide {
   /** The text of the slide's title placeholder, as the built-in strip names it; empty without one. */
   title: string;
   layoutPartPath: string | null;
-  /** Always false for now: the editor's live model does not keep whether a slide is hidden. */
+  /** The slideshow skips it. */
   hidden: boolean;
+  /** The section it is in; `null` in a deck without sections and for masters and layouts. */
+  section: { id: string; name: string } | null;
+  /** A slide, or in the master view a master or layout. */
+  kind: 'slide' | 'master' | 'layout';
   /** Grows whenever the slide's thumbnail would paint differently, so a host repaints only changed slides. */
   revision: number;
+}
+
+/** @experimental A named run of slides. */
+export interface PptxViewSection {
+  id: string;
+  name: string;
+  slideIds: readonly string[];
 }
 
 /** @experimental `shapeIds` lists every selected shape, the leading one first. */
@@ -48,6 +60,12 @@ export interface PptxViewSnapshot {
   notes: string;
   /** Collaborators from `collaboration.presence`, empty without it. */
   peers: readonly PptxViewPeer[];
+  /** The deck's sections in order, empty without any. */
+  sections: readonly PptxViewSection[];
+  /** `slides` lists the masters and layouts, each master followed by its layouts. */
+  masterView: boolean;
+  /** The slides the host selected with `selectSlides`, which the slide commands act on. */
+  selectedSlideIds: readonly string[];
 }
 
 /**
@@ -64,6 +82,8 @@ export interface PptxView {
 export interface PeerlessHostView extends PptxView {
   setPresence(presence: PptxPresence | undefined): void;
   paintThumbnail(slideId: string, canvas: HTMLCanvasElement, cssWidth: number): Promise<void>;
+  paintLayout(layoutPartPath: string, canvas: HTMLCanvasElement, cssWidth: number): Promise<void>;
+  selectSlides(slideIds: readonly string[]): void;
   dispose(): void;
 }
 
@@ -150,7 +170,7 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
     changed();
   };
   const releases = [run.store.subscribePresentation(presented), run.store.subscribeStructure(changed),
-    run.store.subscribeEditState(changed)];
+    run.store.subscribeEditState(changed), subscribePeerlessSlideSelection(run, changed)];
 
   function revisionOf(id: string, frame: PeerlessConfirmedFrame | null | undefined, title: string | null): number {
     const record = records.get(id);
@@ -177,15 +197,24 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
     }
     const activeSlideId = confirmed?.frame.slideId ?? null;
     const live = new Set<string>();
-    const slides = run.client.state.slides.map((slide, index) => {
+    const state = run.client.state;
+    const masterView = state.masterView ?? false;
+    const sectionNames = new Map((state.sections ?? []).map((section) => [section.id, section.name]));
+    const kinds = new Map((state.masters ?? []).map((master) => [master.id, master.kind]));
+    const slides = state.slides.map((slide, index) => {
       live.add(slide.id);
       const active = slide.id === activeSlideId;
       const current = active ? confirmed : view.thumbnails.get(slide.id);
       const title = current ? titleOf(current.displayList) ?? '' : null;
       const revision = revisionOf(slide.id, active ? settled : current, title);
+      const sectionName = slide.sectionId ? sectionNames.get(slide.sectionId) : undefined;
       return { id: slide.id, index, title: title ?? records.get(slide.id)?.title ?? slide.name ?? '',
-        layoutPartPath: slide.layoutPartPath, hidden: false, revision };
+        layoutPartPath: slide.layoutPartPath, hidden: slide.hidden ?? false,
+        section: slide.sectionId && sectionName !== undefined ? { id: slide.sectionId, name: sectionName } : null,
+        kind: masterView ? kinds.get(slide.id) ?? 'layout' : 'slide', revision } satisfies PptxViewSlide;
     });
+    const sections = (state.sections ?? []).map((section) => ({ id: section.id, name: section.name, slideIds: section.slideIds }));
+    const selectedSlideIds = masterView ? [] : peerlessSlideSelection(run).filter((id) => live.has(id));
     for (const id of records.keys()) if (!live.has(id)) records.delete(id);
     const selected = view.selection;
     const table = view.editState.toolbar.table;
@@ -204,19 +233,29 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
     const sameSlides = previous !== null && previous.slides.length === slides.length && slides.every((slide, index) => {
       const other = previous.slides[index]!;
       return slide.id === other.id && slide.index === other.index && slide.title === other.title &&
-        slide.layoutPartPath === other.layoutPartPath && slide.hidden === other.hidden && slide.revision === other.revision;
+        slide.layoutPartPath === other.layoutPartPath && slide.hidden === other.hidden && slide.revision === other.revision &&
+        slide.kind === other.kind && slide.section?.id === other.section?.id && slide.section?.name === other.section?.name;
     });
+    const sameSections = previous !== null && JSON.stringify(previous.sections) === JSON.stringify(sections);
+    const sameSelected = previous !== null && previous.selectedSlideIds.length === selectedSlideIds.length &&
+      selectedSlideIds.every((id, index) => previous.selectedSlideIds[index] === id);
     const samePeers = previous !== null && previous.peers.length === nextPeers.length && nextPeers.every((peer, index) => {
       const other = previous.peers[index]!;
       return peer.clientId === other.clientId && peer.name === other.name && peer.color === other.color &&
         peer.slideId === other.slideId && peer.shapeId === other.shapeId;
     });
     const readOnly = view.editState.readOnly;
-    if (previous && sameSlides && samePeers && previous.readOnly === readOnly && previous.activeSlideId === activeSlideId &&
+    if (previous && sameSlides && samePeers && sameSections && sameSelected && previous.masterView === masterView &&
+      previous.readOnly === readOnly && previous.activeSlideId === activeSlideId &&
       previous.notes === notes && sameSelection(previous.selection, selection)) return previous;
     return Object.freeze({
       readOnly,
-      slides: sameSlides ? previous!.slides : Object.freeze(slides.map((slide) => Object.freeze(slide))),
+      slides: sameSlides ? previous!.slides : Object.freeze(slides.map((slide) =>
+        Object.freeze({ ...slide, section: slide.section && Object.freeze(slide.section) }))),
+      sections: sameSections ? previous!.sections : Object.freeze(sections.map((section) =>
+        Object.freeze({ ...section, slideIds: Object.freeze([...section.slideIds]) }))),
+      masterView,
+      selectedSlideIds: sameSelected ? previous!.selectedSlideIds : Object.freeze(selectedSlideIds),
       activeSlideId,
       selection: previous && sameSelection(previous.selection, selection) ? previous.selection
         : Object.freeze(selection.kind === 'shapes' ? { ...selection, shapeIds: Object.freeze([...selection.shapeIds]) } : selection),
@@ -254,6 +293,36 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
     return null;
   }
 
+  async function paint(slideId: string, canvas: HTMLCanvasElement, cssWidth: number,
+    read: () => Promise<PeerlessConfirmedFrame | null>): Promise<void> {
+    run.require();
+    if (typeof slideId !== 'string' || !canvas || typeof canvas.getContext !== 'function' ||
+      !Number.isFinite(cssWidth) || cssWidth <= 0) throw new PptxCommandAdmissionError('invalid-arguments');
+    const ticket = {};
+    tickets.set(canvas, ticket);
+    painters.get(canvas)?.dispose();
+    painters.delete(canvas);
+    const frame = await read();
+    run.require();
+    if (!frame || tickets.get(canvas) !== ticket) return;
+    const painter = peerlessPainterFactories.frame(canvas, {
+      scale: cssWidth / frame.displayList.width,
+      dpr: canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1,
+      images: run.thumbnailImages ?? run.images,
+      fontCoverage: run.fontCoverage?.thumbnails,
+      current: () => !disposed && run.current && tickets.get(canvas) === ticket,
+    });
+    painters.set(canvas, painter);
+    try {
+      painter.paintFrame(frame, peerlessThumbnailView(frame));
+      await painter.whenPainted();
+    } finally {
+      painter.dispose();
+      if (painters.get(canvas) === painter) painters.delete(canvas);
+    }
+    run.require();
+  }
+
   return {
     subscribe(listener) {
       if (disposed) return () => {};
@@ -278,33 +347,26 @@ export function createPeerlessHostView(run: PeerlessPresentation): PeerlessHostV
       offPresence = next?.onPresence((value) => { peers = value; changed(); }) ?? (() => {});
       changed();
     },
-    async paintThumbnail(slideId, canvas, cssWidth) {
+    selectSlides(slideIds) {
       run.require();
-      if (typeof slideId !== 'string' || !canvas || typeof canvas.getContext !== 'function' ||
-        !Number.isFinite(cssWidth) || cssWidth <= 0) throw new PptxCommandAdmissionError('invalid-arguments');
-      const ticket = {};
-      tickets.set(canvas, ticket);
-      painters.get(canvas)?.dispose();
-      painters.delete(canvas);
-      const frame = await thumbnailFrame(slideId);
-      run.require();
-      if (!frame || tickets.get(canvas) !== ticket) return;
-      const painter = peerlessPainterFactories.frame(canvas, {
-        scale: cssWidth / frame.displayList.width,
-        dpr: canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1,
-        images: run.thumbnailImages ?? run.images,
-        fontCoverage: run.fontCoverage?.thumbnails,
-        current: () => !disposed && run.current && tickets.get(canvas) === ticket,
-      });
-      painters.set(canvas, painter);
-      try {
-        painter.paintFrame(frame, peerlessThumbnailView(frame));
-        await painter.whenPainted();
-      } finally {
-        painter.dispose();
-        if (painters.get(canvas) === painter) painters.delete(canvas);
+      if (!Array.isArray(slideIds) || slideIds.some((id) => typeof id !== 'string') || new Set(slideIds).size !== slideIds.length) {
+        throw new PptxCommandAdmissionError('invalid-arguments');
       }
+      setPeerlessSlideSelection(run, slideIds);
+    },
+    async paintLayout(layoutPartPath, canvas, cssWidth) {
       run.require();
+      const entry = run.client.state.masters?.find((master) => master.partPath === layoutPartPath);
+      if (typeof layoutPartPath !== 'string' || !entry) throw new PptxCommandAdmissionError('invalid-arguments');
+      if (run.client.state.masterView) return paint(entry.id, canvas, cssWidth, () => thumbnailFrame(entry.id));
+      return paint(entry.id, canvas, cssWidth, async () => {
+        const reply = await run.client.thumbnail(entry.id);
+        run.require();
+        return reply.status === 'frame' ? run.store.decodePreview(reply.frame) : null;
+      });
+    },
+    async paintThumbnail(slideId, canvas, cssWidth) {
+      return paint(slideId, canvas, cssWidth, () => thumbnailFrame(slideId));
     },
     dispose() {
       if (disposed) return;

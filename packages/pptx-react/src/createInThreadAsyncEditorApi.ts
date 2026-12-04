@@ -62,6 +62,8 @@ export function createInThreadAsyncEditorApi(api: PptxEditorApi, readOnly: () =>
   return {
     get view(): never { throw workerOnly('view'); },
     paintThumbnail: () => Promise.reject(workerOnly('paintThumbnail')),
+    paintLayout: () => Promise.reject(workerOnly('paintLayout')),
+    selectSlides: () => { throw workerOnly('selectSlides'); },
     selectShapes: () => Promise.reject(workerOnly('selectShapes')),
     moveSlides: (slideIds, toIndex) => slideGroup('move', slideIds, () => { handle.moveSlides(slideIds, toIndex); }, toIndex),
     duplicateSlides: (slideIds) => slideGroup('duplicate', slideIds,

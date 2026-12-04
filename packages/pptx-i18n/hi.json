@@ -188,7 +188,16 @@
     "replaceImage": "चित्र बदलें",
     "resetPicture": "चित्र रीसेट करें",
     "resetPictureAndSize": "चित्र और आकार रीसेट करें",
-    "altText": "वैकल्पिक टेक्स्ट"
+    "altText": "वैकल्पिक टेक्स्ट",
+    "slideLayout": "लेआउट",
+    "slideBackground": "पृष्ठभूमि",
+    "hideSlide": "स्लाइड छिपाएं",
+    "addSection": "अनुभाग जोड़ें",
+    "renameSection": "अनुभाग का नाम बदलें",
+    "removeSection": "अनुभाग हटाएं",
+    "moveSection": "अनुभाग स्थानांतरित करें",
+    "slideSize": "स्लाइड का आकार",
+    "editMaster": "मास्टर संपादित करें"
   },
   "slides": {
     "panelLabel": "स्लाइड",
@@ -372,7 +381,9 @@
       "groupRequired": "पहले एक समूह चुनें।",
       "cellRangeRequired": "पहले कई सेल चुनें।",
       "mergedCellRequired": "पहले कर्सर को मर्ज किए गए सेल में रखें।",
-      "pictureRequired": "पहले एक चित्र चुनें।"
+      "pictureRequired": "पहले एक चित्र चुनें।",
+      "masterView": "मास्टर संपादित करते समय यह लागू नहीं होता।",
+      "sectionRequired": "पहले किसी अनुभाग में एक स्लाइड चुनें।"
     },
     "cut": "काटें",
     "copy": "कॉपी करें",
@@ -397,7 +408,20 @@
       "arrow": "तीर बुलेट",
       "dash": "डैश बुलेट"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "वाइडस्क्रीन (16:9)",
+      "standard": "मानक (4:3)",
+      "wide": "वाइडस्क्रीन (16:10)",
+      "a4": "A4 पेपर",
+      "custom": "कस्टम"
+    },
+    "backgrounds": {
+      "inherit": "लेआउट की पृष्ठभूमि",
+      "white": "सफेद",
+      "black": "काला"
+    },
+    "untitledSection": "बिना शीर्षक का अनुभाग"
   },
   "plugins": {
     "toolbarGroup": "प्लगइन",

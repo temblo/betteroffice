@@ -95,14 +95,15 @@ export function PeerlessReview({ run, diffHost, state, proposals, commands, pres
   const selected = useRef(state.selectedId);
   selected.current = state.diff ? state.selectedId : null;
   const onPreview = useCallback((proposal: Proposal | null) => setReviewed(proposal), [run]);
-  const frameSource = useCallback((index: number) => peerlessFrameSource(run, index), [run]);
+  const shown = useRef<number[]>([]);
+  const frameSource = useCallback((index: number) => peerlessFrameSource(run, shown.current[index] ?? index), [run]);
   const subscribeRevision = useCallback((listener: () => void) => {
     const offStructure = run.store.subscribeStructure(listener);
     const offPresentation = run.store.subscribePresentation(listener);
     return () => { offStructure(); offPresentation(); };
   }, [run]);
   const revision = useCallback((index: number) => {
-    const id = run.client.state.slides[index]?.id;
+    const id = run.client.state.slides[shown.current[index] ?? index]?.id;
     if (!id) return null;
     const view = run.store.getSnapshot();
     const frame = id === view.confirmed?.frame.slideId ? view.confirmed : view.thumbnails.get(id);
@@ -173,6 +174,7 @@ export function PeerlessReview({ run, diffHost, state, proposals, commands, pres
       }
     }
   };
+  shown.current = slideshowOrder(run.client.state.slides, run.client.state.activeSlideId);
   return <>
     {state.open && <aside data-testid="pptx-proposals-panel" aria-label={t('proposals.title')} style={styles.panel}>
       <header style={styles.header}>
@@ -209,10 +211,15 @@ export function PeerlessReview({ run, diffHost, state, proposals, commands, pres
     {state.diff && state.selectedId && diffHost.current && createPortal(<Diff key={previewGeneration} run={run} id={state.selectedId} slideId={state.slideVersion && state.slideVersion !== run.client.state.version ? null : state.slideId} onPreview={onPreview} onError={onError} onTarget={() => { void commands.execute('proposalsPanel', { open: true }); }} />, diffHost.current)}
     {state.presenting && <PeerlessPresentationOverlay frameSource={frameSource} fontCoverage={run.fontCoverage}
       subscribeRevision={subscribeRevision} revision={revision}
-      slideIndex={(slideId) => { const index = run.client.state.slides.findIndex((slide) => slide.id === slideId); return index < 0 ? null : index; }}
-      slideCount={run.client.state.slides.length} startIndex={run.client.state.slides.findIndex((slide) => slide.id === run.client.state.activeSlideId)}
+      slideIndex={(slideId) => { const index = shown.current.indexOf(run.client.state.slides.findIndex((slide) => slide.id === slideId)); return index < 0 ? null : index; }}
+      slideCount={shown.current.length} startIndex={shown.current.indexOf(run.client.state.slides.findIndex((slide) => slide.id === run.client.state.activeSlideId))}
       label={t('presentation.label')} counterLabel={(current, total) => t('presentation.slideCounter', { current, total })}
       previousLabel={t('presentation.previousSlide')} nextLabel={t('presentation.nextSlide')} exitLabel={t('presentation.exit')}
       controls={presentationControls} onExit={exit} onError={(error) => onError(error instanceof Error ? error : new Error(String(error)))} />}
   </>;
+}
+
+/** @internal The deck positions a slideshow shows: every slide not hidden, and the one it starts from. */
+export function slideshowOrder(slides: readonly { id: string; hidden?: boolean }[], startId: string | null | undefined): number[] {
+  return slides.flatMap((slide, index) => !slide.hidden || slide.id === startId ? [index] : []);
 }

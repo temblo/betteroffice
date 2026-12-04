@@ -188,7 +188,16 @@
     "replaceImage": "Змінити зображення",
     "resetPicture": "Скинути зображення",
     "resetPictureAndSize": "Скинути зображення й розмір",
-    "altText": "Альтернативний текст"
+    "altText": "Альтернативний текст",
+    "slideLayout": "Макет",
+    "slideBackground": "Тло",
+    "hideSlide": "Приховати слайд",
+    "addSection": "Додати розділ",
+    "renameSection": "Перейменувати розділ",
+    "removeSection": "Видалити розділ",
+    "moveSection": "Перемістити розділ",
+    "slideSize": "Розмір слайда",
+    "editMaster": "Редагувати зразок"
   },
   "slides": {
     "panelLabel": "Слайди",
@@ -372,7 +381,9 @@
       "groupRequired": "Спершу виберіть групу.",
       "cellRangeRequired": "Спершу виберіть кілька клітинок.",
       "mergedCellRequired": "Спершу поставте курсор в об’єднану клітинку.",
-      "pictureRequired": "Спершу виберіть зображення."
+      "pictureRequired": "Спершу виберіть зображення.",
+      "masterView": "Це не застосовується під час редагування зразка.",
+      "sectionRequired": "Спершу виберіть слайд у розділі."
     },
     "cut": "Вирізати",
     "copy": "Копіювати",
@@ -397,7 +408,20 @@
       "arrow": "Стрілкові маркери",
       "dash": "Маркери-тире"
     },
-    "pointsValue": "{points} пт"
+    "pointsValue": "{points} пт",
+    "slideSizes": {
+      "widescreen": "Широкоформатний (16:9)",
+      "standard": "Стандартний (4:3)",
+      "wide": "Широкоформатний (16:10)",
+      "a4": "Папір A4",
+      "custom": "Власний"
+    },
+    "backgrounds": {
+      "inherit": "Тло макета",
+      "white": "Білий",
+      "black": "Чорний"
+    },
+    "untitledSection": "Розділ без назви"
   },
   "plugins": {
     "toolbarGroup": "Плагіни",

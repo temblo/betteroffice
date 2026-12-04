@@ -188,7 +188,16 @@
     "replaceImage": "Alterar imagem",
     "resetPicture": "Redefinir imagem",
     "resetPictureAndSize": "Redefinir imagem e tamanho",
-    "altText": "Texto alternativo"
+    "altText": "Texto alternativo",
+    "slideLayout": "Layout",
+    "slideBackground": "Plano de fundo",
+    "hideSlide": "Ocultar slide",
+    "addSection": "Adicionar seção",
+    "renameSection": "Renomear seção",
+    "removeSection": "Remover seção",
+    "moveSection": "Mover seção",
+    "slideSize": "Tamanho do slide",
+    "editMaster": "Editar slide mestre"
   },
   "slides": {
     "panelLabel": "Slides",
@@ -372,7 +381,9 @@
       "groupRequired": "Selecione um grupo primeiro.",
       "cellRangeRequired": "Selecione várias células primeiro.",
       "mergedCellRequired": "Coloque o cursor em uma célula mesclada primeiro.",
-      "pictureRequired": "Selecione uma imagem primeiro."
+      "pictureRequired": "Selecione uma imagem primeiro.",
+      "masterView": "Isso não se aplica durante a edição do slide mestre.",
+      "sectionRequired": "Selecione primeiro um slide em uma seção."
     },
     "cut": "Recortar",
     "copy": "Copiar",
@@ -397,7 +408,20 @@
       "arrow": "Marcadores de seta",
       "dash": "Marcadores de traço"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "Widescreen (16:9)",
+      "standard": "Padrão (4:3)",
+      "wide": "Widescreen (16:10)",
+      "a4": "Papel A4",
+      "custom": "Personalizado"
+    },
+    "backgrounds": {
+      "inherit": "Plano de fundo do layout",
+      "white": "Branco",
+      "black": "Preto"
+    },
+    "untitledSection": "Seção sem título"
   },
   "plugins": {
     "toolbarGroup": "Plugins",

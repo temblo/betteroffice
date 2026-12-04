@@ -188,7 +188,16 @@
     "replaceImage": "Ubah gambar",
     "resetPicture": "Atur ulang gambar",
     "resetPictureAndSize": "Atur ulang gambar dan ukuran",
-    "altText": "Teks alternatif"
+    "altText": "Teks alternatif",
+    "slideLayout": "Tata Letak",
+    "slideBackground": "Latar Belakang",
+    "hideSlide": "Sembunyikan Slide",
+    "addSection": "Tambah Bagian",
+    "renameSection": "Ganti Nama Bagian",
+    "removeSection": "Hapus Bagian",
+    "moveSection": "Pindahkan Bagian",
+    "slideSize": "Ukuran Slide",
+    "editMaster": "Edit Master"
   },
   "slides": {
     "panelLabel": "Slide",
@@ -372,7 +381,9 @@
       "groupRequired": "Pilih grup terlebih dahulu.",
       "cellRangeRequired": "Pilih beberapa sel terlebih dahulu.",
       "mergedCellRequired": "Tempatkan kursor di sel gabungan terlebih dahulu.",
-      "pictureRequired": "Pilih gambar terlebih dahulu."
+      "pictureRequired": "Pilih gambar terlebih dahulu.",
+      "masterView": "Ini tidak berlaku saat mengedit master.",
+      "sectionRequired": "Pilih slide di dalam bagian terlebih dahulu."
     },
     "cut": "Potong",
     "copy": "Salin",
@@ -397,7 +408,20 @@
       "arrow": "Butir panah",
       "dash": "Butir tanda hubung"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "Layar Lebar (16:9)",
+      "standard": "Standar (4:3)",
+      "wide": "Layar Lebar (16:10)",
+      "a4": "Kertas A4",
+      "custom": "Kustom"
+    },
+    "backgrounds": {
+      "inherit": "Latar belakang tata letak",
+      "white": "Putih",
+      "black": "Hitam"
+    },
+    "untitledSection": "Bagian Tanpa Judul"
   },
   "plugins": {
     "toolbarGroup": "Plugin",

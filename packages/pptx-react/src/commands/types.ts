@@ -108,6 +108,33 @@ export type PptxAltText = {
 };
 
 /**
+ * A slide size preset: `widescreen` 16:9, `standard` 4:3, `wide` 16:10 or `a4`; or a custom size in points.
+ * @experimental
+ */
+export type PptxSlideSize = 'widescreen' | 'standard' | 'wide' | 'a4' | { widthPt: number; heightPt: number };
+
+/**
+ * A background for slides: a color, a two-color linear gradient, an image stretched over the slide, or
+ * the layout's.
+ * @experimental
+ */
+export type PptxSlideBackground =
+  | { kind: 'color'; color: string }
+  | { kind: 'gradient'; from: string; to: string; angle?: number }
+  | { kind: 'picture'; contentType: string; bytes: ArrayBuffer }
+  | { kind: 'inherit' };
+
+/**
+ * The selected slides' background as a control shows it.
+ * @experimental
+ */
+export type PptxSlideBackgroundValue =
+  | { kind: 'color'; color: string | null }
+  | { kind: 'gradient' }
+  | { kind: 'picture' }
+  | { kind: 'inherit' };
+
+/**
  * Arguments of every PPTX editor command, keyed by command id.
  * @experimental
  */
@@ -144,6 +171,24 @@ export interface PptxCommandArgs {
   resetPicture: { size: boolean };
   /** Sets the selected shape's alternative text; absent fields stay and an empty string clears one. */
   altText: Partial<PptxAltText>;
+  /** Puts the slides, the selected ones by default, on a layout of their master, placeholders mapped onto its own. */
+  slideLayout: { layoutPartPath: string; slideIds?: readonly string[] };
+  /** Sets the background of the slides, the selected ones by default, or of every slide with `all`. One change. */
+  slideBackground: { background: PptxSlideBackground; slideIds?: readonly string[]; all?: boolean };
+  /** Hides the slides, the selected ones by default, from the slideshow, or shows them; `null` toggles. */
+  hideSlide: { hidden: boolean; slideIds?: readonly string[] } | null;
+  /** Starts a section at a slide, the first selected one by default; a deck without sections puts the slides before it in a first one. */
+  addSection: { name?: string; slideId?: string };
+  /** Renames a section, the first selected slide's by default. */
+  renameSection: { name: string; sectionId?: string };
+  /** Removes a section, the first selected slide's by default, keeping its slides. */
+  removeSection: { sectionId?: string };
+  /** Moves a section and its slides, the first selected slide's by default, so it becomes section `index`. */
+  moveSection: { index: number; sectionId?: string };
+  /** Resizes the slides; `scale`, the default, scales what slides, layouts and masters hold to fit. */
+  slideSize: { size: PptxSlideSize; mode?: 'scale' | 'keep' };
+  /** Shows the masters and layouts in place of the slides to edit them, or the slides again; `null` toggles. */
+  editMaster: { enabled: boolean } | null;
   bold: null;
   italic: null;
   underline: null;
@@ -234,6 +279,9 @@ export type PptxSelectCommandId =
   | 'tableDistribute'
   | 'tableStyleOptions'
   | 'resetPicture'
+  | 'slideLayout'
+  | 'slideBackground'
+  | 'slideSize'
   | 'bulletList'
   | 'numberedList'
   | 'lineSpacing'
@@ -281,6 +329,22 @@ export interface PptxCommandValues {
   resetPicture: null;
   /** The selected shape's alternative text. */
   altText: PptxAltText | null;
+  /** The layout part of the selected slides; `null` when they differ. */
+  slideLayout: string | null;
+  /** The selected slides' background; `null` when they differ. */
+  slideBackground: PptxSlideBackgroundValue | null;
+  /** Whether the selected slides are hidden; `active` is `mixed` when they differ. */
+  hideSlide: boolean | null;
+  addSection: null;
+  /** The first selected slide's section name. */
+  renameSection: string | null;
+  removeSection: null;
+  /** The first selected slide's section's place among the sections. */
+  moveSection: number | null;
+  /** The slide size: a preset it matches, or its size in points. */
+  slideSize: PptxSlideSize;
+  /** Whether the masters and layouts are shown. */
+  editMaster: boolean;
   bold: null;
   italic: null;
   underline: null;
@@ -387,6 +451,10 @@ export type PptxCommandDisabledCode =
   | 'merged-cell-required'
   /** Cropping, replacing and resetting need one selected picture. */
   | 'picture-required'
+  /** Slide commands do not apply while the masters and layouts are shown. */
+  | 'master-view'
+  /** Section commands need a slide in a section. */
+  | 'section-required'
   | 'review-active'
   /** The canvas diff of a proposal has not painted yet; reported by the canvas review control. */
   | 'preview-pending'

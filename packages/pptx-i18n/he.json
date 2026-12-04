@@ -188,7 +188,16 @@
     "replaceImage": "החלפת תמונה",
     "resetPicture": "איפוס תמונה",
     "resetPictureAndSize": "איפוס תמונה וגודל",
-    "altText": "טקסט חלופי"
+    "altText": "טקסט חלופי",
+    "slideLayout": "פריסה",
+    "slideBackground": "רקע",
+    "hideSlide": "הסתר שקופית",
+    "addSection": "הוסף מקטע",
+    "renameSection": "שנה שם מקטע",
+    "removeSection": "הסר מקטע",
+    "moveSection": "הזז מקטע",
+    "slideSize": "גודל שקופית",
+    "editMaster": "ערוך תבנית בסיס"
   },
   "slides": {
     "panelLabel": "שקופיות",
@@ -372,7 +381,9 @@
       "groupRequired": "בחר תחילה קבוצה.",
       "cellRangeRequired": "בחרו תחילה כמה תאים.",
       "mergedCellRequired": "מקמו תחילה את הסמן בתא ממוזג.",
-      "pictureRequired": "בחרו תחילה תמונה."
+      "pictureRequired": "בחרו תחילה תמונה.",
+      "masterView": "פעולה זו אינה חלה בזמן עריכת תבנית הבסיס.",
+      "sectionRequired": "בחר תחילה שקופית במקטע."
     },
     "cut": "גזור",
     "copy": "העתק",
@@ -397,7 +408,20 @@
       "arrow": "תבליטי חצים",
       "dash": "תבליטי מקף"
     },
-    "pointsValue": "{points} נק׳"
+    "pointsValue": "{points} נק׳",
+    "slideSizes": {
+      "widescreen": "מסך רחב (16:9)",
+      "standard": "רגיל (4:3)",
+      "wide": "מסך רחב (16:10)",
+      "a4": "נייר A4",
+      "custom": "מותאם אישית"
+    },
+    "backgrounds": {
+      "inherit": "רקע הפריסה",
+      "white": "לבן",
+      "black": "שחור"
+    },
+    "untitledSection": "מקטע ללא כותרת"
   },
   "plugins": {
     "toolbarGroup": "תוספים",

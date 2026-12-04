@@ -188,7 +188,16 @@
     "replaceImage": "Изменить рисунок",
     "resetPicture": "Сбросить рисунок",
     "resetPictureAndSize": "Сбросить рисунок и размер",
-    "altText": "Замещающий текст"
+    "altText": "Замещающий текст",
+    "slideLayout": "Макет",
+    "slideBackground": "Фон",
+    "hideSlide": "Скрыть слайд",
+    "addSection": "Добавить раздел",
+    "renameSection": "Переименовать раздел",
+    "removeSection": "Удалить раздел",
+    "moveSection": "Переместить раздел",
+    "slideSize": "Размер слайда",
+    "editMaster": "Изменить образец"
   },
   "slides": {
     "panelLabel": "Слайды",
@@ -372,7 +381,9 @@
       "groupRequired": "Сначала выберите группу.",
       "cellRangeRequired": "Сначала выделите несколько ячеек.",
       "mergedCellRequired": "Сначала поставьте курсор в объединенную ячейку.",
-      "pictureRequired": "Сначала выберите рисунок."
+      "pictureRequired": "Сначала выберите рисунок.",
+      "masterView": "Это не применяется при редактировании образца.",
+      "sectionRequired": "Сначала выберите слайд в разделе."
     },
     "cut": "Вырезать",
     "copy": "Копировать",
@@ -397,7 +408,20 @@
       "arrow": "Стрелочные маркеры",
       "dash": "Маркеры-тире"
     },
-    "pointsValue": "{points} пт"
+    "pointsValue": "{points} пт",
+    "slideSizes": {
+      "widescreen": "Широкоэкранный (16:9)",
+      "standard": "Стандартный (4:3)",
+      "wide": "Широкоэкранный (16:10)",
+      "a4": "Бумага A4",
+      "custom": "Другой"
+    },
+    "backgrounds": {
+      "inherit": "Фон макета",
+      "white": "Белый",
+      "black": "Чёрный"
+    },
+    "untitledSection": "Раздел без названия"
   },
   "plugins": {
     "toolbarGroup": "Плагины",

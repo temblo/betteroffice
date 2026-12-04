@@ -188,7 +188,16 @@
     "replaceImage": "Changer l’image",
     "resetPicture": "Réinitialiser l’image",
     "resetPictureAndSize": "Réinitialiser l’image et la taille",
-    "altText": "Texte de remplacement"
+    "altText": "Texte de remplacement",
+    "slideLayout": "Disposition",
+    "slideBackground": "Arrière-plan",
+    "hideSlide": "Masquer la diapositive",
+    "addSection": "Ajouter une section",
+    "renameSection": "Renommer la section",
+    "removeSection": "Supprimer la section",
+    "moveSection": "Déplacer la section",
+    "slideSize": "Taille de la diapositive",
+    "editMaster": "Modifier le masque"
   },
   "slides": {
     "panelLabel": "Diapositives",
@@ -372,7 +381,9 @@
       "groupRequired": "Sélectionnez d’abord un groupe.",
       "cellRangeRequired": "Sélectionnez d’abord plusieurs cellules.",
       "mergedCellRequired": "Placez d’abord le curseur dans une cellule fusionnée.",
-      "pictureRequired": "Sélectionnez d’abord une image."
+      "pictureRequired": "Sélectionnez d’abord une image.",
+      "masterView": "Cela ne s'applique pas pendant la modification du masque.",
+      "sectionRequired": "Sélectionnez d'abord une diapositive dans une section."
     },
     "cut": "Couper",
     "copy": "Copier",
@@ -397,7 +408,20 @@
       "arrow": "Puces flèches",
       "dash": "Puces tirets"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "Grand écran (16:9)",
+      "standard": "Standard (4:3)",
+      "wide": "Grand écran (16:10)",
+      "a4": "Papier A4",
+      "custom": "Personnalisé"
+    },
+    "backgrounds": {
+      "inherit": "Arrière-plan de la disposition",
+      "white": "Blanc",
+      "black": "Noir"
+    },
+    "untitledSection": "Section sans titre"
   },
   "plugins": {
     "toolbarGroup": "Plugins",

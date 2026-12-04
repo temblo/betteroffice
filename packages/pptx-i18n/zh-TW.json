@@ -188,7 +188,16 @@
     "replaceImage": "變更圖片",
     "resetPicture": "重設圖片",
     "resetPictureAndSize": "重設圖片和大小",
-    "altText": "替代文字"
+    "altText": "替代文字",
+    "slideLayout": "版面配置",
+    "slideBackground": "背景",
+    "hideSlide": "隱藏投影片",
+    "addSection": "新增章節",
+    "renameSection": "重新命名章節",
+    "removeSection": "移除章節",
+    "moveSection": "移動章節",
+    "slideSize": "投影片大小",
+    "editMaster": "編輯母片"
   },
   "slides": {
     "panelLabel": "投影片",
@@ -372,7 +381,9 @@
       "groupRequired": "請先選取群組。",
       "cellRangeRequired": "請先選取多個儲存格。",
       "mergedCellRequired": "請先將游標置於合併的儲存格中。",
-      "pictureRequired": "請先選取一張圖片。"
+      "pictureRequired": "請先選取一張圖片。",
+      "masterView": "編輯母片時不適用。",
+      "sectionRequired": "請先選取章節中的投影片。"
     },
     "cut": "剪下",
     "copy": "複製",
@@ -397,7 +408,20 @@
       "arrow": "箭頭項目符號",
       "dash": "破折號項目符號"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "寬螢幕 (16:9)",
+      "standard": "標準 (4:3)",
+      "wide": "寬螢幕 (16:10)",
+      "a4": "A4 紙張",
+      "custom": "自訂"
+    },
+    "backgrounds": {
+      "inherit": "版面配置背景",
+      "white": "白色",
+      "black": "黑色"
+    },
+    "untitledSection": "無標題章節"
   },
   "plugins": {
     "toolbarGroup": "外掛程式",

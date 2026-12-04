@@ -99,6 +99,8 @@ export interface PeerlessViewStore {
   /** The encoded bytes of an image the frames carried. */
   mediaBytes(assetId: string): ArrayBuffer | undefined;
   installThumbnail(frame: PresentationCommandFrame): boolean;
+  /** A frame for painting outside the stage and the thumbnails, such as a layout preview. */
+  decodePreview(frame: PresentationCommandFrame): PeerlessConfirmedFrame;
   dispose(): void;
 }
 
@@ -833,6 +835,9 @@ export function createPeerlessViewStore(
     },
     mediaBytes(assetId) {
       return media.get(assetId) ?? view.confirmed?.frame.media.find((asset) => asset.assetId === assetId)?.bytes;
+    },
+    decodePreview(frame) {
+      return decodeFrame(frame);
     },
     installThumbnail(frame) {
       if (disposed || frame.incarnation !== identity.incarnation || frame.documentEpoch !== identity.epoch) return false;

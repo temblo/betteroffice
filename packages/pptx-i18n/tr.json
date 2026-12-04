@@ -188,7 +188,16 @@
     "replaceImage": "Resmi değiştir",
     "resetPicture": "Resmi sıfırla",
     "resetPictureAndSize": "Resmi ve boyutu sıfırla",
-    "altText": "Alternatif metin"
+    "altText": "Alternatif metin",
+    "slideLayout": "Düzen",
+    "slideBackground": "Arka Plan",
+    "hideSlide": "Slaydı Gizle",
+    "addSection": "Bölüm Ekle",
+    "renameSection": "Bölümü Yeniden Adlandır",
+    "removeSection": "Bölümü Kaldır",
+    "moveSection": "Bölümü Taşı",
+    "slideSize": "Slayt Boyutu",
+    "editMaster": "Asıl Slaydı Düzenle"
   },
   "slides": {
     "panelLabel": "Slaytlar",
@@ -372,7 +381,9 @@
       "groupRequired": "Önce bir grup seçin.",
       "cellRangeRequired": "Önce birkaç hücre seçin.",
       "mergedCellRequired": "Önce imleci birleştirilmiş bir hücreye yerleştirin.",
-      "pictureRequired": "Önce bir resim seçin."
+      "pictureRequired": "Önce bir resim seçin.",
+      "masterView": "Bu, asıl slayt düzenlenirken geçerli değildir.",
+      "sectionRequired": "Önce bir bölümdeki slaydı seçin."
     },
     "cut": "Kes",
     "copy": "Kopyala",
@@ -397,7 +408,20 @@
       "arrow": "Ok madde işaretleri",
       "dash": "Tire madde işaretleri"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "Geniş Ekran (16:9)",
+      "standard": "Standart (4:3)",
+      "wide": "Geniş Ekran (16:10)",
+      "a4": "A4 Kağıdı",
+      "custom": "Özel"
+    },
+    "backgrounds": {
+      "inherit": "Düzen arka planı",
+      "white": "Beyaz",
+      "black": "Siyah"
+    },
+    "untitledSection": "Başlıksız Bölüm"
   },
   "plugins": {
     "toolbarGroup": "Eklentiler",

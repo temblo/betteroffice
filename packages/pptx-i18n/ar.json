@@ -188,7 +188,16 @@
     "replaceImage": "تغيير الصورة",
     "resetPicture": "إعادة تعيين الصورة",
     "resetPictureAndSize": "إعادة تعيين الصورة والحجم",
-    "altText": "النص البديل"
+    "altText": "النص البديل",
+    "slideLayout": "التخطيط",
+    "slideBackground": "الخلفية",
+    "hideSlide": "إخفاء الشريحة",
+    "addSection": "إضافة قسم",
+    "renameSection": "إعادة تسمية القسم",
+    "removeSection": "إزالة القسم",
+    "moveSection": "نقل القسم",
+    "slideSize": "حجم الشريحة",
+    "editMaster": "تحرير الشريحة الرئيسية"
   },
   "slides": {
     "panelLabel": "الشرائح",
@@ -372,7 +381,9 @@
       "groupRequired": "حدد مجموعة أولًا.",
       "cellRangeRequired": "حدد عدة خلايا أولًا.",
       "mergedCellRequired": "ضع المؤشر داخل خلية مدمجة أولًا.",
-      "pictureRequired": "حدد صورة أولًا."
+      "pictureRequired": "حدد صورة أولًا.",
+      "masterView": "لا ينطبق هذا أثناء تحرير الشريحة الرئيسية.",
+      "sectionRequired": "حدد شريحة داخل قسم أولاً."
     },
     "cut": "قص",
     "copy": "نسخ",
@@ -397,7 +408,20 @@
       "arrow": "نقاط سهمية",
       "dash": "نقاط شرطة"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "شاشة عريضة (16:9)",
+      "standard": "قياسي (4:3)",
+      "wide": "شاشة عريضة (16:10)",
+      "a4": "ورق A4",
+      "custom": "مخصص"
+    },
+    "backgrounds": {
+      "inherit": "خلفية التخطيط",
+      "white": "أبيض",
+      "black": "أسود"
+    },
+    "untitledSection": "قسم بلا عنوان"
   },
   "plugins": {
     "toolbarGroup": "المكونات الإضافية",

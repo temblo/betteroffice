@@ -47,7 +47,7 @@ const NULL_ARGS: Readonly<Record<PptxNullArgsCommandId, true>> = {
   duplicateSlide: true, bold: true, italic: true, underline: true, strikethrough: true, insertImage: true,
   save: true, exportPng: true, slideshow: true, undo: true, redo: true, proposalsPanel: true,
   bulletList: true, numberedList: true, group: true, ungroup: true, duplicate: true,
-  mergeCells: true, splitCell: true, cropPicture: true, replaceImage: true,
+  mergeCells: true, splitCell: true, cropPicture: true, replaceImage: true, hideSlide: true, editMaster: true,
 };
 
 function isBindable(id: string): boolean {

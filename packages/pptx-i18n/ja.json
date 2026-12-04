@@ -188,7 +188,16 @@
     "replaceImage": "図の変更",
     "resetPicture": "図のリセット",
     "resetPictureAndSize": "図と大きさのリセット",
-    "altText": "代替テキスト"
+    "altText": "代替テキスト",
+    "slideLayout": "レイアウト",
+    "slideBackground": "背景",
+    "hideSlide": "スライドを非表示",
+    "addSection": "セクションの追加",
+    "renameSection": "セクション名の変更",
+    "removeSection": "セクションの削除",
+    "moveSection": "セクションの移動",
+    "slideSize": "スライドのサイズ",
+    "editMaster": "マスターの編集"
   },
   "slides": {
     "panelLabel": "スライド",
@@ -372,7 +381,9 @@
       "groupRequired": "先にグループを選択してください。",
       "cellRangeRequired": "先に複数のセルを選択してください。",
       "mergedCellRequired": "先に結合したセルにカーソルを置いてください。",
-      "pictureRequired": "先に図を選択してください。"
+      "pictureRequired": "先に図を選択してください。",
+      "masterView": "マスターの編集中は適用されません。",
+      "sectionRequired": "先にセクション内のスライドを選択してください。"
     },
     "cut": "切り取り",
     "copy": "コピー",
@@ -397,7 +408,20 @@
       "arrow": "矢印の箇条書き",
       "dash": "ダッシュの箇条書き"
     },
-    "pointsValue": "{points} pt"
+    "pointsValue": "{points} pt",
+    "slideSizes": {
+      "widescreen": "ワイド画面 (16:9)",
+      "standard": "標準 (4:3)",
+      "wide": "ワイド画面 (16:10)",
+      "a4": "A4 用紙",
+      "custom": "ユーザー設定"
+    },
+    "backgrounds": {
+      "inherit": "レイアウトの背景",
+      "white": "白",
+      "black": "黒"
+    },
+    "untitledSection": "タイトルなしのセクション"
   },
   "plugins": {
     "toolbarGroup": "プラグイン",

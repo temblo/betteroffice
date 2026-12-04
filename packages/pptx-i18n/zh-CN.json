@@ -188,7 +188,16 @@
     "replaceImage": "更改图片",
     "resetPicture": "重置图片",
     "resetPictureAndSize": "重置图片和大小",
-    "altText": "替换文字"
+    "altText": "替换文字",
+    "slideLayout": "版式",
+    "slideBackground": "背景",
+    "hideSlide": "隐藏幻灯片",
+    "addSection": "新增节",
+    "renameSection": "重命名节",
+    "removeSection": "删除节",
+    "moveSection": "移动节",
+    "slideSize": "幻灯片大小",
+    "editMaster": "编辑母版"
   },
   "slides": {
     "panelLabel": "幻灯片",
@@ -372,7 +381,9 @@
       "groupRequired": "请先选择一个组合。",
       "cellRangeRequired": "请先选择多个单元格。",
       "mergedCellRequired": "请先将光标置于合并的单元格中。",
-      "pictureRequired": "请先选择一张图片。"
+      "pictureRequired": "请先选择一张图片。",
+      "masterView": "编辑母版时此操作不适用。",
+      "sectionRequired": "请先选择某个节中的幻灯片。"
     },
     "cut": "剪切",
     "copy": "复制",
@@ -397,7 +408,20 @@
       "arrow": "箭头项目符号",
       "dash": "短横线项目符号"
     },
-    "pointsValue": "{points} 磅"
+    "pointsValue": "{points} 磅",
+    "slideSizes": {
+      "widescreen": "宽屏 (16:9)",
+      "standard": "标准 (4:3)",
+      "wide": "宽屏 (16:10)",
+      "a4": "A4 纸",
+      "custom": "自定义"
+    },
+    "backgrounds": {
+      "inherit": "版式背景",
+      "white": "白色",
+      "black": "黑色"
+    },
+    "untitledSection": "无标题节"
   },
   "plugins": {
     "toolbarGroup": "插件",
